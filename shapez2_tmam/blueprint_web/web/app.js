@@ -255,10 +255,10 @@ async function showBlueprint(name, text) {
   state.history = [];
   state.future = [];
   await ensureRenderer();
-  rebuildScene();
   renderSummary();
   renderEntries();
   renderInspector();
+  rebuildScene();
   setStatus(`${name}：V ${decoded.document.V} → ${blueprint.document.V}，${state.entries.length} 条`);
 }
 
@@ -396,19 +396,23 @@ function number(value) {
 
 function rebuildScene() {
   sceneCache = buildScene();
+  renderSummary();
   paint();
+}
+
+function statsText() {
+  const stats = state.renderer?.stats;
+  if (!stats) return '—';
+  const error = state.renderer.lastError;
+  return `${stats.instances} 实例 · ${stats.width}×${stats.height}${error ? ` · 报错 ${error}` : ''}`;
 }
 
 function paint() {
   if (!state.renderer || state.mode !== 'preview') return;
   state.renderer.setInstances(sceneCache);
   state.renderer.render();
-  const stats = state.renderer.stats;
   const slot = document.getElementById('renderStats');
-  if (stats && slot) {
-    const error = state.renderer.lastError;
-    slot.textContent = `${stats.instances} 实例 · ${stats.width}×${stats.height}${error ? ` · 报错 ${error}` : ''}`;
-  }
+  if (slot) slot.textContent = statsText();
 }
 
 function renderSummary() {
@@ -424,7 +428,7 @@ function renderSummary() {
     <div class="kv"><span>版本</span><code>V ${version} / 封装 ${state.blueprint.formatVersion}</code></div>
     <div class="kv"><span>条目</span><code>${state.entries.length}（${state.kind === 'Island' ? '岛' : '建筑'}）</code></div>
     <div class="kv"><span>需人工确认</span><code>${problems.length}</code></div>
-    <div class="kv"><span>渲染</span><code id="renderStats">—</code></div>
+    <div class="kv"><span>渲染</span><code id="renderStats">${statsText()}</code></div>
     <ul id="steps">${steps
       .map((step) => `<li class="${step.status}"><b>${escapeHtml(step.name)}</b> ${escapeHtml(step.detail || '')}</li>`)
       .join('')}</ul>`;
@@ -570,6 +574,17 @@ function installCameraControls() {
 }
 
 function onKeyDown(event) {
+  const modifier = event.ctrlKey || event.metaKey;
+  if (modifier && (event.key === 'z' || event.key === 'Z')) {
+    event.preventDefault();
+    applyHistory(event.shiftKey ? 1 : -1);
+    return;
+  }
+  if (modifier && (event.key === 'y' || event.key === 'Y')) {
+    event.preventDefault();
+    applyHistory(1);
+    return;
+  }
   if (state.mode !== 'preview' || !state.selected || event.target instanceof HTMLInputElement) return;
   const entry = state.selected;
   const layerKey = state.kind === 'Building' ? 'L' : 'Z';
@@ -685,7 +700,15 @@ function renderResults() {
 async function downloadAll() {
   const ready = state.results.filter((row) => row.state === 'ok');
   if (!ready.length) return;
-  const entries = ready.map((row) => ({ name: row.outName, text: row.text }));
+  const used = new Set();
+  const entries = ready.map((row) => {
+    let name = row.outName;
+    for (let index = 2; used.has(name.toLowerCase()); index += 1) {
+      name = row.outName.replace(/\.spz2bp$/i, ` (${index}).spz2bp`);
+    }
+    used.add(name.toLowerCase());
+    return { name, text: row.text };
+  });
   if (entries.length === 1) {
     download(entries[0].name, entries[0].text);
     return;

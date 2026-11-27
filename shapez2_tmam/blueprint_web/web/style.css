@@ -115,7 +115,10 @@ body[data-mode="upgrade"] #canvas { display: none; }
   gap: 12px;
 }
 body[data-mode="upgrade"] .upgrade-screen { display: flex; }
-body[data-mode="upgrade"] .card { display: none; }
+body[data-mode="upgrade"] #summary,
+body[data-mode="upgrade"] #entriesCard,
+body[data-mode="upgrade"] #layers,
+body[data-mode="upgrade"] #inspector { display: none; }
 
 .dropzone {
   border: 1px dashed var(--line);

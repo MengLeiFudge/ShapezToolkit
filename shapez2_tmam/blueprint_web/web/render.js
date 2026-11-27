@@ -131,10 +131,11 @@ uniform float uAlpha;
 out vec4 outColor;
 void main() {
   vec3 n = normalize(vNormal);
-  float light = 0.58
-    + 0.42 * max(dot(n, normalize(vec3(0.4, 1.0, 0.6))), 0.0)
-    + 0.16 * max(dot(n, normalize(vec3(-0.6, 0.5, -0.4))), 0.0);
-  outColor = vec4(vColor * uTint * light, uAlpha);
+  float sun = max(dot(n, normalize(vec3(0.45, 1.0, 0.55))), 0.0);
+  float fill = max(dot(n, normalize(vec3(-0.7, 0.35, -0.5))), 0.0);
+  float light = 0.42 + 0.46 * sun + 0.12 * fill;
+  vec3 base = mix(vColor * 0.82, vColor, sun);
+  outColor = vec4(base * uTint * light, uAlpha);
 }`;
 
 const LINE_VERTEX = `#version 300 es
@@ -193,8 +194,15 @@ class Renderer {
     this.vertexBuffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, blob, gl.STATIC_DRAW);
+    // 顶点与索引在同一块数据里，索引那一份必须挂在 ELEMENT_ARRAY_BUFFER 上，
+    // 否则 drawElements 会直接报 INVALID_OPERATION。
+    this.indexBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, blob, gl.STATIC_DRAW);
     this.vertexArray = gl.createVertexArray();
     gl.bindVertexArray(this.vertexArray);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
     const stride = VERTEX_BYTES;
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
@@ -255,8 +263,8 @@ class Renderer {
     const max = [-Infinity, -Infinity, -Infinity];
     for (const item of this.instances) {
       for (let axis = 0; axis < 3; axis += 1) {
-        min[axis] = Math.min(min[axis], item.center[axis] - item.radius);
-        max[axis] = Math.max(max[axis], item.center[axis] + item.radius);
+        min[axis] = Math.min(min[axis], item.center[axis]);
+        max[axis] = Math.max(max[axis], item.center[axis]);
       }
     }
     if (!Number.isFinite(min[0])) {
@@ -271,7 +279,7 @@ class Renderer {
     const { min, max } = this.bounds;
     this.camera.target = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
     const size = Math.max(max[0] - min[0], max[2] - min[2], 12);
-    this.camera.distance = Math.min(Math.max(size * 1.4, 24), 900);
+    this.camera.distance = Math.min(Math.max(size * 0.95, 20), 900);
   }
 
   #viewProjection() {
@@ -331,13 +339,6 @@ class Renderer {
     gl.useProgram(this.meshProgram);
     gl.uniformMatrix4fv(this.meshUniforms.viewProj, false, matrix);
     gl.bindVertexArray(this.vertexArray);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
-    for (let slot = 0; slot < 4; slot += 1) {
-      const location = 3 + slot;
-      gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, 4, gl.FLOAT, false, INSTANCE_FLOATS * 4, slot * 16);
-      gl.vertexAttribDivisor(location, 1);
-    }
 
     for (const [, items] of this.batches) {
       const first = items[0];
