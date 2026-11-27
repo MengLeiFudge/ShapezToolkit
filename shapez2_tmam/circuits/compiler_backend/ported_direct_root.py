@@ -94,7 +94,7 @@ def _length(circuit, target):
     return branches[0]
 
 
-def _verdict(*, production):
+def _verdict(*, production, fallback):
     types = {'target': SHAPE, **_TYPES}
     kinds = {'accepted': BOOL, 'length': INT}
     if production:
@@ -111,6 +111,10 @@ def _verdict(*, production):
         outputs['replay'] = circuit.add('LogicGateIf', replay, outputs['accepted'])
         outputs['target'] = target
         outputs['order_length'] = outputs['length']
+        if fallback:
+            declined = circuit.add('LogicGateNot', outputs['accepted'])
+            outputs['fallback'] = circuit.add('LogicGateIf', target, declined)
+            kinds['fallback'] = SHAPE
     else:
         outputs.update(remaining=inputs['remaining'], valid=valid, replay=replay)
         kinds.update(_TYPES)
@@ -153,17 +157,19 @@ def _base():
     return _module(circuit, inputs, {'base': rows[0]}, types, {'base': SHAPE}, ('Foundation_1x1', 0))
 
 
-def build(*, initial=False, production=False):
+def build(*, initial=False, production=False, fallback=False):
     """返回五次更新后的状态、订单判定及所选生产接口。"""
     if production and initial:
         raise ValueError('生产入口从目标自定初值')
+    if fallback and not production:
+        raise ValueError('闭包分流需要生产入口')
     appended = compile_method(_LAYER.read_text(encoding='utf-8'), 'append_layer', filename=str(_LAYER))
     stability = (compile_method(_SOURCE.read_text(encoding='utf-8'), 'direct_replay_ready', filename=str(_SOURCE))
                  if production else None)
     scan = _scan(appended, first=False, seed=True)
     modules = {'scan0': _scan(appended, first=True, seed=initial, stability=stability),
                **{f'scan{i}': scan for i in range(1, 5)}}
-    modules['order'] = _verdict(production=production)
+    modules['order'] = _verdict(production=production, fallback=fallback)
     links = [(('scan4', k), ('order', k)) for k in modules['order'].inputs]
     for i in range(4):
         links.extend(((f'scan{i}', k), (f'scan{i+1}', k)) for k in (*_TYPES, 'target'))

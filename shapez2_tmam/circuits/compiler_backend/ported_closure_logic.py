@@ -230,6 +230,26 @@ def _support_half(c, row, below, quadrants):
     return c.add('VirtualStacker', *parts)
 
 
+def _ground_support():
+    def make(c, p):
+        _, row = _split(c, p['remaining'])
+        halves = tuple(_support_half(c, row, None, qs) for qs in ((0, 1), (2, 3)))
+        packed = c.add('VirtualStacker', *halves)
+        return {'north': packed, 'south': packed}
+    model = _model(('remaining',), make)
+    root = model.outputs['north']
+    stack = model.gates[next(iter(model.writers[root]))]
+    corners = []
+    for part in stack.inputs:
+        assert isinstance(part, Ref)
+        half = model.gates[next(iter(model.writers[model.nets[part]]))]
+        for corner in half.inputs:
+            assert isinstance(corner, Ref)
+            corners.append(model.nets[corner])
+    model.lane_nets = (*corners, root)
+    return model
+
+
 def _bounded_row(c, remaining, level):
     """只在余形到达当前原层时拆顶，空中间层留下空行。"""
     if level == 1:
@@ -273,9 +293,14 @@ def _target_column_reader(level):
     def make(c, p):
         lower, row = _bounded_row(c, p['remaining'], level)
         mark = _marker(c, row)
-        word = mark if level == 5 else c.add('VirtualStacker', mark, p['word'])
-        return {'mark': mark, 'word': word} | ({'remaining': lower} if level > 1 else {})
-    return _model(('remaining',) if level == 5 else ('remaining', 'word'), make)
+        at_level = _choose(c, _eq(c, mark, _CRYSTAL), Literal(level), Literal(0))
+        if level == 5:
+            word, height = mark, at_level
+        else:
+            word = c.add('VirtualStacker', mark, p['word'])
+            height = _choose(c, p['height'], p['height'], at_level)
+        return {'mark': mark, 'word': word, 'height': height} | ({'remaining': lower} if level > 1 else {})
+    return _model(('remaining',) if level == 5 else ('remaining', 'word', 'height'), make)
 
 
 def _material_column_layer(z):
@@ -290,10 +315,18 @@ def _material_column_layer(z):
     return _model(('mark', *previous), make)
 
 
-def _select():
+# 空目标没有追加格，超出五层的高度经扫描原样传至选切。
+_EMPTY_HEIGHT = 6
+
+
+def _select(*, encoded_presence=False):
     def make(c, p):
-        present = _gate(c, 'Not', _eq(c, p['target'], Literal(None)))
-        enabled = _gate(c, 'And', present, p['columns_ok'])
+        if encoded_presence:
+            present = _gate(c, 'Not', _eq(c, p['c0h0'], Literal(_EMPTY_HEIGHT)))
+            enabled = present
+        else:
+            present = _gate(c, 'Not', _eq(c, p['target'], Literal(None)))
+            enabled = _gate(c, 'And', present, p['columns_ok'])
         heights = [[p[f'c{cut}h{q}'] for q in range(4)] for cut in range(2)]
         valid = [_combine(c, 'LogicGateAnd', [_gate(c, 'Not', _lt(c, h, Literal(0))) for h in fields])
                  for fields in heights]
@@ -308,7 +341,8 @@ def _select():
             c.aliases.append((on_first, on_second))
             outputs[name] = on_first
         return outputs
-    return _model(('target', 'columns_ok', *(f'c{cut}{h}' for cut in range(2) for h in HEIGHTS)), make)
+    guards = () if encoded_presence else ('target', 'columns_ok')
+    return _model((*guards, *(f'c{cut}{h}' for cut in range(2) for h in HEIGHTS)), make)
 
 
 def stages():

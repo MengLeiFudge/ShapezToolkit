@@ -2,6 +2,7 @@
 
 import argparse
 from copy import deepcopy
+from functools import cache
 from pathlib import Path
 from time import perf_counter
 
@@ -10,8 +11,9 @@ from ..circuit import constant
 from . import _write_blueprint
 from .ported_assembly import _rotate_template, _turn, _wire_corridor
 from .ported_closure_logic import (
-    _WITNESS_FLAGS, _column_height, _material_column_layer, _model, _order_pair, _seed_material, _seed_restore,
-    _seed_update, _support_encoders, _target_column_reader,
+    _WITNESS_FLAGS, _choose, _ground_support, _material_column_layer, _model, _order_pair,
+    _seed_material,
+    _seed_restore, _seed_update, _support_encoders, _target_column_reader,
 )
 from .ported_join import join_components
 from .ported_layout import Notch, _build_netlist, _layout
@@ -74,32 +76,31 @@ def _scan_templates():
     return fronts, back
 
 
-def _support_templates() -> tuple[dict[int, tuple[dict, dict]], dict[bool, tuple[dict, dict]]]:
-    """中央只传余形，上四层共用同一个后半形编码板。"""
-    reads: dict[int, tuple[dict, dict]] = {}
-    packs: dict[bool, tuple[dict, dict]] = {}
-    for level in LEVELS:
-        read, pack = _support_encoders(level)
-        ground = level == 1
-        seam = {name: (8 + i, i % 3) for i, name in enumerate(pack.inputs)}
-        west = {name: Notch(-18 if ground else 2, *pad, 'W') for name, pad in seam.items()}
-        east = {name: Notch(37, *pad, 'E') for name, pad in seam.items()}
-        lanes, stride, align = {
-            5: (_LANES[:3], 1, True), 4: (_LANES[:3], 2, False),
-            3: (((6, 0), (24, 1), (12, 2)), 2, False), 2: (_LANES[:3], 2, False),
-            1: (((4, 0), (8, 0), (4, 1)), 1, True),
-        }[level]
-        reads[level] = _layout(read, read.units(), 'Foundation_1x2' if ground else _BOX, 0, stride, lanes,
-                               {'remaining': Notch(2, 10, 0, 'W')}, east, front=3 if stride == 1 else 2,
-                               align_columns=align, route_budget=1300)
-        if ground not in packs:
-            x = 8 if ground else 28
-            final = {'north': Notch(x, 2, 0, 'N'), 'south': Notch(x, 37, 0, 'S')}
-            if not ground:
-                final['remaining'] = Notch(37, 10, 0, 'E')
-            packs[ground] = _layout(pack, pack.units(), 'Foundation_L3' if ground else _BOX, int(ground),
-                                    2, _LANES[:3], west, final, align_columns=True, route_budget=1300)
-    return reads, packs
+def _support_templates():
+    """中央只传余形，上四层共用一块横向后半形编码板。"""
+    _, pack = _support_encoders(5)
+    seam = {name: (8 + i, i % 3) for i, name in enumerate(pack.inputs)}
+    west = {name: Notch(2, y, z, 'W') for name, (y, z) in seam.items()}
+    east = {name: Notch(37, y, z, 'E') for name, (y, z) in seam.items()}
+    final = {'north': Notch(28, 2, 0, 'N'), 'south': Notch(28, 17, 0, 'S'),
+             'remaining': Notch(37, 10, 0, 'E')}
+    upper = _layout(pack, pack.units(), 'Foundation_1x2', 0, 2, ((4, 0), (8, 1), (11, 2)),
+                    west, final, front=7, route_budget=350)
+    reads = {}
+    for level, lanes, stride, align in (
+        (5, _LANES[:3], 1, True), (4, _LANES[:3], 2, False),
+        (3, ((6, 0), (24, 1), (12, 2)), 2, False), (2, _LANES[:3], 2, False),
+    ):
+        read, _ = _support_encoders(level)
+        reads[level] = _layout(read, read.units(), _BOX, 0, stride, lanes, {'remaining': Notch(2, 10, 0, 'W')},
+                               east, front=3 if stride == 1 else 2, align_columns=align, route_budget=1300)
+    ground = _ground_support()
+    base = _layout(ground, ground.units(), 'Foundation_1x4', 0, 1, ((4, 0), (4, 1), (9, 0), (9, 1), (7, 2)),
+                   {'remaining': Notch(-18, 10, 0, 'W')}, {'north': Notch(48, 2, 0, 'N'), 'south': Notch(48, 17, 0, 'S')},
+                   front=2, route_budget=450)
+    relay = _wire_corridor('Foundation_1x1', {'south': 'row'},
+                           {'row': Notch(8, 2, 0, 'N')}, {'south': Notch(8, 17, 0, 'S')})
+    return reads, upper, base, relay
 
 
 _COLUMN_START = {'occupied': (10, 0), 'prefix_pin': (9, 0), 'crystal': (11, 0), 'last_ordinary': (10, 1)}
@@ -120,15 +121,16 @@ def _rotate_board(bp, report, rotation):
 def _column_read_board(level):
     model = _target_column_reader(level)
     inputs = {'remaining': Notch(2, 9 if level == 5 else 10, 0, 'W')}
-    outputs = {'mark': Notch(9 if level == 1 else 10, 2, 0, 'N'), 'word': Notch(17, 10, 1, 'E')}
+    outputs = {'mark': Notch(9 if level == 1 else 10, 2, 0, 'N'), 'word': Notch(17, 10, 1, 'E'),
+               'height': Notch(17, 9, 0, 'E')}
     if level < 5:
-        inputs['word'] = Notch(2, 10, 1, 'W')
+        inputs.update(word=Notch(2, 10, 1, 'W'), height=Notch(2, 9, 0, 'W'))
     if level > 1:
         outputs['remaining'] = Notch(17, 10, 0, 'E')
-    top = level >= 4
-    lanes = ((5, 1), (8, 0), (9, 2)) if top else ((4, 0), (8, 1), (11, 2))
-    bp, report = _layout(model, model.units(), 'Foundation_1x1', 0, 1 if top else 2, lanes, inputs, outputs,
-                         front=1, align_columns=level != 3, route_budget=400)
+    profile = ((5, 1), (8, 0), (9, 2))
+    lanes = tuple(profile[i % len(profile)] for i in range(len(model.lane_nets)))
+    bp, report = _layout(model, model.units(), 'Foundation_1x1', 0, 1 if level == 5 else 2, lanes,
+                         inputs, outputs, front=1, align_columns=level not in (3, 4), route_budget=425)
     return _rotate_board(bp, report, 2)
 
 
@@ -153,15 +155,6 @@ def _column_check_board(z):
     return _rotate_board(bp, report, (-frame) % 4)
 
 
-def _column_result_board():
-    model = _model(('word',), lambda c, p: {'height': _column_height(c, p['word']), 'word': p['word']})
-    inputs = {'word': Notch(2, 10, 1, 'W')}
-    outputs = {'height': Notch(37, 10, 1, 'E'), 'word': Notch(37, 9, 0, 'E')}
-    bp, report = _layout(model, model.units(), 'Foundation_1x2', 0, 2, ((8, 0), (8, 1)), inputs, outputs,
-                         align_columns=True, route_budget=400)
-    return _rotate_board(bp, report, 2)
-
-
 def target_column():
     """读 q0 的五个原层。材料向西铺开，列判定向东合拢。"""
     start = perf_counter()
@@ -172,14 +165,12 @@ def target_column():
         modules[check] = _component(*_column_check_board(z), (z, 1))
         links.append((read, 'mark', check, 'mark'))
         if z:
-            links.extend((read, field, f'm{z-1}', field) for field in ('remaining', 'word'))
+            links.extend((read, field, f'm{z-1}', field) for field in ('remaining', 'word', 'height'))
             links.extend((f'a{z-1}', name, check, name) for name in _COLUMN_SEAMS[z])
-    modules['result'] = _component(*_column_result_board(), (-1, 0))
-    links.append(('m0', 'word', 'result', 'word'))
     bp, report = _finish(modules, links, start, templates=len(modules))
     report['inputs'] = {'target': report['inputs']['m4_remaining']}
     report['outputs'] = {name: report['outputs'][port] for name, port in
-                         (('word', 'result_word'), ('height', 'result_height'), ('admissible', 'a4_admissible'))}
+                         (('word', 'm0_word'), ('height', 'm0_height'), ('admissible', 'a4_admissible'))}
     return bp, report
 
 
@@ -187,7 +178,7 @@ def dual_scan(*, from_target=False):
     """南北各扫描同一组支撑码；可从中央拆层编码，或直接提供五个支撑码。"""
     start = perf_counter()
     fronts, back = _scan_templates()
-    readers, packers = _support_templates() if from_target else ({}, {})
+    templates = _support_templates() if from_target else None
     row_tap = None if from_target else _wire_corridor(
         'Foundation_1x1', {'north': 'row', 'south': 'row'}, {'row': Notch(2, 10, 0, 'W')},
         {'north': Notch(8, 2, 0, 'N'), 'south': Notch(8, 17, 0, 'S')},
@@ -197,26 +188,38 @@ def dual_scan(*, from_target=False):
     for i, level in enumerate(LEVELS):
         x = 4 * i
         row = f'row{level}'
-        if row_tap is None:
-            reader = f'read{level}'
-            ground = level == 1
-            read, pack = readers[level], packers[ground]
-            modules[reader] = _component(read[0], read[1], (x, 2))
-            modules[row] = _component(pack[0], pack[1], (x + 2 + ground, 2))
-            links.extend((reader, name, row, name) for name in read[1]['outputs'])
+        south = row
+        if templates is not None:
+            readers, upper, base, relay = templates
+            if level == 1:
+                reader = row
+                modules[row] = _component(base[0], base[1], (x + 1, 2))
+            else:
+                reader = f'read{level}'
+                read = readers[level]
+                modules[reader] = _component(read[0], read[1], (x, 2))
+                modules[row] = _component(upper[0], upper[1], (x + 2, 2))
+                links.extend((reader, name, row, name) for name in read[1]['outputs'])
             if i:
                 links.append((f'row{level+1}', 'remaining', reader, 'remaining'))
+            south = f'south{level}'
+            modules[south] = _component(relay[0], relay[1], (x + 3, 3))
+            links.append((row, 'south', south, 'row'))
         else:
+            assert row_tap is not None
             modules[row] = _component(row_tap[0], row_tap[1], (x + 1, 2))
         for cut, y in ((0, 0), (1, south_y)):
             before, after = f'cut{cut}_front{level}', f'cut{cut}_back{level}'
             for name, (bp, report), shift in ((before, fronts[cut], 0), (after, back, 2)):
                 modules[name] = _component(_height_template(bp, 5, level), report, (x + shift + scan_x, y))
             links.extend((before, name, after, name) for name in _scan_ports())
-            links.append((row, 'south' if cut else 'north', before, 'row'))
+            links.append((south if cut else row, 'south' if cut else 'north', before, 'row'))
             if i:
                 links.extend((f'cut{cut}_back{level+1}', name, before, name) for name in HEIGHTS)
-    return _finish(modules, links, start, templates=10 if from_target else 4)
+    bp, report = _finish(modules, links, start, templates=10 if from_target else 4)
+    report['corridor_boards'] = [i for i, name in enumerate(modules)
+                                 if name.startswith('south' if from_target else 'row')]
+    return bp, report
 
 
 def _finish(modules, links, start, *, templates):
@@ -235,7 +238,7 @@ _WORDS = ('low', 'high')
 _MEMORY = ('required', 'ceiling', 'candidate', 'supported', 'swap')
 
 
-def _seed_boards(ground):
+def _seed_boards(ground, *, guard=False):
     kind = ('Foundation_1x2', 0)
     seam = dict(zip(_WITNESS_FLAGS, ((29, 0), (29, 1), (29, 2), (9, 0), (9, 1)), strict=True))
     memory = ('left', 'right') if ground else _MEMORY
@@ -245,20 +248,25 @@ def _seed_boards(ground):
     def update(c, p):
         fields = _seed_update(c, p, 1 if ground else 5)
         if ground:
-            return _seed_restore(c, p | fields)
+            restored = _seed_restore(c, p | fields)
+            if guard:
+                restored['left'] = _choose(c, p['permit'], p['permit'], restored['left'])
+            return restored
         return fields | {'ceiling': p['ceiling'], 'swap': p['swap']}
 
-    advance = _model((*_MEMORY, *_WITNESS_FLAGS), update)
+    advance = _model((*_MEMORY, *_WITNESS_FLAGS, *(('permit',) if guard else ())), update)
     material = _build_netlist(work, platform=kind, input_ports=_seed_ports(_WORDS, 2, 'W'),
                               output_ports={**({} if ground else _seed_ports(_WORDS, 37, 'E')),
                                             **{key: Notch(x, 17, z, 'S') for key, (x, z) in seam.items()}})
     state = _build_netlist(advance, platform=kind,
                            input_ports={**_seed_ports(_MEMORY, 2, 'W'),
-                                        **{key: Notch(x, 2, z, 'N') for key, (x, z) in seam.items()}},
+                                        **{key: Notch(x, 2, z, 'N') for key, (x, z) in seam.items()},
+                                        **({'permit': Notch(37, 10, 2, 'E')} if guard else {})},
                            output_ports=_seed_ports(memory, 37, 'E'))
     return material, state
 
 
+@cache
 def _seed_templates():
     order = _order_pair()
     destinations = {**_seed_ports(_WORDS, 17, 'E'),
@@ -269,10 +277,12 @@ def _seed_templates():
     return order_board, _seed_boards(False), _seed_boards(True)
 
 
-def seed_pair():
+def seed_pair(*, guard=False):
     """两列材料与当前见证同步向东推进，读完后恢复原列序。"""
     start = perf_counter()
     order, regular, floor = _seed_templates()
+    if guard:
+        floor = _seed_boards(True, guard=True)
     modules = {'order': _component(order[0], order[1], (0, 0))}
     links = []
     for i, level in enumerate(LEVELS):
