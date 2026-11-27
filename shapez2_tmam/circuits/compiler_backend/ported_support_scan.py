@@ -81,10 +81,10 @@ def build_stack():
     prototype_level = LEVELS[0]
     model = _round(prototype_level)
     inputs = {name: Notch(-18, 8 + q, 1, 'W') for q, name in enumerate(HEIGHTS)}
-    inputs['row'] = Notch(-18, 30, 0, 'W')
-    outputs = {name: Notch(37, 28 + q, 1, 'E') for q, name in enumerate(HEIGHTS)}
+    inputs['row'] = Notch(28, 2, 0, 'N')
+    outputs = {name: Notch(37, 8 + q, 1, 'E') for q, name in enumerate(HEIGHTS)}
     prototype, report = _layout(model, model.units(), kind, 0, 4, ((4, 0), (10, 1), (16, 2), (23, 1)),
-                                inputs, outputs, front=3, align_columns=True, route_budget=1900)
+                                inputs, outputs, front=5, align_columns=True, route_budget=1900)
     ports = {side: {name: (0, port) for name, port in report[side].items()} for side in ('inputs', 'outputs')}
     components = {}
     for i, level in enumerate(LEVELS):
@@ -92,7 +92,7 @@ def build_stack():
         for entry in part['BP']['Entries'][0]['B']['Entries']:
             if _kind(entry) == 'ConstantSignal' and entry.get('C') == constant(prototype_level):
                 entry['C'] = constant(level)
-        components[f'row{level}'] = part, ports, (3 * i, i)
+        components[f'row{level}'] = part, ports, (3 * i, 0)
     links = [(f'row{level}', name, f'row{level - 1}', name) for level in LEVELS[:-1] for name in HEIGHTS]
     blueprint, report = join_components(components, links)
     report.update(component='stack_scan_unrolled', layout_seconds=round(perf_counter() - start, 4))
