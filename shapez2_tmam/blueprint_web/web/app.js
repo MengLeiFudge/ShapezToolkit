@@ -1,28 +1,12 @@
 // 网页主体：预览与升级两块。几何尺度只影响显示，导出始终是原始数据。
 
-const LAYER_HEIGHT = 1.3;
-const CHUNK_SPAN = 16;
+const CHUNK_TILES = 20; // 游戏里 ChunkVector.ToTileVector 就是 x * 20
+const LAYER_HEIGHT = 1;
 const HISTORY_LIMIT = 60;
 
-const FOUNDATION_CELLS = {
-  Foundation_1x1: [[0, 0]],
-  Foundation_1x2: [[0, 0], [0, 1]],
-  Foundation_1x3: [[0, 0], [0, 1], [0, 2]],
-  Foundation_1x4: [[0, 0], [0, 1], [0, 2], [0, 3]],
-  Foundation_2x2: [[0, 0], [1, 0], [0, 1], [1, 1]],
-  Foundation_2x3: [[0, 0], [1, 0], [0, 1], [1, 1], [0, 2], [1, 2]],
-  Foundation_2x4: [[0, 0], [1, 0], [0, 1], [1, 1], [0, 2], [1, 2], [0, 3], [1, 3]],
-  Foundation_3x3: [
-    [0, 0], [1, 0], [2, 0],
-    [0, 1], [1, 1], [2, 1],
-    [0, 2], [1, 2], [2, 2],
-  ],
-  Foundation_L3: [[0, 0], [0, 1], [1, 1]],
-  Foundation_T4: [[0, 0], [1, 0], [2, 0], [1, 1]],
-  Foundation_C5: [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]],
-};
-
 const PLACEHOLDER_TINT = {
+  Foundation: [0.74, 0.77, 0.81],
+  Layout: [0.62, 0.68, 0.76],
   Rail: [0.55, 0.62, 0.75],
   SpaceBelt: [0.35, 0.65, 0.85],
   SpacePipe: [0.4, 0.8, 0.65],
@@ -255,6 +239,7 @@ async function showBlueprint(name, text) {
   state.history = [];
   state.future = [];
   await ensureRenderer();
+  state.renderer.fitted = false; // 换蓝图重新对准，编辑过程中视角保持不动
   renderSummary();
   renderEntries();
   renderInspector();
@@ -291,11 +276,10 @@ function placeholderTint(id) {
   return PLACEHOLDER_TINT.default;
 }
 
-function foundationCells(id) {
-  const flipped = id.endsWith('_Flipped');
-  const cells = FOUNDATION_CELLS[flipped ? id.slice(0, -8) : id];
-  if (!cells) return null;
-  return flipped ? cells.map(([x, y]) => [-x, y]) : cells;
+
+
+function layerOf(entry) {
+  return state.kind === 'Building' ? number(entry.L) : number(entry.Z);
 }
 
 function rotate2d(x, y, quarter) {
@@ -304,8 +288,14 @@ function rotate2d(x, y, quarter) {
   return point;
 }
 
-function layerOf(entry) {
-  return state.kind === 'Building' ? number(entry.L) : number(entry.Z);
+// 平台尺寸写在名字里（Foundation_1x4 这类），第一个数是本地 Y 方向区块数，
+// 第二个数是 X 方向；岛转 90 度时本地长宽互换。
+function islandFootprint(id, rotation) {
+  const dims = /(\d+)x(\d+)/.exec(id);
+  const along = dims ? Number(dims[1]) : 3;
+  const across = dims ? Number(dims[2]) : 3;
+  const odd = ((((rotation % 4) + 4) % 4) % 2) === 1;
+  return odd ? [along, across] : [across, along];
 }
 
 function buildScene() {
@@ -334,43 +324,52 @@ function buildScene() {
 
   state.entries.forEach((entry, index) => {
     const z = number(entry.Z);
+    if (!visible(z)) return;
+    const originX = number(entry.X) * CHUNK_TILES;
+    const originZ = number(entry.Y) * CHUNK_TILES;
     const baseY = z * LAYER_HEIGHT;
-    const center = [number(entry.X) * CHUNK_SPAN + CHUNK_SPAN / 2, baseY, number(entry.Y) * CHUNK_SPAN + CHUNK_SPAN / 2];
-    const cells = foundationCells(String(entry.T));
-    if (cells) {
-      if (visible(z)) {
-        for (const [cx, cy] of cells) {
-          const [dx, dy] = rotate2d(cx, cy, number(entry.R));
-          pushPlaceholder(
-            [center[0] + dx * CHUNK_SPAN, baseY, center[2] + dy * CHUNK_SPAN],
-            [CHUNK_SPAN, 1, CHUNK_SPAN],
-            CHUNK_SPAN * 0.7,
-            entry.T,
-          );
+    const rotation = number(entry.R);
+    const nested = Array.isArray(entry.B?.Entries) ? entry.B.Entries : [];
+    const [cellsX, cellsY] = islandFootprint(String(entry.T), rotation);
+
+    // 本地坐标按岛旋转后加到岛原点，和引擎的 ToGlobal 一致。
+    const toWorld = (x, y) => {
+      const [dx, dy] = rotate2d(x, y, rotation);
+      return [originX + dx, baseY, originZ + dy];
+    };
+
+    const center = toWorld((cellsX * CHUNK_TILES) / 2, (cellsY * CHUNK_TILES) / 2);
+    center[1] = baseY;
+
+    if (String(entry.T).startsWith('Foundation')) {
+      for (let cx = 0; cx < cellsX; cx += 1) {
+        for (let cy = 0; cy < cellsY; cy += 1) {
+          const slab = toWorld((cx + 0.5) * CHUNK_TILES, (cy + 0.5) * CHUNK_TILES);
+          // 平台顶面压到 y = 0 以下，建筑基座正好落在台面上。
+          slab[1] = baseY - 0.2;
+          pushPlaceholder(slab, [CHUNK_TILES, 0.4, CHUNK_TILES], CHUNK_TILES * 0.7, entry.T);
         }
       }
-    } else if (visible(z)) {
-      const model = modelFor(String(entry.T), z);
-      items.push(instanceFor(model, center, number(entry.R), entry.T, index, CHUNK_SPAN * 0.6));
+    } else {
+      items.push(instanceFor(modelFor(String(entry.T), z), center, rotation, entry.T, index, CHUNK_TILES * 0.6));
     }
-    const nested = entry.B?.Entries;
-    if (Array.isArray(nested) && visible(z)) {
-      nested.forEach((building, buildingIndex) => {
-        if (!building || typeof building !== 'object') return;
-        if (!visible(z + number(building.L))) return;
-        const rel = rotate2d(number(building.X) - CHUNK_SPAN / 2, number(building.Y) - CHUNK_SPAN / 2, number(entry.R));
-        const position = [center[0] + rel[0], baseY + number(building.L) * LAYER_HEIGHT, center[2] + rel[1]];
-        const item = instanceFor(
-          modelFor(String(building.T), number(building.L)),
+
+    for (const building of nested) {
+      if (!building || typeof building !== 'object') continue;
+      const layer = number(building.L);
+      if (!visible(z + layer)) continue;
+      const position = toWorld(number(building.X), number(building.Y));
+      position[1] = baseY + layer * LAYER_HEIGHT;
+      items.push(
+        instanceFor(
+          modelFor(String(building.T), layer),
           position,
           number(building.R),
           building.T,
           index,
-          1.5,
-        );
-        item.nestedIndex = buildingIndex;
-        items.push(item);
-      });
+          1.2,
+        ),
+      );
     }
   });
   return items;

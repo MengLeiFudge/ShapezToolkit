@@ -33,7 +33,7 @@
 
 建筑模型来自 [shapez-vortex](https://github.com/DontMash/shapez-vortex)（MIT，© 2023 Sören Maschmann），运行时不联网。1.2 才有的岛（`SpaceBelt_*`、`Rail_*`、平台）没有模型，用占位块画出，平台按名字里的尺寸铺格子。
 
-几何尺度只影响显示：一个区块按 16 个建筑单位画，层高 1.3，导出时坐标仍是原始数据。
+几何尺度只影响显示，导出时坐标仍是原始数据。尺度按引擎来：一个区块等于 20 格（`ChunkVector.ToTileVector` 就是 `x * 20`），平台内建筑坐标是岛本地格坐标，世界位置 = 岛区块坐标 × 20 + 本地坐标按岛旋转（`TileVector.ToGlobal` 即 `transform.Position + Rotate(transform.Rotation)`），层高 1 格。
 
 打开对话框的起始目录：浏览器的 `<input type=file>` 不允许指定目录，页面改用文件系统访问 API。第一次点「打开蓝图」会先让你选一次蓝图目录，之后每次打开都停在那里；目录句柄存在 IndexedDB 里，`file://` 下浏览器禁用 IndexedDB 时只在本次会话内有效。页头还有一个「蓝图文件夹」按钮可以随时改。
 

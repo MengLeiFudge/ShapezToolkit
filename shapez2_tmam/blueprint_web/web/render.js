@@ -298,7 +298,7 @@ class Renderer {
   #buildGrid() {
     const gl = this.gl;
     const { min, max } = this.bounds;
-    const step = 16;
+    const step = 20; // 一个区块 20 格，和 app.js 的 CHUNK_TILES 对齐
     const fromX = Math.floor(min[0] / step) * step - step;
     const toX = Math.ceil(max[0] / step) * step + step;
     const fromZ = Math.floor(min[2] / step) * step - step;
@@ -342,32 +342,28 @@ class Renderer {
 
     for (const [, items] of this.batches) {
       const first = items[0];
+      const model = first.model ? this.index.models[first.model] : this.index.models.__box;
+      if (!model) continue;
+      const data = new Float32Array(items.length * INSTANCE_FLOATS);
+      items.forEach((item, index) => data.set(item.matrix, index * INSTANCE_FLOATS));
+
+      // 顶点在同一个大 buffer 里，每个模型要从自己的字节偏移起算。
+      const base = model.vertexOffset;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_BYTES, base);
+      gl.vertexAttribPointer(1, 4, gl.BYTE, true, VERTEX_BYTES, base + 12);
+      gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, VERTEX_BYTES, base + 16);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
       if (first.model) {
-        const model = this.index.models[first.model];
-        if (!model) continue;
-        const data = new Float32Array(items.length * INSTANCE_FLOATS);
-        items.forEach((item, index) => data.set(item.matrix, index * INSTANCE_FLOATS));
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
         gl.uniform3f(this.meshUniforms.tint, 1, 1, 1);
         gl.uniform1f(this.meshUniforms.alpha, 1);
-        gl.drawElementsInstanced(
-          gl.TRIANGLES,
-          model.indexCount,
-          gl.UNSIGNED_INT,
-          model.indexOffset * 4,
-          items.length,
-        );
       } else {
-        const data = new Float32Array(items.length * INSTANCE_FLOATS);
-        items.forEach((item, index) => data.set(item.matrix, index * INSTANCE_FLOATS));
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
         gl.uniform3f(this.meshUniforms.tint, first.tint[0], first.tint[1], first.tint[2]);
         gl.uniform1f(this.meshUniforms.alpha, first.alpha ?? 1);
-        const box = this.index.models.__box;
-        gl.drawElementsInstanced(gl.TRIANGLES, box.indexCount, gl.UNSIGNED_INT, box.indexOffset * 4, items.length);
       }
+      gl.drawElementsInstanced(gl.TRIANGLES, model.indexCount, gl.UNSIGNED_INT, model.indexOffset, items.length);
     }
     gl.bindVertexArray(null);
     this.stats = {

@@ -113,14 +113,14 @@ def bake(source: pathlib.Path, out: pathlib.Path) -> dict[str, Any]:
             continue
         vertices, indices = encode_model(geometry)
         models[path.stem] = {
-            "vertexOffset": len(blob) // VERTEX_BYTES,
+            "vertexOffset": len(blob),
             "vertexCount": len(geometry["positions"]),
             "indexOffset": None,
             "indexCount": len(geometry["indices"]),
             "bounds": _bounds(geometry["positions"]),
         }
         blob += vertices
-        models[path.stem]["indexOffset"] = len(blob) // 4
+        models[path.stem]["indexOffset"] = len(blob)
         blob += indices
 
     buildings = {}
@@ -136,13 +136,14 @@ def bake(source: pathlib.Path, out: pathlib.Path) -> dict[str, Any]:
     for name, geometry in (("__box", _box_geometry()), ("__platform", _platform_geometry())):
         vertices, indices = encode_model(geometry)
         models[name] = {
-            "vertexOffset": len(blob) // VERTEX_BYTES,
+            "vertexOffset": len(blob),
             "vertexCount": len(geometry["positions"]),
-            "indexOffset": len(blob) // 4,
+            "indexOffset": None,
             "indexCount": len(geometry["indices"]),
             "bounds": _bounds(geometry["positions"]),
         }
         blob += vertices
+        models[name]["indexOffset"] = len(blob)
         blob += indices
 
     out.mkdir(parents=True, exist_ok=True)
