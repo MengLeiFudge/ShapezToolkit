@@ -202,6 +202,94 @@ def _pack_half(ground, back):
     return _model(inputs if merge is None else (*inputs, 'front'), make)
 
 
+def _support_half(c, row, below, quadrants):
+    """用扫描器忽略的 Wu 填空格，合并时四角都有信号。"""
+    parts = []
+    for q in quadrants:
+        part = c.add('VirtualAnalyzer', _rotate(c, row, q))
+        empty = _eq(c, part, Literal(None))
+        pin = _eq(c, part, Literal(_RULES.parse('P-------')))
+        crystal = _eq(c, part, Literal(_RULES.parse('cu------')))
+        regular = _gate(c, 'Not', _combine(c, 'LogicGateOr', [empty, pin, crystal]))
+        if below is None:
+            anchor = regular
+            loose = suspended = None
+            ignored = _gate(c, 'Or', empty, pin)
+        else:
+            unsupported = _eq(c, c.add('VirtualAnalyzer', _rotate(c, below, q)), Literal(None))
+            supported = _gate(c, 'Not', unsupported)
+            anchor = _gate(c, 'And', regular, supported)
+            loose = _gate(c, 'And', regular, unsupported)
+            suspended = _gate(c, 'And', pin, unsupported)
+            ignored = _gate(c, 'Or', empty, _gate(c, 'And', pin, supported))
+        choices = zip(('Ru', 'Cu', 'Su', 'Wu', 'P-'), (anchor, loose, suspended, ignored, crystal), strict=True)
+        branches = tuple(_gate(c, 'If', Literal(_RULES.rotate(_RULES.parse(code + '------'), q)), flag)
+                         for code, flag in choices if flag is not None)
+        c.aliases.append(branches)
+        parts.append(branches[0])
+    return c.add('VirtualStacker', *parts)
+
+
+def _bounded_row(c, remaining, level):
+    """只在余形到达当前原层时拆顶，空中间层留下空行。"""
+    if level == 1:
+        _, row = _split(c, remaining)
+        return remaining, row
+    dense = c.add('VirtualCrystalGenerator', remaining, Literal('color:r'))
+    for _ in range(level - 1):
+        dense, _ = _split(c, dense)
+    lower, row = _split(c, remaining)
+    return _choose(c, dense, lower, remaining), _gate(c, 'If', row, dense)
+
+
+def _support_encoders(level):
+    def read(c, p):
+        remaining, row = _bounded_row(c, p['remaining'], level)
+        below = _bounded_row(c, remaining, level - 1)[1] if level > 1 else None
+        front = _support_half(c, row, below, (0, 1))
+        return {'row': row, 'front': front} | ({'below': below, 'remaining': remaining} if level > 1 else {})
+
+    def pack(c, p):
+        back = _support_half(c, p['row'], p.get('below'), (2, 3))
+        packed = c.add('VirtualStacker', p['front'], back)
+        return {'north': packed, 'south': packed} | ({'remaining': p['remaining']} if level > 1 else {})
+
+    fields = ('row', 'front', 'below', 'remaining') if level > 1 else ('row', 'front')
+    source, sink = _model(('remaining',), read), _model(fields, pack)
+    for model, output in ((source, 'front'), (sink, 'north')):
+        root = model.outputs[output]
+        if output == 'north':
+            back = model.gates[next(iter(model.writers[root]))].inputs[1]
+            assert isinstance(back, Ref)
+            root = model.nets[back]
+        stack = model.gates[next(iter(model.writers[root]))]
+        left, right = stack.inputs
+        assert isinstance(left, Ref) and isinstance(right, Ref)
+        model.lane_nets = (model.nets[left], model.nets[right], model.outputs[output])
+    return source, sink
+
+
+def _target_column_reader(level):
+    def make(c, p):
+        lower, row = _bounded_row(c, p['remaining'], level)
+        mark = _marker(c, row)
+        word = mark if level == 5 else c.add('VirtualStacker', mark, p['word'])
+        return {'mark': mark, 'word': word} | ({'remaining': lower} if level > 1 else {})
+    return _model(('remaining',) if level == 5 else ('remaining', 'word'), make)
+
+
+def _material_column_layer(z):
+    def make(c, p):
+        mark = p['mark']
+        crystal = _eq(c, mark, _CRYSTAL)
+        cell = SimpleNamespace(occupied=c.add('LogicGateCompare', mark, _EMPTY, config='Bg=='),
+                               crystal=crystal, pin=_eq(c, mark, _PIN))
+        check = _column_checks(c, cell, p, z)
+        return {name: check[name] for name in _STATE[z]}
+    previous = _STATE[z - 1] if z else ()
+    return _model(('mark', *previous), make)
+
+
 def _select():
     def make(c, p):
         present = _gate(c, 'Not', _eq(c, p['target'], Literal(None)))

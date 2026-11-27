@@ -1,4 +1,4 @@
-"""四象限五层闭包的二维扫描带与半形见证模板。"""
+"""四象限五层闭包的二维扫描带、材料列和半形见证。"""
 
 import argparse
 from copy import deepcopy
@@ -8,8 +8,11 @@ from time import perf_counter
 from ...mari.blueprint import _kind
 from ..circuit import constant
 from . import _write_blueprint
-from .ported_assembly import _wire_corridor
-from .ported_closure_logic import _WITNESS_FLAGS, _model, _order_pair, _seed_material, _seed_restore, _seed_update
+from .ported_assembly import _rotate_template, _turn, _wire_corridor
+from .ported_closure_logic import (
+    _WITNESS_FLAGS, _column_height, _material_column_layer, _model, _order_pair, _seed_material, _seed_restore,
+    _seed_update, _support_encoders, _target_column_reader,
+)
 from .ported_join import join_components
 from .ported_layout import Notch, _build_netlist, _layout
 from .ported_prefix_scan import _back, _front, _SIGNALS
@@ -71,27 +74,149 @@ def _scan_templates():
     return fronts, back
 
 
-def dual_scan():
-    """中央向南北分送本层编码；每种切向只把自己的四个高度传给下一层。"""
+def _support_templates() -> tuple[dict[int, tuple[dict, dict]], dict[bool, tuple[dict, dict]]]:
+    """中央只传余形，上四层共用同一个后半形编码板。"""
+    reads: dict[int, tuple[dict, dict]] = {}
+    packs: dict[bool, tuple[dict, dict]] = {}
+    for level in LEVELS:
+        read, pack = _support_encoders(level)
+        ground = level == 1
+        seam = {name: (8 + i, i % 3) for i, name in enumerate(pack.inputs)}
+        west = {name: Notch(-18 if ground else 2, *pad, 'W') for name, pad in seam.items()}
+        east = {name: Notch(37, *pad, 'E') for name, pad in seam.items()}
+        lanes, stride, align = {
+            5: (_LANES[:3], 1, True), 4: (_LANES[:3], 2, False),
+            3: (((6, 0), (24, 1), (12, 2)), 2, False), 2: (_LANES[:3], 2, False),
+            1: (((4, 0), (8, 0), (4, 1)), 1, True),
+        }[level]
+        reads[level] = _layout(read, read.units(), 'Foundation_1x2' if ground else _BOX, 0, stride, lanes,
+                               {'remaining': Notch(2, 10, 0, 'W')}, east, front=3 if stride == 1 else 2,
+                               align_columns=align, route_budget=1300)
+        if ground not in packs:
+            x = 8 if ground else 28
+            final = {'north': Notch(x, 2, 0, 'N'), 'south': Notch(x, 37, 0, 'S')}
+            if not ground:
+                final['remaining'] = Notch(37, 10, 0, 'E')
+            packs[ground] = _layout(pack, pack.units(), 'Foundation_L3' if ground else _BOX, int(ground),
+                                    2, _LANES[:3], west, final, align_columns=True, route_budget=1300)
+    return reads, packs
+
+
+_COLUMN_START = {'occupied': (10, 0), 'prefix_pin': (9, 0), 'crystal': (11, 0), 'last_ordinary': (10, 1)}
+_COLUMN_BODY = {'occupied': (10, 0), 'prefix_pin': (30, 0), 'crystal': (9, 0), 'last_ordinary': (10, 1),
+                'outside_pin': (30, 1), 'gap': (9, 1), 'admissible': (10, 2), 'special': (30, 2)}
+_COLUMN_LAST = {'occupied': (10, 0), 'last_ordinary': (10, 1), 'outside_pin': (9, 1), 'gap': (11, 1),
+                'admissible': (10, 2), 'special': (9, 2)}
+_COLUMN_SEAMS: tuple[dict[str, tuple[int, int]], ...] = (
+    {}, _COLUMN_START, _COLUMN_BODY, _COLUMN_BODY, _COLUMN_LAST, {'admissible': (9, 0)},
+)
+
+
+def _rotate_board(bp, report, rotation):
+    entry, layout = _rotate_template(bp['BP']['Entries'][0], report, rotation)
+    return dict(bp, BP=dict(bp['BP'], Entries=[entry])), layout
+
+
+def _column_read_board(level):
+    model = _target_column_reader(level)
+    inputs = {'remaining': Notch(2, 9 if level == 5 else 10, 0, 'W')}
+    outputs = {'mark': Notch(9 if level == 1 else 10, 2, 0, 'N'), 'word': Notch(17, 10, 1, 'E')}
+    if level < 5:
+        inputs['word'] = Notch(2, 10, 1, 'W')
+    if level > 1:
+        outputs['remaining'] = Notch(17, 10, 0, 'E')
+    top = level >= 4
+    lanes = ((5, 1), (8, 0), (9, 2)) if top else ((4, 0), (8, 1), (11, 2))
+    bp, report = _layout(model, model.units(), 'Foundation_1x1', 0, 1 if top else 2, lanes, inputs, outputs,
+                         front=1, align_columns=level != 3, route_budget=400)
+    return _rotate_board(bp, report, 2)
+
+
+def _column_check_board(z):
+    model = _material_column_layer(z)
+    wide = 0 < z < 4
+    kind = 'Foundation_1x2' if wide else 'Foundation_1x1'
+    inputs = {name: Notch(2, y, layer, 'W') for name, (y, layer) in _COLUMN_SEAMS[z].items()}
+    inputs['mark'] = Notch(10 if z == 0 else 9, 2, 0, 'N')
+    outputs = {name: Notch(17, y, layer, 'E') for name, (y, layer) in _COLUMN_SEAMS[z + 1].items()}
+    lanes = (
+        ((3, 0), (11, 0), (3, 1), (11, 1)),
+        ((3, 0), (9, 0), (15, 0), (21, 0), (3, 1), (9, 1), (15, 1), (21, 1)),
+        ((6, 0), (12, 0), (18, 0), (6, 1), (12, 1), (18, 1), (6, 2), (12, 2)),
+        ((2, 0), (8, 0), (14, 0), (20, 0), (26, 0), (32, 0)),
+        ((7, 0),),
+    )[z]
+    frame = 0 if wide else 3
+    ins, outs = ({name: _turn(port, frame) for name, port in ports.items()} for ports in (inputs, outputs))
+    bp, report = _layout(model, model.units(), kind, (int(wide) + frame) % 4, 2, lanes, ins, outs,
+                         front=4 if z == 3 else 2, align_columns=True, route_budget=310)
+    return _rotate_board(bp, report, (-frame) % 4)
+
+
+def _column_result_board():
+    model = _model(('word',), lambda c, p: {'height': _column_height(c, p['word']), 'word': p['word']})
+    inputs = {'word': Notch(2, 10, 1, 'W')}
+    outputs = {'height': Notch(37, 10, 1, 'E'), 'word': Notch(37, 9, 0, 'E')}
+    bp, report = _layout(model, model.units(), 'Foundation_1x2', 0, 2, ((8, 0), (8, 1)), inputs, outputs,
+                         align_columns=True, route_budget=400)
+    return _rotate_board(bp, report, 2)
+
+
+def target_column():
+    """读 q0 的五个原层。材料向西铺开，列判定向东合拢。"""
+    start = perf_counter()
+    modules, links = {}, []
+    for z in range(5):
+        read, check = f'm{z}', f'a{z}'
+        modules[read] = _component(*_column_read_board(z + 1), (z, 0))
+        modules[check] = _component(*_column_check_board(z), (z, 1))
+        links.append((read, 'mark', check, 'mark'))
+        if z:
+            links.extend((read, field, f'm{z-1}', field) for field in ('remaining', 'word'))
+            links.extend((f'a{z-1}', name, check, name) for name in _COLUMN_SEAMS[z])
+    modules['result'] = _component(*_column_result_board(), (-1, 0))
+    links.append(('m0', 'word', 'result', 'word'))
+    bp, report = _finish(modules, links, start, templates=len(modules))
+    report['inputs'] = {'target': report['inputs']['m4_remaining']}
+    report['outputs'] = {name: report['outputs'][port] for name, port in
+                         (('word', 'result_word'), ('height', 'result_height'), ('admissible', 'a4_admissible'))}
+    return bp, report
+
+
+def dual_scan(*, from_target=False):
+    """南北各扫描同一组支撑码；可从中央拆层编码，或直接提供五个支撑码。"""
     start = perf_counter()
     fronts, back = _scan_templates()
-    row_tap = _wire_corridor('Foundation_1x1', {'north': 'row', 'south': 'row'},
-                             {'row': Notch(2, 10, 0, 'W')},
-                             {'north': Notch(8, 2, 0, 'N'), 'south': Notch(8, 17, 0, 'S')})
+    readers, packers = _support_templates() if from_target else ({}, {})
+    row_tap = None if from_target else _wire_corridor(
+        'Foundation_1x1', {'north': 'row', 'south': 'row'}, {'row': Notch(2, 10, 0, 'W')},
+        {'north': Notch(8, 2, 0, 'N'), 'south': Notch(8, 17, 0, 'S')},
+    )
+    scan_x, south_y = (2, 4) if from_target else (0, 3)
     modules, links = {}, []
     for i, level in enumerate(LEVELS):
         x = 4 * i
         row = f'row{level}'
-        modules[row] = _component(*row_tap, (x + 1, 2))
-        for cut, y in ((0, 0), (1, 3)):
+        if row_tap is None:
+            reader = f'read{level}'
+            ground = level == 1
+            read, pack = readers[level], packers[ground]
+            modules[reader] = _component(read[0], read[1], (x, 2))
+            modules[row] = _component(pack[0], pack[1], (x + 2 + ground, 2))
+            links.extend((reader, name, row, name) for name in read[1]['outputs'])
+            if i:
+                links.append((f'row{level+1}', 'remaining', reader, 'remaining'))
+        else:
+            modules[row] = _component(row_tap[0], row_tap[1], (x + 1, 2))
+        for cut, y in ((0, 0), (1, south_y)):
             before, after = f'cut{cut}_front{level}', f'cut{cut}_back{level}'
             for name, (bp, report), shift in ((before, fronts[cut], 0), (after, back, 2)):
-                modules[name] = _component(_height_template(bp, 5, level), report, (x + shift, y))
+                modules[name] = _component(_height_template(bp, 5, level), report, (x + shift + scan_x, y))
             links.extend((before, name, after, name) for name in _scan_ports())
             links.append((row, 'south' if cut else 'north', before, 'row'))
             if i:
                 links.extend((f'cut{cut}_back{level+1}', name, before, name) for name in HEIGHTS)
-    return _finish(modules, links, start, templates=4)
+    return _finish(modules, links, start, templates=10 if from_target else 4)
 
 
 def _finish(modules, links, start, *, templates):
