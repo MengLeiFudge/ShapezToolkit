@@ -139,7 +139,8 @@ def _section(path, output_dir, audit):
     evidence = ""
     if audit:
         samples = audit["simulation"]
-        time = audit["compile_seconds"]
+        timing = (f'已有板段合装 {audit["assembly_seconds"]:.3f} 秒' if 'assembly_seconds' in audit
+                  else f'编译并导出 {audit["compile_seconds"]:.3f} 秒' if 'compile_seconds' in audit else '')
         gates = f'{audit["logic_gates"]} 个逻辑门 · ' if "logic_gates" in audit else ""
         rows = []
         for sample in samples:
@@ -163,7 +164,8 @@ def _section(path, output_dir, audit):
                 copyfile(source, destination)
             attachments.append(f'<a href="{escape(filename)}">{escape(title)}</a>')
         links = '<p>' + ' · '.join(attachments) + '</p>' if attachments else ''
-        evidence = (f"<p>{gates}编译并导出 {time:.3f} 秒 · {label} {len(samples)}/{len(samples)}{ripups}</p>"
+        timing = f'{timing} · ' if timing else ''
+        evidence = (f"<p>{gates}{timing}{label} {len(samples)}/{len(samples)}{ripups}</p>"
                     f'{comparison}{links}'
                     f'<details><summary>{label}记录</summary><table>'
                     f'<thead><tr><th>输入</th><th>原生输出</th></tr></thead>'

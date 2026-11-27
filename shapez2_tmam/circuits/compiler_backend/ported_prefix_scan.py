@@ -22,10 +22,13 @@ _SIGNALS = ('anchor', 'loose', 'force', 'missing', 'h')
 _FIELDS = tuple(f'{sig}{q}' for q in range(4) for sig in _SIGNALS)
 
 
-def _front(level):
+def _front(level, *, alternate=False):
     circuit = Circuit()
     ports = _inputs(circuit, (*HEIGHTS, 'row'))
     cells = _decode(circuit, ports['row'])
+    if alternate:
+        # 备用切向直接重排解码列，沿用同一条原色行。
+        cells = (*cells[1:], cells[0])
 
     def gate(op, *args):
         return circuit.add('LogicGate' + op, *args)
