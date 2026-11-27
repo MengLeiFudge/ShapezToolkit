@@ -7,11 +7,11 @@
 | 论文 | 正文源码 | 排版 PDF | 篇幅与核心边界 |
 |---|---|---|---|
 | I | [01-model-and-invariants.md](01-model-and-invariants.md) | [PDF](../papers/TMAM理论I-模型与不变量.pdf) | 单次结算、列内不变量、低部前缀与高次数尾针消去、无环和四列线段稳定化 |
-| II | [02-four-quadrants.md](02-four-quadrants.md) | [PDF](../papers/TMAM理论II-四象限五层合成.pdf) | 固定 $(4,5)$ 完整理论：半形闭包、顶针逆像、堆叠约化与整图有限完备覆盖 |
-| III | [03-even-constructions.md](03-even-constructions.md) | [PDF](../papers/TMAM理论III-一般偶数象限构造.pdf) | 带助手列、逐列构造、$(6,5)$ 真实闭包、$(4,H)$ 半形、$(2,H)$ 与单层直接合成 |
-| IV | [04-cascades-and-forced-words.md](04-cascades-and-forced-words.md) | [PDF](../papers/TMAM理论IV-级联与强制工序.pdf) | 多轮物理动力学与首轮强制词：重复下落级联族、$P S^k / P S^k P / P P P$ 强制族、$P S P S P S$ 重排反例与一般交替主命题 |
+| II | [02-four-quadrants.md](02-four-quadrants.md) | [PDF](../papers/TMAM理论II-四象限五层合成.pdf) | $(4,5)$ 的半形闭包、堆叠约化与顶针逆像，四象限任意高度的整图逆推 |
+| III | [03-even-constructions.md](03-even-constructions.md) | [PDF](../papers/TMAM理论III-一般偶数象限构造.pdf) | 带助手列、三列支撑、两列半形、任意奇偶宽度的联合闭包 |
+| IV | [04-cascades-and-forced-words.md](04-cascades-and-forced-words.md) | [PDF](../papers/TMAM理论IV-级联与强制工序.pdf) | 六象限任意轮级联及最小偶数宽度、$P S^k / P S^k P / P P P$ 强制族、四象限交替重排与一般主命题 |
 | V | [05-alternating-reductions.md](05-alternating-reductions.md) | [PDF](../papers/TMAM理论V-交替重排与多窗口参数族.pdf) | 跨 $L$ 改写、完全交替上界、四/六象限窗口族、五针与四个内部窗口、区间排程 |
-| VI | [06-landing-and-capacity-bounds.md](06-landing-and-capacity-bounds.md) | [PDF](../papers/TMAM理论VI-落地记录与空间容量下界.pdf) | 几何落地记录与空间容量下界：最浅来源 $4m$ 界、十象限半切失稳分界、逐层独立集容量 $\alpha(A_h)$、无中停落地与混合浅来源排除、底针反推与错层宽度界 $n\ge3m+e$ |
+| VI | [06-landing-and-capacity-bounds.md](06-landing-and-capacity-bounds.md) | [PDF](../papers/TMAM理论VI-落地记录与空间容量下界.pdf) | 最浅来源 $4m$ 界、四层整图稳定性与五列半切分界、异高割集及错层宽度界 $n\ge3m+e$ |
 
 ### 阅读与维护约定
 
