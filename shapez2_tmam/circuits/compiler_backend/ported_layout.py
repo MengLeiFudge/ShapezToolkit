@@ -806,13 +806,16 @@ def _crossings(board, wiring):
     return crossings
 
 
-def _layout(model, units, foundation, rotation, stride, lanes, input_ports, output_ports, *, front=2, blocked=()):
+def _layout(model, units, foundation, rotation, stride, lanes, input_ports, output_ports, *, front=2, blocked=(),
+            align_columns=False, route_budget=None):
     board = _RoutingBoard(foundation=foundation)
     parallel = len(model.lane_nets) > len(model.outputs)
     large = len(model.gates) >= 42 and len(input_ports) >= 3 and len(foundation_tiles(foundation)) >= 2
     if large or parallel or len(input_ports) + len(output_ports) >= 9 or any(g.kind in _RADIOS for g in model.gates.values()):
         board.wide = True
         board.route_budget = 480 if large else 220
+    if route_budget is not None:
+        board.route_budget = route_budget
     ground = platform_ground(foundation, rotation)
     board.ground = platform_interior(foundation, rotation)
     left, right = min(x for x, _ in ground), max(x for x, _ in ground)
@@ -882,10 +885,10 @@ def _layout(model, units, foundation, rotation, stride, lanes, input_ports, outp
         first = group[0]
         y, z = lane_site(first)
         column = max(u.column for u in group)
-        x = front + min(span * column // extent, stride * column)
-        if parallel:
+        x = front + (stride * column if align_columns else min(span * column // extent, stride * column))
+        if parallel and not align_columns:
             x = 5 + (span - 9) * column // extent
-        if large or len(inputs) + len(outputs) >= 9:
+        if not align_columns and (large or len(inputs) + len(outputs) >= 9):
             signals = {model.nets[arg] for n in first.nodes for arg in model.gates[n].inputs if isinstance(arg, Ref)}
             points = [min(board.tracks(net), key=lambda p: abs(p[0] - x) + abs(p[1] - y) + 5 * abs(p[2] - z))
                       for net in sorted(signals) if board.tracks(net)]
