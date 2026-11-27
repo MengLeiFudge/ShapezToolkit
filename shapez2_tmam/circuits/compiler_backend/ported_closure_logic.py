@@ -117,54 +117,71 @@ def _order_pair():
                 'required': _choose(c, swap, p['right_h'], p['left_h']),
                 'ceiling': _choose(c, swap, p['left_h'], p['right_h']),
                 'swap': swap,
-                'candidate': c.add('ConstantSignal', config=constant(0)),
+                'candidate': c.add('ConstantSignal', config=constant(-1)),
                 'supported': c.add('ConstantSignal', config=constant(0))}
     return _model(('left', 'right', 'left_h', 'right_h'), make)
 
 
+_WITNESS_FLAGS = ('seen', 'linked', 'plain', 'left_witness', 'right_witness')
+
+
+def _seed_material(c, p, ground):
+    low, current_low = _split(c, p['low'])
+    high, current_high = _split(c, p['high'])
+    _, below_low = _split(c, low)
+    _, below_high = _split(c, high)
+    low_crystal, high_crystal = (_eq(c, x, _CRYSTAL) for x in (current_low, current_high))
+    seen_crystal = _gate(c, 'Or', low_crystal, high_crystal)
+    linked = _gate(c, 'Or', _gate(c, 'And', low_crystal, _eq(c, below_low, _CRYSTAL)),
+                   _gate(c, 'And', high_crystal, _eq(c, below_high, _CRYSTAL)))
+
+    def witness(current, below):
+        ordinary = _eq(c, current, _PLAIN)
+        has_material = _gate(c, 'Or', ordinary, _eq(c, current, _CRYSTAL))
+        if ground:
+            return has_material, ordinary
+        occupied = _gate(c, 'Not', _eq(c, below, _EMPTY))
+        pin = _eq(c, below, _PIN)
+        support = _gate(c, 'Or', pin, _gate(c, 'And', occupied, _gate(c, 'Not', linked)))
+        return _gate(c, 'And', has_material, support), _gate(c, 'And', ordinary, support)
+
+    witness_low, plain_low = witness(current_low, below_low)
+    witness_high, _ = witness(current_high, below_high)
+    return {'low': low, 'high': high, 'seen': seen_crystal, 'linked': linked, 'plain': plain_low,
+            'left_witness': witness_low, 'right_witness': witness_high}
+
+
+def _seed_update(c, p, level):
+    covered = []
+    for witness, bound in (('left_witness', 'required'), ('right_witness', 'ceiling')):
+        kept = c.add('LogicGateCompare', p[bound], Literal(level), config='Ag==')
+        covered.append(_gate(c, 'And', p[witness], kept))
+    supported = _combine(c, 'LogicGateOr', [p['supported'], *covered])
+    linked = p['linked']
+    needs = _combine(c, 'LogicGateAnd', [p['seen'], _gate(c, 'Not', linked),
+                    _gate(c, 'Not', supported), c.add('LogicGateCompare', p['required'], Literal(0), config='Ag==')])
+    found = _choose(c, p['plain'], Literal(level), p['candidate'])
+    return {'required': _choose(c, needs, found, p['required']),
+            'candidate': _choose(c, linked, found, Literal(-1)),
+            'supported': _gate(c, 'And', linked, supported)}
+
+
 def _seed_layer(level):
     def make(c, p):
-        low, current_low = _split(c, p['low'])
-        high, current_high = _split(c, p['high'])
-        _, below_low = _split(c, low)
-        _, below_high = _split(c, high)
-        low_crystal, high_crystal = (_eq(c, x, _CRYSTAL) for x in (current_low, current_high))
-        seen_crystal = _gate(c, 'Or', low_crystal, high_crystal)
-        linked = _gate(c, 'Or', _gate(c, 'And', low_crystal, _eq(c, below_low, _CRYSTAL)),
-                       _gate(c, 'And', high_crystal, _eq(c, below_high, _CRYSTAL)))
-
-        def witness(current, below):
-            ordinary = _eq(c, current, _PLAIN)
-            has_material = _gate(c, 'Or', ordinary, _eq(c, current, _CRYSTAL))
-            if level == 1:
-                return has_material, ordinary
-            occupied = _gate(c, 'Not', _eq(c, below, _EMPTY))
-            pin = _eq(c, below, _PIN)
-            support = _gate(c, 'Or', pin, _gate(c, 'And', occupied, _gate(c, 'Not', linked)))
-            return _gate(c, 'And', has_material, support), _gate(c, 'And', ordinary, support)
-
-        witness_low, plain_low = witness(current_low, below_low)
-        witness_high, _ = witness(current_high, below_high)
-        covered = []
-        for witness_value, bound in ((witness_low, p['required']), (witness_high, p['ceiling'])):
-            kept = _gate(c, 'Not', _lt(c, bound, Literal(level)))
-            covered.append(_gate(c, 'And', witness_value, kept))
-        supported = _combine(c, 'LogicGateOr', [p['supported'], *covered])
-        needs_witness = _combine(c, 'LogicGateAnd', [seen_crystal, _gate(c, 'Not', linked),
-                             _gate(c, 'Not', supported), _gate(c, 'Not', _lt(c, p['required'], Literal(0)))])
-        earlier = _choose(c, _eq(c, p['candidate'], Literal(0)), Literal(-1), p['candidate'])
-        required = _choose(c, needs_witness, _choose(c, plain_low, Literal(level), earlier), p['required'])
-        return {'low': low, 'high': high, 'required': required,
-                'candidate': _choose(c, linked, _choose(c, plain_low, Literal(level), p['candidate']), Literal(0)),
-                'supported': _gate(c, 'And', linked, supported)}
+        material = _seed_material(c, p, level == 1)
+        return {key: material[key] for key in ('low', 'high')} | _seed_update(c, p | material, level)
     return _model(('low', 'high', 'required', 'ceiling', 'candidate', 'supported'), make)
 
 
-def _restore_pair():
-    return _model(('required', 'ceiling', 'swap'), lambda c, p: {
+def _seed_restore(c, p):
+    return {
         'left': _choose(c, p['swap'], p['ceiling'], p['required']),
         'right': _choose(c, p['swap'], p['required'], p['ceiling']),
-    })
+    }
+
+
+def _restore_pair():
+    return _model(('required', 'ceiling', 'swap'), _seed_restore)
 
 
 def _pack_half(ground, back):
