@@ -6,16 +6,16 @@
 
 | 论文 | 正文源码 | 排版 PDF | 篇幅与核心边界 |
 |---|---|---|---|
-| I | [01-model-and-invariants.md](01-model-and-invariants.md) | [PDF](../papers/TMAM理论I-模型与不变量.pdf) | 公用基础：操作模型、单次重力结算 $F$、支撑图、无环稳定化与列内不变量 $\mathcal{Q}/\mathcal{J}/\mathcal{K}$ |
+| I | [01-model-and-invariants.md](01-model-and-invariants.md) | [PDF](../papers/TMAM理论I-模型与不变量.pdf) | 单次结算、列内不变量、低部前缀与高次数尾针消去、无环和四列线段稳定化 |
 | II | [02-four-quadrants.md](02-four-quadrants.md) | [PDF](../papers/TMAM理论II-四象限五层合成.pdf) | 固定 $(4,5)$ 完整理论：半形闭包、顶针逆像、堆叠约化与整图有限完备覆盖 |
-| III | [03-even-constructions.md](03-even-constructions.md) | [PDF](../papers/TMAM理论III-一般偶数象限构造.pdf) | 正向局部构造与存在性闭包：偶数象限列条件 $A$、三列释放、递归脚手架、$(6,5)$ 精确闭包与 $(4,H)$ 零尾针闭包对照 |
+| III | [03-even-constructions.md](03-even-constructions.md) | [PDF](../papers/TMAM理论III-一般偶数象限构造.pdf) | 带助手列、逐列构造、$(6,5)$ 真实闭包、$(4,H)$ 半形、$(2,H)$ 与单层直接合成 |
 | IV | [04-cascades-and-forced-words.md](04-cascades-and-forced-words.md) | [PDF](../papers/TMAM理论IV-级联与强制工序.pdf) | 多轮物理动力学与首轮强制词：重复下落级联族、$P S^k / P S^k P / P P P$ 强制族、$P S P S P S$ 重排反例与一般交替主命题 |
-| V | [05-alternating-reductions.md](05-alternating-reductions.md) | [PDF](../papers/TMAM理论V-交替重排与多窗口参数族.pdf) | 序列重排正规形与多窗口参数族：跨 $L$ 改写与四象限以顶针开头的完全交替唯一最短词八针上界、三列结算稳定与跨半障碍、全局窗口见证及 $P S^k P P$、$P S^a P S^b$、六象限 $P S^a P$ 族 |
+| V | [05-alternating-reductions.md](05-alternating-reductions.md) | [PDF](../papers/TMAM理论V-交替重排与多窗口参数族.pdf) | 跨 $L$ 改写、完全交替上界、四/六象限窗口族、五针与四个内部窗口、区间排程 |
 | VI | [06-landing-and-capacity-bounds.md](06-landing-and-capacity-bounds.md) | [PDF](../papers/TMAM理论VI-落地记录与空间容量下界.pdf) | 几何落地记录与空间容量下界：最浅来源 $4m$ 界、十象限半切失稳分界、逐层独立集容量 $\alpha(A_h)$、无中停落地与混合浅来源排除、底针反推与错层宽度界 $n\ge3m+e$ |
 
 ### 阅读与维护约定
 
-- **主线分工**：I 提供全部后续论文共享的物理公理与不变量；II 与 III 处理“给定状态能否制造、如何分列/分半构造”；IV 提出重复结算与全局强制工序问题；V 从操作词代数重排与上料窗口角度给出正规形上界和无限参数族；VI 从目标几何留痕与独立集图论容量角度给出不依赖全图稳定性的来源筛除与宽度/高度下界。
+- **主线分工**：I 收公用物理与不变量；II、III 论证可制作性；IV 比较重复结算与全局强制词；V 处理重排、次数谱和供料排程；VI 从目标几何推出落地、来源容量和宽度下界。
 - **双层互链**：正文中的 `[锚点说明](../proofs/XX.md#sXX-YY)` 在阅读 Markdown 时可直接跳转至九卷参考证明查核原始细节；编译 PDF 时会自动剥离超链接、仅保留可读文字，并在篇末“文献来源与参考卷索引”集中给出章节映射。
 - **措辞边界**：“未决”仅指明确陈述但尚未证明或证伪的数学命题，不与“缺少紧凑工程实现”或“未在游戏存档内实机验收”混用。
 
