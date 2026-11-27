@@ -2,7 +2,7 @@
 
 离线解析、升级并编辑二代蓝图（`.spz2bp`），最终交付单文件 HTML，双击即用。
 
-当前完成阶段 1 与建筑规则整理：编解码、升级骨架和 id 目录均可用，命令行能跑；3D 预览与建筑级编辑在后续阶段。
+阶段 1、2 完成：编解码、版本建档、内容级迁移与 id 目录。阶段 3、4 正在推进，目前已能用 `--build-web` 生成单文件网页，网页里可以做 3D 预览、选中改坐标与旋转换层、放置与删除、撤销重做、冲突检查与导出。
 
 ## 命令
 
@@ -14,8 +14,26 @@
 | 升级到本机最新版本 | `python main.py tmam2 web --upgrade 蓝图.spz2bp --output-dir 输出目录` |
 | 批量核对解析、往返与升级 | `python main.py tmam2 web --verify .codex/sources/blueprints` |
 | 从安装版重建 id 目录 | `python main.py tmam2 web --sync-catalog "D:/Steam/steamapps/common/shapez 2"` |
+| 生成单文件网页 | `python main.py tmam2 web --build-web`（可加 `--models-source <vortex 仓库>` 重新烘焙模型） |
 
 `--upgrade` 不给 `--output-dir` 时写到输入文件旁的 `upgraded/`，逐文件打印报告行。
+
+## 单文件网页
+
+`web/` 下是网页源码，`python main.py tmam2 web --build-web` 把它们拼成一个可双击的 HTML，默认写到 `.codex/tmp/deliverables/blueprint-viewer.html`，约 2.6 MiB：
+
+| 文件 | 作用 |
+|---|---|
+| `web/codec.js` | `.spz2bp` 编解码，`DecompressionStream` + `CompressionStream` 就地 gzip |
+| `web/migrate.js` | 升级链，逐条对应 `upgrade.py` / `tunnels.py` / `legacy.py`，规则从 `data/migration.json` 内联 |
+| `web/render.js` | WebGL2 渲染、轨道相机与拾取 |
+| `web/app.js` | 加载、条目列表、属性面板、放置与删除、撤销重做、冲突检查、导出 |
+| `web/bake_models.py` | 把 vortex 的 glTF 烘成 20 字节一个顶点的紧凑二进制 |
+| `web/build.py` | 拼装单文件 HTML |
+
+建筑模型来自 [shapez-vortex](https://github.com/DontMash/shapez-vortex)（MIT，© 2023 Sören Maschmann），运行时不联网。1.2 才有的岛（`SpaceBelt_*`、`Rail_*`、平台）没有模型，用占位块画出，平台按名字里的尺寸铺格子。
+
+几何尺度只影响显示：一个区块按 16 个建筑单位画，层高 1.3，导出时坐标仍是原始数据。
 
 ## id 目录
 

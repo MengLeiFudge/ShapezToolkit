@@ -25,14 +25,19 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--decode", action="store_true", help="打印解析后的文档 JSON")
     mode.add_argument("--upgrade", action="store_true", help="升级到本机最新游戏版本并另存")
     mode.add_argument("--verify", action="store_true", help="批量核对目录内蓝图的解析、往返与升级")
+    mode.add_argument("--build-web", action="store_true", help="生成单文件网页：双击打开即可预览、编辑、导出")
     parser.add_argument("--output-dir", type=Path, help="升级结果目录；默认写到输入文件旁的 upgraded/")
     parser.add_argument(
         "--sync-catalog", type=Path, metavar="GAME", help="从安装版重建 id 目录，可指向游戏根目录或 resources.assets"
     )
+    parser.add_argument("--models-source", type=Path, help="vortex 仓库根目录；给了就重新烘焙建筑模型")
+    parser.add_argument("--web-out", type=Path, help="网页输出路径，默认 .codex/tmp/deliverables/blueprint-viewer.html")
     args = parser.parse_args(argv)
 
     if args.sync_catalog is not None:
         return sync_catalog(args.sync_catalog)
+    if args.build_web:
+        return build_web(args.models_source, args.web_out)
     if not args.paths:
         parser.error("需要至少一个蓝图路径")
     try:
@@ -48,6 +53,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.decode:
         return show(files)
     return run_upgrade(files, args.output_dir)
+
+
+def build_web(models_source: Path | None, out: Path | None) -> int:
+    """生成单文件网页；没有模型缓存也没给仓库时明确报错。"""
+    from .web import build
+
+    target = out or Path(".codex/tmp/deliverables/blueprint-viewer.html")
+    try:
+        built = build.build(target, models_source)
+    except SystemExit as exc:
+        print(exc)
+        return 1
+    size = built.stat().st_size / 1048576
+    print(f"已生成 {built}（{size:.2f} MiB），双击即可打开。")
+    return 0
 
 
 def sync_catalog(game_dir: Path) -> int:

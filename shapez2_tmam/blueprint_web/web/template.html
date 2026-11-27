@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shapez 2 蓝图工坊</title>
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <strong class="brand">Shapez 2 蓝图工坊</strong>
+    <button id="open">打开蓝图</button>
+    <input id="file" type="file" accept=".spz2bp,.txt" hidden>
+    <button id="export">导出到最新版</button>
+    <button id="undo" title="撤销">↶</button>
+    <button id="redo" title="重做">↷</button>
+    <select id="palette" title="放置模式"></select>
+    <span id="status" class="status">拖入 .spz2bp 文件开始</span>
+  </header>
+  <main>
+    <aside>
+      <section>
+        <h2>升级报告</h2>
+        <div id="report"></div>
+      </section>
+      <section>
+        <h2>冲突检查</h2>
+        <div id="problems"></div>
+      </section>
+      <section>
+        <h2>条目</h2>
+        <input id="search" type="search" placeholder="按 id 过滤">
+        <ul id="list"></ul>
+      </section>
+    </aside>
+    <div class="stage">
+      <canvas id="canvas"></canvas>
+      <div id="inspector" class="inspector"></div>
+    </div>
+  </main>
+  <footer>
+    建筑模型来自 <a href="https://github.com/DontMash/shapez-vortex" target="_blank" rel="noreferrer">shapez-vortex</a>（MIT，© 2023 Sören Maschmann）。升级与几何换算都在本地完成，不联网。
+  </footer>
+</div>
+<script>/*__RULES__*/</script>
+<script>/*__MODELS__*/</script>
+<script>/*__CODEC__*/</script>
+<script>/*__MIGRATE__*/</script>
+<script>/*__RENDER__*/</script>
+<script>/*__APP__*/</script>
+</body>
+</html>

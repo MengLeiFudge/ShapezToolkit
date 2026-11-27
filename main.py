@@ -89,10 +89,13 @@ def build_parser() -> argparse.ArgumentParser:
     web2.add_argument("--decode", action="store_true", help="打印解析后的文档 JSON，不写文件")
     web2.add_argument("--upgrade", action="store_true", help="升级到本机最新游戏版本并另存")
     web2.add_argument("--verify", action="store_true", help="批量核对目录内蓝图的解析、往返与升级")
+    web2.add_argument("--build-web", action="store_true", help="生成单文件网页：双击打开即可预览、编辑、导出")
     web2.add_argument("--output-dir", type=Path, help="升级结果目录；默认写到输入文件旁的 upgraded/")
     web2.add_argument(
         "--sync-catalog", type=Path, metavar="GAME", help="从安装版重建 id 目录，可指向游戏根目录或 resources.assets"
     )
+    web2.add_argument("--models-source", type=Path, help="vortex 仓库根目录；给了就重新烘焙建筑模型")
+    web2.add_argument("--web-out", type=Path, help="网页输出路径，默认 .codex/tmp/deliverables/blueprint-viewer.html")
     return parser
 
 
@@ -159,6 +162,12 @@ def main() -> int:
                     argv.extend(["--output-dir", str(args.output_dir)])
                 if args.sync_catalog is not None:
                     argv.extend(["--sync-catalog", str(args.sync_catalog)])
+                if args.build_web:
+                    argv.append("--build-web")
+                if args.models_source is not None:
+                    argv.extend(["--models-source", str(args.models_source)])
+                if args.web_out is not None:
+                    argv.extend(["--web-out", str(args.web_out)])
                 argv.extend(str(path) for path in args.paths)
                 return web_main(argv)
             from shapez2_tmam.mari import Mari, Shape
