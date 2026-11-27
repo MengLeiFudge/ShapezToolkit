@@ -50,7 +50,8 @@ function boot() {
   for (const id of ['canvas', 'status', 'file', 'open', 'export', 'undo', 'redo', 'list', 'inspector', 'report', 'search', 'problems', 'palette']) {
     dom[id] = document.getElementById(id);
   }
-  dom.open.addEventListener('click', () => dom.file.click());
+  dom.open.addEventListener('click', openWithPicker);
+  dom.folder.addEventListener('click', pickBlueprintFolder);
   dom.file.addEventListener('change', (event) => {
     const file = event.target.files?.[0];
     if (file) loadFile(file);
@@ -72,6 +73,115 @@ function boot() {
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('resize', paint);
   new ResizeObserver(paint).observe(dom.canvas);
+  restoreBlueprintFolder();
+}
+
+// ── 打开对话框的起始目录 ───────────────────────────────────────
+// 浏览器不允许指定 <input type=file> 的起始目录，只有文件系统访问 API 的
+// showOpenFilePicker 能接受一个目录句柄。所以先让用户选一次蓝图目录，
+// 记在内存里并用 IndexedDB 尝试持久化，之后每次打开都停在那里。
+
+const DIR_DB = 'shapez-toolkit-handles';
+let blueprintDir = null;
+
+async function restoreBlueprintFolder() {
+  blueprintDir = (await idbGet('blueprint-dir')) || null;
+  if (!blueprintDir) return;
+  try {
+    const state = await blueprintDir.queryPermission({ mode: 'read' });
+    setStatus(state === 'granted' ? `蓝图目录：${blueprintDir.name}` : `蓝图目录：${blueprintDir.name}（首次使用需确认）`);
+  } catch {
+    blueprintDir = null;
+  }
+}
+
+async function pickBlueprintFolder() {
+  if (!window.showDirectoryPicker) {
+    setStatus('这个浏览器不支持选目录，直接用「打开蓝图」就行');
+    return;
+  }
+  try {
+    blueprintDir = await window.showDirectoryPicker({ id: 'blueprint', mode: 'read' });
+    await idbSet('blueprint-dir', blueprintDir);
+    setStatus(`蓝图目录已记住：${blueprintDir.name}`);
+  } catch (error) {
+    if (error.name !== 'AbortError') setStatus(`选目录失败：${error.message}`);
+  }
+}
+
+async function openWithPicker() {
+  if (!window.showOpenFilePicker) {
+    dom.file.click();
+    return;
+  }
+  // 第一次打开时先问一次蓝图目录，之后对话框都从这里起步。
+  if (!blueprintDir && window.showDirectoryPicker) {
+    try {
+      blueprintDir = await window.showDirectoryPicker({ id: 'blueprint', mode: 'read' });
+      await idbSet('blueprint-dir', blueprintDir);
+    } catch (error) {
+      if (error.name === 'AbortError') {
+        dom.file.click();
+        return;
+      }
+    }
+  }
+  try {
+    if (blueprintDir) {
+      const permission = await blueprintDir.queryPermission({ mode: 'read' });
+      if (permission !== 'granted' && (await blueprintDir.requestPermission({ mode: 'read' })) !== 'granted') {
+        blueprintDir = null;
+      }
+    }
+    const [handle] = await window.showOpenFilePicker({
+      multiple: false,
+      startIn: blueprintDir || undefined,
+      types: [{ description: 'Shapez 2 蓝图', accept: { 'application/octet-stream': ['.spz2bp'] } }],
+    });
+    if (handle) await loadFile(await handle.getFile());
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    if (error.name === 'SecurityError' || error.name === 'TypeError') {
+      dom.file.click();
+      return;
+    }
+    setStatus(`打开失败：${error.message}`);
+  }
+}
+
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DIR_DB, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('handles');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function idbGet(key) {
+  try {
+    const database = await idbOpen();
+    return await new Promise((resolve, reject) => {
+      const request = database.transaction('handles', 'readonly').objectStore('handles').get(key);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function idbSet(key, value) {
+  try {
+    const database = await idbOpen();
+    await new Promise((resolve, reject) => {
+      const request = database.transaction('handles', 'readwrite').objectStore('handles').put(value, key);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+    });
+  } catch {
+    // file:// 下 IndexedDB 可能不可用，那就只在这次会话里记住目录。
+  }
 }
 
 function setStatus(text) {
