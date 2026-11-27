@@ -105,13 +105,13 @@ function dot(a, b) {
 }
 
 const MESH_VERTEX = `#version 300 es
-in vec3 aPosition;
-in vec4 aNormal;
-in vec4 aColor;
-in vec4 aM0;
-in vec4 aM1;
-in vec4 aM2;
-in vec4 aM3;
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec4 aNormal;
+layout(location = 2) in vec4 aColor;
+layout(location = 3) in vec4 aM0;
+layout(location = 4) in vec4 aM1;
+layout(location = 5) in vec4 aM2;
+layout(location = 6) in vec4 aM3;
 uniform mat4 uViewProj;
 out vec3 vNormal;
 out vec3 vColor;
@@ -138,7 +138,7 @@ void main() {
 }`;
 
 const LINE_VERTEX = `#version 300 es
-in vec3 aPosition;
+layout(location = 0) in vec3 aPosition;
 uniform mat4 uViewProj;
 void main() {
   gl_Position = uViewProj * vec4(aPosition, 1.0);
@@ -369,6 +369,13 @@ class Renderer {
       }
     }
     gl.bindVertexArray(null);
+    this.stats = {
+      instances: this.instances.length,
+      batches: this.batches.size,
+      width,
+      height,
+    };
+    this.lastError = gl.getError();
   }
 
   // 屏幕点投到某个水平面上，供放置与拖动定位。

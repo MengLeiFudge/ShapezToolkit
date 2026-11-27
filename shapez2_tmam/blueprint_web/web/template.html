@@ -6,42 +6,74 @@
 <title>Shapez 2 蓝图工坊</title>
 <style>/*__CSS__*/</style>
 </head>
-<body>
+<body data-mode="preview">
 <div id="app">
   <header>
     <strong class="brand">Shapez 2 蓝图工坊</strong>
-    <button id="open">打开蓝图</button>
-    <button id="folder" title="选一次蓝图目录，之后打开就停在那里">蓝图文件夹</button>
-    <input id="file" type="file" accept=".spz2bp,.txt" hidden>
-    <button id="export">导出到最新版</button>
-    <button id="undo" title="撤销">↶</button>
-    <button id="redo" title="重做">↷</button>
-    <select id="palette" title="放置模式"></select>
-    <span id="status" class="status">拖入 .spz2bp，或点「打开蓝图」（第一次会让你选一次蓝图目录）</span>
-  </header>
-  <main>
-    <aside>
-      <section>
-        <h2>升级报告</h2>
-        <div id="report"></div>
-      </section>
-      <section>
-        <h2>冲突检查</h2>
-        <div id="problems"></div>
-      </section>
-      <section>
-        <h2>条目</h2>
-        <input id="search" type="search" placeholder="按 id 过滤">
-        <ul id="list"></ul>
-      </section>
-    </aside>
-    <div class="stage">
-      <canvas id="canvas"></canvas>
-      <div id="inspector" class="inspector"></div>
+    <div class="tabs">
+      <button id="tab-preview" class="active">预览</button>
+      <button id="tab-upgrade">升级</button>
     </div>
+    <button id="open" class="primary">打开蓝图</button>
+    <button id="folder" title="选一次蓝图目录，之后打开就停在那里">蓝图文件夹</button>
+    <button id="export">导出最新版</button>
+    <span id="status" class="status">拖入 .spz2bp 开始</span>
+  </header>
+
+  <main>
+    <canvas id="canvas"></canvas>
+
+    <section class="card" id="summary">
+      <h2>蓝图</h2>
+      <div id="summaryBody"><p class="hint">还没有打开蓝图</p></div>
+    </section>
+
+    <section class="card" id="entriesCard">
+      <h2>条目</h2>
+      <input id="search" type="search" placeholder="按 id 过滤">
+      <ul id="entries"><li class="hint">空</li></ul>
+    </section>
+
+    <section class="card" id="layers">
+      <span class="hint">层</span>
+      <button data-layer="0" class="active">0</button>
+      <button data-layer="1">1</button>
+      <button data-layer="2">2</button>
+    </section>
+
+    <section class="card" id="inspector">
+      <p class="hint">点画布或列表里的条目</p>
+    </section>
+
+    <section class="upgrade-screen">
+      <div class="dropzone" id="dropzone">
+        <p><strong>把 .spz2bp 拖进来</strong>，或者</p>
+        <div class="actions">
+          <button id="pick-files">选择文件（可多选）</button>
+          <button id="pick-folder">选择文件夹批量升级</button>
+          <input id="file-input" type="file" accept=".spz2bp,.txt" multiple hidden>
+          <input id="folder-input" type="file" webkitdirectory multiple hidden>
+        </div>
+        <p class="hint">全部在本地完成升级到 V 1138 / 封装 5，不上传任何文件。</p>
+      </div>
+      <div id="resultsWrap">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+          <strong id="resultsTitle">还没有升级任何文件</strong>
+          <button id="download-all" disabled>全部下载 ZIP</button>
+          <button id="clear-results" disabled>清空列表</button>
+        </div>
+        <table class="results">
+          <thead>
+            <tr><th>文件</th><th>源版本</th><th>升级后</th><th>说明</th><th></th></tr>
+          </thead>
+          <tbody id="results"></tbody>
+        </table>
+      </div>
+    </section>
   </main>
+
   <footer>
-    建筑模型来自 <a href="https://github.com/DontMash/shapez-vortex" target="_blank" rel="noreferrer">shapez-vortex</a>（MIT，© 2023 Sören Maschmann）。升级与几何换算都在本地完成，不联网。
+    建筑模型来自 <a href="https://github.com/DontMash/shapez-vortex" target="_blank" rel="noreferrer">shapez-vortex</a>（MIT，© 2023 Sören Maschmann）。升级与渲染都在本地完成，不联网。
   </footer>
 </div>
 <script>/*__RULES__*/</script>
