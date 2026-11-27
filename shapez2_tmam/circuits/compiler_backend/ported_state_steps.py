@@ -6,11 +6,11 @@ from pathlib import Path
 from time import perf_counter
 
 from ...mari.blueprint import Wiring, _kind
-from ...synthesis.physics import Shape
-from ..circuit import Circuit, Literal, constant
+from ...synthesis.physics import Rules, Shape
+from ..circuit import Circuit, Literal, Ref, constant
 from ..compiler_contract import BOOL, INT, SHAPE, Program
 from ..compiler_frontend import compile_field_methods
-from ..foundations import TILE_SIZE, foundation_tiles, platform_interior
+from ..foundations import FOUNDATION_CHUNKS, TILE_SIZE, foundation_origin, foundation_tiles, platform_ground, platform_interior
 from . import _write_blueprint
 from .ported_assembly import _index, require_public_access
 from .ported_auto_scan import CLOCK_CHANNEL, _BITS, _PHASE_TICKS, _Y, _clock, _timing
@@ -19,6 +19,8 @@ from .ported_replay import BatchReplay
 
 
 _GATES = ('start', 'a_keep', 'a_load', 'b_keep', 'b_load', 'terminal', 'phase_bit')
+_WORKER_MARGIN = 32
+_NODE_TICKS = 8
 
 
 def _register_model(fields, initial, steps=None):
@@ -72,7 +74,13 @@ def _register_model(fields, initial, steps=None):
     n0, n1, n2 = (gate('Not', bit) for bit in (p0, p1, p2))
     a_old = input_('a_round')
     previous_done = input_('done_feedback')
-    settled = circuit.add('LogicGateCompare', a_old, Literal(steps), config='AQ==')
+    # 计数器为空即结束。长循环用四个象限轮转，回到 q0 时拆去一层。
+    layers = steps if steps <= 5 else (steps + 3) // 4
+    quadrant = 0 if steps <= 5 else (-steps) % 4
+    rules = Rules()
+    marker = 'Cu------'
+    tally = Literal(rules.rotate(rules.parse(':'.join([marker] * layers)), quadrant))
+    settled = circuit.add('LogicGateCompare', a_old, Literal(None), config='AQ==')
     phase0 = gate('And', n0, gate('And', n1, n2))
     done = combine((Literal(1), gate('And', armed, gate('And', phase0, settled))),
                    (previous_done, armed))
@@ -85,10 +93,15 @@ def _register_model(fields, initial, steps=None):
     a_load = gate('And', gate('And', run, p2), different)
     b_keep = gate('And', run, gate('Or', p2, gate('Not', different)))
     b_load = gate('And', gate('And', run, n2), p1)
-    advance = combine(*((Literal(min(i + 1, steps)), circuit.add('LogicGateCompare', a_old,
-                       Literal(i), config='AQ==')) for i in range(steps + 1)))
+    if steps <= 5:
+        advance = circuit.add('VirtualUnstacker', a_old)
+    else:
+        turned = circuit.add('VirtualRotator', a_old)
+        remaining = circuit.add('VirtualUnstacker', turned)
+        boundary = circuit.add('LogicGateCompare', Ref(remaining.node, 1), Literal(rules.parse(marker)), config='AQ==')
+        advance = combine((remaining, boundary), (turned, gate('Not', boundary)))
     controls = start, a_keep, a_load, b_keep, b_load, done, p0
-    bank('round', a_old, Literal(0), advance, controls)
+    bank('round', a_old, tally, advance, controls)
     outputs.update(zip(_GATES, controls, strict=True))
     return _Netlist.from_circuit(circuit, inputs, outputs, feedback=feedback)
 
@@ -109,7 +122,7 @@ def _args(programs, steps):
     return types
 
 
-def _build(programs, steps, initial, clock_channel, state_kind, worker_kind, control_kind='Foundation_3x3'):
+def _validate(programs, steps, initial):
     types = _args(programs, steps)
     if initial.keys() - types.keys():
         raise ValueError('指定了未知的初值字段')
@@ -123,52 +136,85 @@ def _build(programs, steps, initial, clock_channel, state_kind, worker_kind, con
             valid = isinstance(value, int) and -(1 << 31) <= value < 1 << 31
         if not valid:
             raise ValueError(f'{name} 的初值类型与更新方法不同')
-    worker = _Netlist(programs)
-    state = _register_model(types, initial)
-    control = _register_model((), {}, steps)
-    state_area = platform_interior(state_kind)
-    right, south = max(x for x, _ in state_area) + 1, max(y for _, y in state_area) + 1
-    left, north = min(x for x, _ in state_area) - 1, min(y for _, y in state_area) - 1
-    width = 1 + right // TILE_SIZE
-    seam_ports = ((y, z) for z in range(3) for y in (10, 9, 11, 8, 30, 29, 31, 28))
-    phase_ports = ((y, z) for z in range(3) for y in (9, 10, 11, 8, 29, 30, 31, 28))
-    state_in, state_out, worker_in, worker_out, control_out = {}, {}, {}, {}, {}
-    for name in _GATES:
-        y, z = (8, 2) if name == 'phase_bit' else next(phase_ports)
-        state_in[name] = Notch(left, y, z, 'W')
-        control_out[name] = Notch(37, y, z, 'E')
-    for name in types:
-        y, z = next(seam_ports)
-        state_out[name] = Notch(right, y, z, 'E')
-        worker_in[name] = Notch(2, y, z, 'W')
-    for name in types:
-        y, z = next(seam_ports)
-        state_in[f'next_{name}'] = Notch(right, y, z, 'E')
-        worker_out[name] = Notch(2, y, z, 'W')
+    return types
+
+
+def _bounds(platform):
+    area = platform_interior(*platform)
+    xs, ys = zip(*area, strict=True)
+    return min(xs) - 1, max(xs) + 1, min(ys) - 1, max(ys) + 1
+
+
+def _ports(role, platform, types, initial):
+    left, right, north, south = _bounds(platform)
+    seam = iter((y, z) for z in range(3) for y in (10, 9, 11, 8))
+    current = dict(zip(types, seam))
+    pending = dict(zip(types, seam))
+    phase = iter((y, z) for z in range(3) for y in (9, 10, 11, 8))
+    phases = {name: (8, 2) if name == 'phase_bit' else next(phase) for name in _GATES}
+    if role == 'control':
+        return ({name: Notch(left, y, 0, 'W') for name, y in zip(_BITS, _Y, strict=True)},
+                {name: Notch(right, y, z, 'E') for name, (y, z) in phases.items()})
+    if role == 'worker':
+        return ({name: Notch(left, y, z, 'W') for name, (y, z) in current.items()},
+                {name: Notch(left, y, z, 'W') for name, (y, z) in pending.items()})
+    inputs = {name: Notch(left, y, z, 'W') for name, (y, z) in phases.items()}
+    inputs.update({f'next_{name}': Notch(right, y, z, 'E') for name, (y, z) in pending.items()})
+    outputs = {name: Notch(right, y, z, 'E') for name, (y, z) in current.items()}
     for i, name in enumerate(('done', *(f'result_{name}' for name in types))):
-        x = left // TILE_SIZE * TILE_SIZE + 10 + 20 * (i // 3)
-        state_out[name] = Notch(x, south, i % 3, 'S')
+        x = left // TILE_SIZE * TILE_SIZE + 10 + TILE_SIZE * (i // 3)
+        outputs[name] = Notch(x, south, i % 3, 'S')
     for i, name in enumerate(name for name in types if name not in initial):
-        state_in[f'initial_{name}'] = Notch(left // TILE_SIZE * TILE_SIZE + 10 + 20 * (i // 3), north, i % 3, 'N')
-    control_left = min(x for x, _ in platform_interior(control_kind)) - 1
-    control_in = {name: Notch(control_left, y, 0, 'W') for name, y in zip(_BITS, _Y, strict=True)}
-    control_bp, cr = _build_netlist(control, platform=(control_kind, 0), input_ports=control_in, output_ports=control_out)
-    state_bp, sr = _build_netlist(state, platform=(state_kind, 0), input_ports=state_in, output_ports=state_out)
-    worker_bp, wr = _build_netlist(worker, platform=(worker_kind, 0), input_ports=worker_in, output_ports=worker_out)
+        x = left // TILE_SIZE * TILE_SIZE + 10 + TILE_SIZE * (i // 3)
+        inputs[f'initial_{name}'] = Notch(x, north, i % 3, 'N')
+    return inputs, outputs
+
+
+def _place(role, model, types, initial):
+    candidates = [(kind, r) for kind, (w, h) in FOUNDATION_CHUNKS.items() if kind != 'Foundation_L3'
+                  for r in range(1 + (w != h))]
+    errors = []
+    preferred = len(types) if role == 'state' else 1 + (role == 'control' and len(model.gates) >= 28)
+
+    def rank(spec):
+        count = len(foundation_tiles(*spec))
+        w, h = FOUNDATION_CHUNKS[spec[0]]
+        if spec[1]:
+            w, h = h, w
+        return count < preferred, count, w if role == 'control' else h
+
+    for platform in sorted(candidates, key=rank):
+        ins, outs = _ports(role, platform, types, initial)
+        if any((p.x, p.y) not in platform_ground(*platform) for p in (*ins.values(), *outs.values())):
+            continue
+        try:
+            return _build_netlist(model, platform=platform, input_ports=ins, output_ports=outs)
+        except ValueError as error:
+            errors.append(str(error))
+    raise ValueError(f'{role} 无法布通：{errors[-1] if errors else "平台没有所需凹口"}')
+
+
+def _build(programs, steps, initial, clock_channel):
+    types = _validate(programs, steps, initial)
+    state_bp, sr = _place('state', _register_model(types, initial), types, initial)
+    worker = _Netlist(programs)
+    # 计算体作为整组反馈的一段，输出回到下一轮。板内用连续导线。
+    worker.feedback_nets = frozenset(worker.live)
+    worker_bp, wr = _place('worker', worker, types, initial)
+    control_bp, cr = _place('control', _register_model((), {}, steps), types, initial)
     worker_ports = {side: {name: (0, port) for name, port in wr[side].items()} for side in ('inputs', 'outputs')}
-    graph = BatchReplay(worker_bp, worker_ports)
-    if graph.feedback_components:
-        raise ValueError('单步方法板须为组合逻辑')
-    depths = {}
-    for node in graph.order:
-        depths[node] = 1 + max((depths[p] for p in graph.dependencies[node]), default=0)
-    worker_depth = max(depths[node] for node in graph.outputs.values())
+    worker_depth = BatchReplay(worker_bp, worker_ports).combinational_depth()
     # A 写入到下一轮 B 保持有六相，其中两相留给状态门控、板缝和写回历史。
-    if 8 * worker_depth > 4 * _PHASE_TICKS:
-        raise ValueError(f'单步最长原生传播链为 {worker_depth} 个节点，超出四相计算窗口')
-    control_x = left // TILE_SIZE - 2
-    boards = [state_bp['BP']['Entries'][0], dict(worker_bp['BP']['Entries'][0], X=width),
-              dict(control_bp['BP']['Entries'][0], X=control_x)]
+    margin = 4 * _PHASE_TICKS - _NODE_TICKS * worker_depth
+    if margin < _WORKER_MARGIN:
+        raise ValueError(f'单步最长原生传播链为 {worker_depth} 个节点，四相计算窗口需保留 {_WORKER_MARGIN} 刻')
+    state_board, worker_board, control_board = (bp['BP']['Entries'][0] for bp in (state_bp, worker_bp, control_bp))
+    state_left, state_right, *_ = _bounds((state_board['T'], state_board.get('R', 0)))
+    control_left, control_right, *_ = _bounds((control_board['T'], control_board.get('R', 0)))
+    worker_left = foundation_origin(worker_board['T'], worker_board.get('R', 0))[0]
+    control_x = state_left // TILE_SIZE - control_right // TILE_SIZE - 1
+    worker_x = state_right // TILE_SIZE - worker_left + 1
+    boards = [state_board, dict(worker_board, X=worker_x), dict(control_board, X=control_x)]
     report_in = {name: (0, port) for name, port in sr['inputs'].items() if name.startswith('initial_')}
     phases = {}
     if clock_channel is None:
@@ -199,8 +245,11 @@ def _build(programs, steps, initial, clock_channel, state_kind, worker_kind, con
               'timing': {'phase_ticks': _PHASE_TICKS, 'cycle_ticks': 8 * _PHASE_TICKS, 'reset_hold_ticks': 96}}
     if clock_channel is not None:
         report['timing'] = _timing(clock_channel)
-    report['timing']['worker_dependency_nodes'] = worker_depth
-    return {'V': 1137, 'BP': island}, report
+    report['timing'].update(worker_dependency_nodes=worker_depth, worker_margin_ticks=margin)
+    blueprint = {'V': 1137, 'BP': island}
+    if BatchReplay(blueprint, report).local_feedback_flywires:
+        raise ValueError('实际反馈分量仍含板内飞线')
+    return blueprint, report
 
 
 def compile_state_steps(programs: Mapping[str, Program], steps: int, *, initial: Mapping[str, int | Shape | None] | None = None,
@@ -208,7 +257,7 @@ def compile_state_steps(programs: Mapping[str, Program], steps: int, *, initial:
     """同名更新方法读取同一份旧状态。给出频道基址时内置共享时钟，否则接四路板缝相位。"""
     initial = {} if initial is None else initial
     start = perf_counter()
-    bp, report = _build(programs, steps, initial, clock_channel, 'Foundation_2x3', 'Foundation_2x2')
+    bp, report = _build(programs, steps, initial, clock_channel)
     report['layout_seconds'] = round(perf_counter() - start, 4)
     return bp, report
 

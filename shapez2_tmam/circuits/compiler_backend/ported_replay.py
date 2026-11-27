@@ -9,52 +9,12 @@ from random import Random
 from ...mari.blueprint import Wiring, _kind
 from ...mari.ports import OPERATIONS, PORTS
 from ...mari.signals import Signal, decode_constant, merge, operate
+from ._signal_graph import strong_components
 from .ported_assembly import _index
 
 _BATCH_MAX = 4
 _RADIO_DELAY = 3 * _BATCH_MAX
 _Node = tuple[str, tuple[tuple[tuple[int, int], ...], ...], Signal, int]
-
-
-def _strong_components(dependencies):
-    """按依赖图的两个深搜方向求强连通分量。"""
-    reverse = dict((i, []) for i in dependencies)
-    for node, parents in dependencies.items():
-        for parent in parents:
-            reverse[parent].append(node)
-    visited = set()
-    finished = []
-    for root in dependencies:
-        if root in visited:
-            continue
-        stack = [(root, iter(dependencies[root]))]
-        visited.add(root)
-        while stack:
-            node, children = stack[-1]
-            child = next(children, None)
-            if child is None:
-                finished.append(node)
-                stack.pop()
-            elif child not in visited:
-                visited.add(child)
-                stack.append((child, iter(dependencies[child])))
-    visited.clear()
-    groups = []
-    for root in reversed(finished):
-        if root in visited:
-            continue
-        stack = [root]
-        visited.add(root)
-        group = []
-        while stack:
-            node = stack.pop()
-            group.append(node)
-            for child in reverse[node]:
-                if child not in visited:
-                    visited.add(child)
-                    stack.append(child)
-        groups.append(tuple(sorted(group)))
-    return groups
 
 
 def _minimum_forward_order(group, dependencies):
@@ -180,7 +140,7 @@ class BatchReplay:
             self.nodes[index] = op, args, config, len(PORTS[kind][0]) or 1
         self.dependencies = {i: {j for arg in args for j, _ in arg if j not in external}
                              for i, (_, args, _, _) in self.nodes.items()}
-        groups = _strong_components(self.dependencies)
+        groups = strong_components(self.dependencies)
         membership = {node: i for i, group in enumerate(groups) for node in group}
         between = {i: {membership[p] for n in group for p in self.dependencies[n] if membership[p] != i}
                    for i, group in enumerate(groups)}
@@ -194,13 +154,25 @@ class BatchReplay:
                 order.extend(rng.sample(group, len(group)))
         self.order = tuple(order)
         self.feedback_components = tuple(group for group in groups if len(group) > 1 or group[0] in self.dependencies[group[0]])
-        self.feedback_flywires = sum(n in shorts for group in self.feedback_components for n in group)
+        feedback_ports = shorts.intersection(n for group in self.feedback_components for n in group)
+        self.feedback_flywires = len(feedback_ports)
+        self.local_feedback_flywires = sum(wiring.sites[n][0] == wiring.sites[wiring.short_ports[n]][0]
+                                           for n in feedback_ports)
         rank = {node: i for i, node in enumerate(self.order)}
         self.backward_edges = sum(rank[p] >= rank[i] for i, parents in self.dependencies.items() for p in parents)
         self.memory: dict[int, list[tuple[Signal, ...]]] = {i: [(None,) * spec[-1]] * _BATCH_MAX for i, spec in self.nodes.items()}
         self.last_start = dict.fromkeys(self.nodes, -2 * _BATCH_MAX)
         self.radio = defaultdict(dict)
         self.tick = 0
+
+    def combinational_depth(self):
+        """统计公开结果最长路径上的原生模拟节点，含导线网及转发节点。"""
+        if self.feedback_components or any(kind.startswith('radio_') for kind, *_ in self.nodes.values()):
+            raise ValueError('仅纯组合有线图可计算前馈深度')
+        depths = {}
+        for node in self.order:
+            depths[node] = 1 + max((depths[parent] for parent in self.dependencies[node]), default=0)
+        return max((depths.get(node, 0) for node in self.outputs.values()), default=0)
 
     def batch(self, width, values):
         if not 1 <= width <= _BATCH_MAX or values.keys() != self.inputs.keys():

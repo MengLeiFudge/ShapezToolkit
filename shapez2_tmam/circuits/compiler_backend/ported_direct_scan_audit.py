@@ -115,6 +115,7 @@ def audit_direct_scan(blueprint, report):
         cases.append(dict(_verify(r, sequence, _CASES[1], timing, steps), interrupted_at=interrupt_at))
         evidence.append({'batch_pattern': pattern, 'adversarial': adversarial, 'backward_edges': r.backward_edges,
                          'feedback_components': [len(c) for c in r.feedback_components], 'feedback_flywires': r.feedback_flywires,
+                         'local_feedback_flywires': r.local_feedback_flywires,
                          'order': r.order, 'ticks': r.tick, 'cases': cases})
     return evidence
 

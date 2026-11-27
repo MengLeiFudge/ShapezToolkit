@@ -3,19 +3,23 @@
 from .direct_recipe import direct_recipe_length
 from .layer_methods import append_five, append_layer, stack
 from .physics import Shape
-from .shape_methods import analyze_part, rotate_ccw, shape_literal, target_height, unstack_lower, unstack_upper
+from .shape_methods import analyze_part, rotate_ccw, rotate_cw, shape_literal, target_height, unstack_lower, unstack_upper
+
+
+def _row_crystal_free(row: Shape | None) -> bool:
+    """检查已拆出的单层是否全无晶体。"""
+    q1 = rotate_ccw(row)
+    q2 = rotate_ccw(q1)
+    q3 = rotate_cw(row)
+    crystal = shape_literal("cu------")
+    return (((analyze_part(row) != crystal) & (analyze_part(q1) != crystal))
+            & ((analyze_part(q2) != crystal) & (analyze_part(q3) != crystal)))
 
 
 def base_order(row: Shape | None) -> Shape | None:
     """基础料只能是单层普通格与针，空信号表示跳过。"""
-    if unstack_lower(row) is not None:
+    if unstack_lower(row) is not None or not _row_crystal_free(row):
         return None
-    aligned = row
-    crystal = shape_literal("cu------")
-    for _ in (0, 1, 2, 3):
-        if analyze_part(aligned) == crystal:
-            return None
-        aligned = rotate_ccw(aligned)
     return row
 
 
@@ -50,7 +54,7 @@ def direct_scan_remaining(remaining: Shape | None, valid: bool, replay: Shape | 
 
 
 def direct_scan_valid(remaining: Shape | None, valid: bool, replay: Shape | None) -> bool:
-    return valid & ((remaining is None) | (base_order(unstack_upper(remaining)) is not None))
+    return valid & _row_crystal_free(unstack_upper(remaining))
 
 
 def direct_scan_replay(remaining: Shape | None, valid: bool, replay: Shape | None) -> Shape | None:

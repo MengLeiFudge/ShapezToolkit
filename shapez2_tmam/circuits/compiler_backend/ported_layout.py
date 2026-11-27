@@ -18,6 +18,7 @@ from ..wired_module import _Board
 from . import _write_blueprint
 from ._lower import Lowering, _Value
 from ._optimize import compact, simplify_null_guards
+from ._signal_graph import strong_components
 from ._snapshot_router import _join
 
 
@@ -106,7 +107,7 @@ class _Netlist:
             # 开环网表决定试摆顺序，最终走线和验线共用闭环网。
             model.lane_nets = tuple(net for name, net in model.outputs.items() if name not in feedback.values())
             model.feedback_units = model.units()
-            model.feedback_nets = frozenset(model.outputs[name] for name in feedback.values())
+            feedback_nets = {model.outputs[name] for name in feedback.values()}
             for input_, output in feedback.items():
                 old = model.inputs.pop(input_)
                 new = model.outputs.pop(output)
@@ -114,6 +115,15 @@ class _Netlist:
                 model.readers[new].extend(model.readers.pop(old))
                 model.live.discard(old)
                 model.live.add(new)
+            parents = {n: set() for n in model.gates}
+            for net, readers in model.readers.items():
+                for n in readers:
+                    parents[n].update(model.writers[net])
+            component = {node: i for i, group in enumerate(strong_components(parents)) for node in group}
+            for net, readers in model.readers.items():
+                if {component[n] for n in model.writers[net]} & {component[n] for n in readers}:
+                    feedback_nets.add(net)
+            model.feedback_nets = frozenset(feedback_nets)
         return model
 
     def _load(self, circuit, inputs, outputs, methods, transmitters=None):
@@ -1005,6 +1015,9 @@ def _build_netlist(model, *, platform, input_ports, output_ports, start=None, bl
         if best is not None and islands > best[1]['island_tiles']:
             break
         profiles = list(dict.fromkeys(_lane_options(height, len(model.lane_nets))))
+        if model.feedback_units is not None:
+            # 有线闭环优先给并列门留连续的同层走线空间。
+            profiles.sort(key=lambda lanes: len({level for _, level in lanes}))
         if profiles and output_ports and len(model.outputs) == len(model.lane_nets):
             top = min(y for _, y in platform_interior(foundation, rotation))
             preferred = profiles[0]

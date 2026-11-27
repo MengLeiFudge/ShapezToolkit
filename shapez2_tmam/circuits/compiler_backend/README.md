@@ -40,7 +40,7 @@ python -m shapez2_tmam.circuits.compiler_backend append_five --channel-base 1700
 
 `ported_state_steps.compile_state_steps(programs, steps, initial=..., clock_channel=...)` 接受一组同签名 `Program`。入口同时读取整组旧状态，每个方法返回同名字段的下一值。字段可以混用形状、布尔和有符号整数。`initial` 指定固化的字段初值，其余从 `initial_<字段>` 进线。所有结果随 `done` 发布，可在保持期内重复读取。
 
-传 `--clock` 导出带六频道共享时钟的蓝图，调用方独占这六个频道。省略该选项时，接入共享的 `p0`、`p1`、`p2`、`armed` 四条有线相位。内置时钟用 `enable=0` 至少保持 96 刻复位，外接时钟以 `armed=0` 复位。准备初值后启动，等 `done=1` 再取结果。每相 48 刻，每轮 384 刻。组合计算板按原生端口检查最长依赖深度，避免一步计算超出四相窗口。
+传 `--clock` 导出带六频道共享时钟的蓝图，调用方独占这六个频道。省略该选项时，接入共享的 `p0`、`p1`、`p2`、`armed` 四条有线相位。内置时钟用 `enable=0` 至少保持 96 刻复位，外接时钟以 `armed=0` 复位。准备初值后启动，等 `done=1` 再取结果。每相 48 刻，每轮 384 刻。控制器以形状逐层递减计数，五轮以上每转一周再拆一层。编译核对四相窗口有至少 32 刻余量，反馈分量中板内飞线为零。
 
 ```bash
 out=.codex/tmp/deliverables/wired-factory
@@ -51,6 +51,17 @@ python -m shapez2_tmam.circuits.compiler_backend.ported_state_steps \
 python -m shapez2_tmam.circuits.compiler_backend.ported_direct_scan_audit \
   "$out/direct-scan-wired.spz2bp" --output "$out/direct-scan-wired.ticks.json"
 ```
+
+`ported_direct_root` 默认接收 `target`，返回五轮后的 `remaining`、`valid`、`replay` 以及 `accepted`、`length`。`--initial` 可另外传入 `valid` 和 `replay` 作为初值。`--production` 在入口核对稳定性，从 `target` 和 `address` 生成就绪位、订单头和基础料。订单不接受时，`length`、`replay`、`base` 发空信号。
+
+```bash
+python -m shapez2_tmam.circuits.compiler_backend.ported_direct_root \
+  --production --output "$out/direct-production.spz2bp"
+python -m shapez2_tmam.circuits.compiler_backend.ported_tail_node \
+  --output "$out/tail-node-wired.spz2bp"
+```
+
+`ported_tail_node` 按旧整厂的 `tail-node-inputs` 两板边界接收 S 候选五行、四列上界、列 A 汇总和原图晶体信息，发布 q3 材料字与顶针总许可。同名 JSON 的 `legacy_ports` 对照旧频道和新有线端口名称。
 
 `ported_half` 从五层原色行逐列推进列 A 状态，按标准半形的原生半切、两列判据及晶色范围判定。公开 `target`、`enable` 和七个判定字段，逐格信号在部件内部使用。
 
