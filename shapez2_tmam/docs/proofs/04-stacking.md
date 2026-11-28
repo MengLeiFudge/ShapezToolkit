@@ -1729,7 +1729,7 @@ Recipe保存制造上限height，Builder创建和组合配方时传递并检查�
 python -m shapez2_tmam.synthesis 'cr--------------' --quadrants 8 --height 8
 ```
 
-默认四象限五层。`--complete` 支持四象限、二至五层。`--instructions` 支持四或六象限五层，规范化后每个制造表项发一包。未经规范化的六象限树可拆包执行两格旋转。非法配置在解析目标前报错。
+默认四象限五层。`--complete` 支持四象限二至五层和六象限四层。`--instructions` 支持四或六象限五层，规范化后每个制造表项发一包。未经规范化的六象限树可拆包执行两格旋转。非法配置在解析目标前报错。
 
 Python可直接建立Builder(Rules(8, 8))并调用single_stack或HalfCatalog。所有输入图形须由同一Rules解析、所有输入Recipe须来自同一制造配置。
 
