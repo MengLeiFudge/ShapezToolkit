@@ -1695,7 +1695,7 @@ Rules现在接受偶数象限n≥2、制造层数上限H≥2。采用单象限�
 | Rules | 按n环邻接，按H截高；Stack上料提高H+1；Pin排除原第H层并处理融合删除 |
 | Builder | 基础层、无晶体统一逐层追加、独立柱、晶体前缀、连续半面拼接；replicate可提升同H的小象限真实配方 |
 | Constructor | 两象限任意H及通用无晶体目标完整判定；六象限半形统一递归脚手架，更大象限保留相邻两列入口，共用paired_halves拼接；其余局部构造未覆盖时返回unknown |
-| CornerBuilder | 4q5l按落点参数制造；n≥6任意H统一三列释放，A是主列存在N/P助手的充要条件；pair可保留指定两列的含针环；4q任意H另有直接释放充分构造，supported_half支持n≥6的递归多晶体列脚手架，六象限后续阶段复用带外侧N柱的两列扫描 |
+| CornerBuilder | 四象限五层以内按落点参数制造；偶数 n≥6 任意 H 统一三列释放，A 是主列带 N/P 助手的充要条件；`pair` 可保留指定两列的含针环；`supported_half` 逐列转交宽半形的支撑 |
 | stack_successors | K_add下料的n²+1种结构基础块；一次结算后安全者用纯C触发料，其余保留真实上料 |
 | ordinary_stack / single_stack | 给定真实下料的普通追加、针尾及部分交错N/P构造；依次尝试无C、原位补C、列内压紧及针下间隙载体，不额外结算下料 |
 | HalfCatalog | 按前/后半用途保留最低成本原输入；按目标n个有向投影选目录内较短配方 |
@@ -1712,8 +1712,8 @@ Rules现在接受偶数象限n≥2、制造层数上限H≥2。采用单象限�
 
 ### 2. 固定范围没有自动扩大
 
-- 完整Solver4、前缀强制闭包、Pin/Cut逆像生成器与四列Pin像判据仍要求4q5l；CornerBuilder另有n≥6任意H的[角构造](03-general-construction.md#s03-03)和[脚手架半形](03-general-construction.md#s03-04)，以及4q任意H的[直接释放](02-four-quadrants.md#s02-15)。
-- Constructor对全部参数应用通用列A必要筛选；A的角存在性充分证明仅用于4q5l及n≥6任意H，4q其他高度仅使用已证明的直接释放子域，失败不判不可制作。K必要性另已由两列几何推广到n=2任意H，并接入两象限完整前缀构造；其余参数不能因不属于K而被判不可制作。
+- 四象限二至五层用 `Solver4` 与前缀强制闭包做完整逆推。五层沿用与电路共用的顶针候选族。较低上限使用逐列保序的通用逆像和精确顶针校验，见[任意高度证明及实现](02-four-quadrants.md#s02-16)。
+- 偶数 n≥6 任意 H 和四象限五层以内的角构造完整覆盖 A。四象限较高上限可走[直接释放](02-four-quadrants.md#s02-15)。`Constructor` 对所有参数应用列 A 必要筛选，两象限另使用完整连续前缀判据。
 - 原生解码、无晶体电路及六寄存器指令支持4q5l和6q5l；完整逆推控制器仍只支持4q5l。
 - 奇数象限与H=1直接拒绝；没有为它们猜测新的切割或Pin语义。
 
@@ -1727,7 +1727,7 @@ Recipe保存制造上限height，Builder创建和组合配方时传递并检查�
 python -m shapez2_tmam.synthesis 'cr--------------' --quadrants 8 --height 8
 ```
 
-默认仍为4q5l。--complete要求--quadrants 4 --height 5；--instructions接受--quadrants 4或6及--height 5，最终证书的半圈规范化使每个表项只发一包；未规范化的六象限树仍可将净两格旋转拆包，继续复用同一物品槽。参数不符合时在处理目标前报错。普通结果仍为solved/unsolvable/unknown，其中含晶体局部构造失败返回unknown。
+默认四象限五层。`--complete` 支持四象限、二至五层。`--instructions` 支持四或六象限五层，规范化后每个制造表项发一包。未经规范化的六象限树可拆包执行两格旋转。非法配置在解析目标前报错。
 
 Python可直接建立Builder(Rules(8, 8))并调用single_stack或HalfCatalog。所有输入图形须由同一Rules解析、所有输入Recipe须来自同一制造配置。
 

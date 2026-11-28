@@ -1,6 +1,6 @@
 # 合成的 Python 接口
 
-这个包接受偶数象限n≥2、层数上限H≥2的目标，输出具有逐步加工结果的制造证书。两象限默认采用[任意层数的完整直接判据](../docs/proofs/03-general-construction.md#s03-05)；其他象限采用快速局部构造，无晶体目标仍完整判定，未覆盖的含晶体目标返回`unknown`。仅4q5l可用`--complete`启用[完整有界尾部逆推](../docs/proofs/02-four-quadrants.md#s02-06)，最坏搜索时间仍很大。六象限及通用参数尚无实用完整求解器，具体边界见[参数化Python模型](../docs/proofs/04-stacking.md#s04-20)。
+这个包接受偶数象限数 $n\ge2$、共同制造上限 $H\ge2$ 的目标，输出逐步加工的制造证书。两象限使用[完整直接判据](../docs/proofs/03-general-construction.md#s03-05)，四象限二至五层可用 `--complete` 启用[完整有界尾部逆推](../docs/proofs/02-four-quadrants.md#s02-16)。默认局部构造未覆盖的含晶目标返回 `unknown`。通用无晶体目标可以直接判定。
 
 ## 输入目标，取得制造步骤
 
@@ -8,11 +8,12 @@
 
 ```bash
 python main.py tmam2 synth "CuCu----:Cu------" --quadrants 4
+python main.py tmam2 synth --complete --height 4 -- "P---P---:Cu------:crCu--Cu"
 # 或直接作为模块调用
 python -m shapez2_tmam.synthesis "CuCu----:Cu------" --quadrants 4
 ```
 
-`--quadrants`指定偶数象限数，`--height`指定整个制造过程的层数上限；默认4q5l。完整逆推`--complete`只支持4q5l；六寄存器指令`--instructions`支持4q5l和6q5l，最终证书经过半圈规范化，四/六象限每个制造表项只需一包；直接传入未经优化的六象限树时，两格旋转仍拆成两条原位指令。输出是 JSON。`status` 有三种值：
+`--quadrants` 指定偶数象限数，`--height` 指定准备原料到完成目标的共同制造上限，默认四象限五层。四象限 `--complete` 支持二至五层。`--instructions` 在四象限五层及六象限五层输出消费式六槽指令，最终证书经半圈规范化，每个制造表项只需一包。直接传入未经优化的六象限树时，两格旋转仍拆成两条原位指令。JSON 输出的状态如下。
 
 | 状态 | 含义 | 退出码 |
 |---|---|---|
@@ -67,9 +68,11 @@ if result.recipe is not None:
 
 两象限的`Constructor.construct`检查稳定性、针前缀和全图最高C以下的连续列，随后先制造完整两列前缀，再追加上方N/P。它在已界定供料内直接返回solved或unsolvable，不查完整状态目录；`cu`仍返回unknown。配方长度O(H)、物品槽至多3，原生`--instructions`仅支持4q5l和6q5l，不包含这个两象限六层构造。
 
+四象限二至四层的完整模式复用同一半形构造和零尾针闭包。逆顶针按共同上限枚举保留格的来源，再由 `Rules.pin` 核对输出。四层最多逆推两次尾部顶针。六层以上的完整理论已包含通用带柱列和双格逆提升，当前 Python 入口覆盖该范围的直接释放构造。见[四象限任意高度的推导](../docs/proofs/02-four-quadrants.md#s02-16)。
+
 四象限五层的 `Constructor.half` 使用[逐列角构造](../docs/proofs/02-four-quadrants.md#s02-03)，在合法颜色范围内精确判半形，成功时至多285个制造节点；所有半形统一制造外向两角、拼合并切去助手，无C直接制造和自带助手快捷分支均已删除。`CornerBuilder.accepts_half` 只检查列条件和新分组的稳定性；`CornerBuilder.build`准备单列及其N/P助手，四象限五层按直接释放或参数化顶破处理；顶破料由间隙上端r和落点m生成，不再匹配八种完整字串。`Solver4.solve`把所有起点统一到`Constructor.paired_halves(target, start)`，使用[同一完整整图流程](../docs/proofs/03-general-construction.md#s03-08)及有界顶针/堆叠尾部；无C和独立柱不另设完整模式快捷制造；零Pin首轮由[`minimal_start`](prefix_closure.py)求两个切向的[强制最小前缀](../docs/proofs/02-four-quadrants.md#s02-09)，每切向至多20次补格及一次最终检查。Pin后的S仍完整遍历，由[四次尾部Pin改写定理](../docs/proofs/02-four-quadrants.md#s02-07)按最高C的零基层号H限定max(0,H−1)条递归边、最多三条，实际搜索分支仍需压缩。[两侧悬空N代表](../docs/proofs/02-four-quadrants.md#s02-08)证明至少一次尾Pin确实必要，但尚未证明是否有目标必须两次或三次。理论上每个可制作四象限目标存在至多616节点的制造树。六象限另有通用两列角构造，但不能据此判断全部六象限含晶体目标。
 
-偶数n≥6、任意H的`CornerBuilder.build(column, quadrant, direction)`统一使用[三列释放构造](../docs/proofs/03-general-construction.md#s03-03)，列条件A是存在相邻N/P助手的充要条件。`CornerBuilder.pair(target)`制造指定q0/q1稳定两列目标，允许目标另一列含C及含针支撑环；六象限默认`Constructor`统一使用`CornerBuilder.supported_half`的[递归外侧脚手架](../docs/proofs/03-general-construction.md#s03-04)，已覆盖原稳定两列角、H/V及多晶体列环，删除独立pair分支。更大象限保留相邻两列入口。递归过程逐列转交支撑，反向复用同一角程序；六象限后续支撑检查复用`stable_half(supported_column=0/1)`，单半形至多四槽、两半拼合至多五槽。失败不推断一般全图不可制作。四象限任意H另接受[直接释放](../docs/proofs/02-four-quadrants.md#s02-15)，悬空落点仍未覆盖。列A必要筛选应用于所有参数；固定4q5l电路ROM已同步r/m参数及同层补料，六象限完整求解电路仍缺。
+偶数 $n\ge6$、任意 $H$ 的 `CornerBuilder.build(column, quadrant, direction)` 统一使用[三列释放构造](../docs/proofs/03-general-construction.md#s03-03)，列条件 A 是存在相邻 N/P 助手的充要条件。`CornerBuilder.pair(target)` 可制造指定的稳定相邻两列目标，包括另一列含晶或含针支撑环。六象限默认半形使用[递归外侧脚手架](../docs/proofs/03-general-construction.md#s03-04)，后续阶段复用 `stable_half(supported_column=0/1)`。单半形至多四槽，两半拼合至多五槽。更大象限还可走相邻两列入口。
 
 `pin_families`、`cut_families`是独立的惰性物理逆像接口。候选能产生目标，不等于候选本身可制作；使用者须给实际族成员补制造证明。
 

@@ -1,4 +1,4 @@
-"""四象限切割/顶针逆像的惰性候选族；不把物理逆像当作可制作性证明。"""
+"""惰性切割及顶针逆像，前态是否可制作由调用者判定。"""
 
 from dataclasses import dataclass
 from itertools import combinations, product
@@ -44,6 +44,50 @@ def _sources_fit(sources: tuple[int, ...] | list[int], retained: list[tuple[int,
     """抬升后只能向下落，且保留N/P不能穿过同列保留晶体。"""
     return all(z <= r + 1 and not any(z <= crystal <= r for crystal in forced)
                for r, (z, _) in zip(sources, retained))
+
+
+def pin_predecessors(rules: Rules, target: Shape) -> Iterator[Shape]:
+    """按保留格的列内顺序生成候选，再以精确顶针结算核对结果。"""
+    n, height = rules.quadrants, rules.height
+    desired = rules.cells(target)
+    if any(cell[0] == "c" for cell in target.layers[0]):
+        return
+    forced = {(z - 1, q): cell for (z, q), cell in desired.items() if cell[0] == "c"}
+    forbidden = set(forced)
+    for r, q in forced:
+        forbidden.update(((r - 1, q), (r + 1, q), (r, (q - 1) % n), (r, (q + 1) % n)))
+
+    candidates = []
+    for q in range(n):
+        surviving = {r: cell for (r, column), cell in forced.items() if column == q}
+        new_pin = desired.get((0, q)) == PIN
+        retained = [(z, row[q]) for z, row in enumerate(target.layers)
+                    if row[q] != EMPTY and row[q][0] != "c" and not (z == 0 and new_pin)]
+        available = [r for r in range(height - 1) if r not in surviving]
+        columns = []
+        for sources in combinations(available, len(retained)):
+            if not _sources_fit(sources, retained, surviving):
+                continue
+            fixed = {**surviving, **{r: cell for r, (_, cell) in zip(sources, retained)}}
+            domains = []
+            for r in range(height):
+                if r in fixed:
+                    domains.append((fixed[r],))
+                    continue
+                choices = (EMPTY, "Cu", PIN) if r == height - 1 else (EMPTY,)
+                domains.append(choices if (r, q) in forbidden else (*choices, "cr"))
+            for column in product(*domains):
+                if (column[0] != EMPTY) == new_pin and CornerBuilder.admissible(column):
+                    columns.append(column)
+        if not columns:
+            return
+        candidates.append(columns)
+
+    for columns in product(*candidates):
+        source = rules.fold({(z, q): cell for q, column in enumerate(columns)
+                             for z, cell in enumerate(column) if cell != EMPTY})
+        if source is not None and rules.pin(source) == target:
+            yield source
 
 
 def pin_column(target: tuple[str, ...], keep_mask: int, crystal_mask: int) -> tuple[str, ...] | None:

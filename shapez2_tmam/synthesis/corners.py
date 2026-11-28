@@ -1,4 +1,4 @@
-"""角与脚手架半形：任意层释放及四象限五层顶破，共用稳定半形拼装。"""
+"""角与脚手架半形，共用任意层释放和四象限五层以内的顶破构造。"""
 
 from .column_rules import column_admissible
 from .half_support import half_support_row
@@ -14,7 +14,6 @@ class CornerBuilder:
     """制造主列及相邻N/P助手，再以外向两角制造指定的稳定两列目标。"""
 
     def __init__(self, builder: Builder):
-        """共用制造树；四象限任意层仅接受直接释放，悬空落点顶破仍限定五层。"""
         rules = builder.rules
         if rules.quadrants < 4:
             raise ValueError("角构造需要至少四象限")
@@ -99,13 +98,13 @@ class CornerBuilder:
 
     @staticmethod
     def helper(cells: tuple[str, ...]) -> tuple[str, ...]:
-        """直接释放助手与目标列等高；悬空落点的助手只采用五层已证公式。"""
+        """生成与主列等高的助手，悬空落点公式适用于五层以内。"""
         helper = ["Cu"] * len(cells)
         for r, m in CornerBuilder._gaps(cells):
             if m and cells[m - 1] == EMPTY:
-                if len(cells) != 5:
-                    raise ValueError("四象限悬空落点的助手公式仅在五层证明")
-                return (PIN,) + ("Cu",) * m + (PIN,) * (r - m - 1) + ("Cu",) * (5 - r)
+                if len(cells) > 5:
+                    raise ValueError("四象限悬空落点的助手公式适用于五层以内")
+                return (PIN,) + ("Cu",) * m + (PIN,) * (r - m - 1) + ("Cu",) * (len(cells) - r)
             helper[r - 1] = PIN
         return tuple(helper)
 
@@ -118,7 +117,7 @@ class CornerBuilder:
         return shape
 
     def build(self, cells: tuple[str, ...], quadrant: int, direction: int) -> Recipe | None:
-        """制造指定列及N/P助手；4q5l和n≥6的A完整，其他四象限仅覆盖直接释放。"""
+        """制造指定列及N/P助手。四象限超过五层时只覆盖直接释放。"""
         n, height = self.rules.quadrants, self.rules.height
         if not 0 <= quadrant < n or direction not in (-1, 1) or len(cells) > height:
             raise ValueError("角构造需要合法象限、相邻方向±1和不超过高度上限的列")
@@ -130,7 +129,7 @@ class CornerBuilder:
             return self.builder.apply("rotate", result, parameter=quadrant)
         near = direction % 4
         if any(m and cells[m - 1] == EMPTY for _, m in self._gaps(cells)):
-            if height != 5:
+            if height > 5:
                 return None
             result = self._pin_corner(cells, near)
         else:
@@ -141,7 +140,7 @@ class CornerBuilder:
         """制造只占q0/q1的稳定目标，允许目标助手含C及含针支撑环。"""
         if not self.accepts_half(target) or any(cell == "cu" for row in target.layers for cell in row):
             return None
-        if self.rules.quadrants == 4 and self.rules.height != 5:
+        if self.rules.quadrants == 4 and self.rules.height > 5:
             for q in (0, 1):
                 column = tuple(row[q] for row in target.layers)
                 if any(m and column[m - 1] == EMPTY for _, m in self._gaps(column)):
@@ -295,7 +294,8 @@ class CornerBuilder:
         return prepared if prepared.result == expected else None
 
     def _pin_corner(self, cells: tuple[str, ...], near: int) -> Recipe | None:
-        """四象限五层以间隙上端r和落点m生成同一顶破程序的全部原料。"""
+        """五层以内由间隙上端r和落点m生成顶破原料。"""
+        height = self.rules.height
         far = (4 - near) % 4
         start = 0 if near == 1 else 3
         opposite_start = 3 if near == 1 else 0
@@ -306,7 +306,7 @@ class CornerBuilder:
             if cell[0] == "c":
                 main[z - 1] = cell
         main[r - 2] = cells[m]
-        # 五层A条件下，更低的目标格至多是地面N/P；只决定原料，不改变工序。
+        # 五层以内更低的目标格至多为地面N/P。
         if cells[0] == PIN:
             main[:r - 2] = ["cr"] * (r - 2)
         elif cells[0] != EMPTY:
@@ -314,21 +314,21 @@ class CornerBuilder:
         anchor = ("Cu",) * (m - 1) + ("cr",) * (r - m - 1) + ("Cu",)
         bottom = next(z for z, cell in enumerate(main) if cell != EMPTY)
         full = tuple("cr" if z < bottom else cell for z, cell in enumerate(main))
-        initial = self.rules.cells(self._shape(full, ("Cu",) * 5, near))
-        initial.update({(z, far): "cr" if z < bottom else "Cu" for z in range(5)})
+        initial = self.rules.cells(self._shape(full, ("Cu",) * height, near))
+        initial.update({(z, far): "cr" if z < bottom else "Cu" for z in range(height)})
         shape = self.rules.fold(initial)
         assert shape is not None
         source = self.builder.independent_columns(shape)
         assert source is not None
         source = self.builder.window(source, start)
-        support = self.builder.column(("Cu",) * 5, far)
+        support = self.builder.column(("Cu",) * height, far)
         fixed = self.builder.column(anchor, near)
         assert support is not None and fixed is not None
         source = self.builder.join(source, support, start)
         source = self.builder.window(source, opposite_start)
         source = self.builder.join(source, fixed, opposite_start)
         source = self.builder.window(source, start)
-        complement = {(z, 2): "cr" for z in range(5)}
+        complement = {(z, 2): "cr" for z in range(height)}
         complement.update({(z, far): cell for z, cell in enumerate((PIN,) * (r - 1) + ("Cu",))})
         shape = self.rules.fold(complement)
         assert shape is not None
@@ -336,7 +336,7 @@ class CornerBuilder:
         assert support is not None
         source = self.builder.join(source, support, start)
         source = self.builder.apply("pin", source)
-        for z in range(m + 1, 5):
+        for z in range(m + 1, height):
             row = [EMPTY] * 4
             row[near] = PIN if z < r else "Cu"
             if z > top:

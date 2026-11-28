@@ -66,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
     synth2.add_argument("target", help="保留原层号的图形短代码")
     synth2.add_argument("--quadrants", type=int, default=4, help="偶数象限数，至少 2，默认 4")
     synth2.add_argument("--height", type=int, default=5, help="整个制造过程的层数上限，至少 2，默认 5")
-    synth2.add_argument("--complete", action="store_true", help="启用完整四象限五层尾部搜索")
+    synth2.add_argument("--complete", action="store_true", help="启用四象限二至五层完整逆推")
     synth2.add_argument("--instructions", action="store_true", help="另导出四/六象限五层的六寄存器消费式指令")
     synth2.add_argument("--production", action="store_true", help="另导出四象限五层制作厂的用料和基础单层订单")
     mari2 = tmam2_commands.add_parser(

@@ -1,10 +1,10 @@
-"""四象限五层的完整目标逆推；用局部半形构造替代全量半形目录。"""
+"""五层以内的四象限完整目标逆推，直接构造所需半形。"""
 
 from itertools import product
 from typing import Iterator
 
 from .construct import Constructor, Result
-from .inverse import PinFamily, pin_families
+from .inverse import PinFamily, pin_families, pin_predecessors
 from .physics import Rules, Shape
 from .pin_constraints import pin_base_possible, pin_prefix_limits
 from .prefix_closure import close_stack_prefix, minimal_start, unanchored_additions
@@ -16,10 +16,10 @@ class Solver4:
     """穷尽有限 S/顶针尾部，不设置会将未完成搜索误报为不可解的预算。"""
 
     def __init__(self, rules: Rules | None = None, *, certificate_first: bool = False):
-        """共用四象限规则；可选以静止组及块支撑判据代替族的正向Pin检查。"""
+        """五层模式可用静止组及块支撑判据代替族的正向顶针检查。"""
         self.rules = rules or Rules(4)
-        if self.rules.quadrants != 4 or self.rules.height != 5:
-            raise ValueError("完整尾部求解目前限定四象限五层")
+        if self.rules.quadrants != 4 or self.rules.height > 5:
+            raise ValueError("完整尾部求解目前支持四象限、二至五层")
         self.constructor = Constructor(self.rules)
         self.builder = self.constructor.builder
         self.certificate_first = certificate_first
@@ -65,7 +65,7 @@ class Solver4:
         return Result("unsolvable", None, "已穷尽局部半形起点及最高晶体推导界内的全部顶针/堆叠尾部")
 
     def _tail(self, target: Shape, *, skip_start: bool = False, remaining_pins: int = 3) -> Recipe | None:
-        """三次尾部Pin界保持覆盖；余量为零仍先完成尚未排除的A→S。"""
+        """检查剩余深度内的全部尾部，余量为零仍完成尚未排除的A→S。"""
         if not skip_start:
             for start in range(2):
                 source = minimal_start(self.rules, target, start)
@@ -78,18 +78,29 @@ class Solver4:
         if remaining_pins == 0:
             return None
         lowest = min(z for z, row in enumerate(target.layers) if any(cell[0] == "c" for cell in row))
-        limits = pin_prefix_limits(target)
-        if min(limits) < 0 or not in_support_class(self.rules, target, grounded=True):
+        if lowest == 0:
             return None
-        for pushed in self._predecessors(target, grounded=True, limits=limits):
-            # 逐列前缀保持A，grounded筛选已强于K；制造凭据仍由下面的逆推取得。
-            for family in pin_families(self.rules, pushed, check_output=not self.certificate_first):
-                previous = self._family_recipe(family, lowest, remaining_pins - 1)
+        five_layers = self.rules.height == 5
+        if five_layers:
+            limits = pin_prefix_limits(target)
+            if min(limits) < 0 or not in_support_class(self.rules, target, grounded=True):
+                return None
+            pushed_shapes = self._predecessors(target, grounded=True, limits=limits)
+        else:
+            pushed_shapes = self.predecessors(target)
+        for pushed in pushed_shapes:
+            if five_layers:
+                families = pin_families(self.rules, pushed, check_output=not self.certificate_first)
+                recipes = (self._family_recipe(family, lowest, remaining_pins - 1) for family in families)
+            else:
+                sources = pin_predecessors(self.rules, pushed)
+                recipes = (self._tail(source, remaining_pins=remaining_pins - 1) for source in sources)
+            for previous in recipes:
                 if previous is None:
                     continue
                 result = self.builder.apply("pin", previous)
                 if result.result != pushed:
-                    raise RuntimeError("顶针逆像族成员的制造证书未产生指定中间输出")
+                    raise RuntimeError("顶针前态的制造证书未产生指定中间输出")
                 return self._finish(result, target)
         return None
 

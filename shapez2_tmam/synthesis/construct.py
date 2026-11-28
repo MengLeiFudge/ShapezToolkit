@@ -28,7 +28,7 @@ class Constructor:
         self.halves: dict[Shape, Recipe | None] = {}
 
     def half(self, target: Shape) -> Recipe | None:
-        """四象限五层完整半形；其他参数仅覆盖直接释放或脚手架，失败不判不可解。"""
+        """构造标准半形，四象限且高度至多五层时覆盖所有真实半形。"""
         n = self.rules.quadrants
         if n < 4:
             raise ValueError("半形构造需要至少四象限")
