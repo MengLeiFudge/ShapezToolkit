@@ -1,13 +1,12 @@
 """五层以内的四象限完整目标逆推，直接构造所需半形。"""
 
-from itertools import product
 from typing import Iterator
 
 from .construct import Constructor, Result
 from .inverse import PinFamily, pin_families, pin_predecessors
 from .physics import Rules, Shape
 from .pin_constraints import pin_base_possible, pin_prefix_limits
-from .prefix_closure import close_stack_prefix, minimal_start, unanchored_additions
+from .prefix_closure import minimal_start, stack_predecessors
 from .recipe import Recipe
 from .support import in_support_class
 
@@ -26,24 +25,7 @@ class Solver4:
 
     def predecessors(self, target: Shape, *, grounded: bool = False) -> Iterator[Shape]:
         """按非空格前缀生成K中的S前态，保留原层号与全部晶体。"""
-        return self._predecessors(target, grounded=grounded, limits=(self.rules.height,) * self.rules.quadrants)
-
-    def _predecessors(self, target: Shape, *, grounded: bool, limits: tuple[int, ...]) -> Iterator[Shape]:
-        desired = self.rules.cells(target)
-        columns = [sorted((z, cell) for (z, column), cell in desired.items() if column == q)
-                   for q in range(4)]
-        heights = [max((z + 1 for z, cell in column if cell[0] == "c"), default=0) for column in columns]
-        close_stack_prefix(desired, heights, len(target.layers))
-        counts_min = [sum(z < height for z, _ in column) for column, height in zip(columns, heights)]
-        ranges = [range(required, min(len(column), limit) + 1)
-                  for column, required, limit in zip(columns, counts_min, limits)]
-        for counts in product(*ranges):
-            original = {(z, q): cell for q, count in enumerate(counts) for z, cell in columns[q][:count]}
-            source = self.rules.fold(original)
-            if source is None or not in_support_class(self.rules, source, grounded=grounded):
-                continue
-            if not unanchored_additions(self.rules, desired, original):
-                yield source
+        return stack_predecessors(self.rules, target, grounded=grounded)
 
     def _finish(self, source: Recipe, target: Shape) -> Recipe:
         """把已证明可制作的 S 前态按层追加；失配表示内部证明实现不一致。"""
@@ -85,7 +67,7 @@ class Solver4:
             limits = pin_prefix_limits(target)
             if min(limits) < 0 or not in_support_class(self.rules, target, grounded=True):
                 return None
-            pushed_shapes = self._predecessors(target, grounded=True, limits=limits)
+            pushed_shapes = stack_predecessors(self.rules, target, grounded=True, limits=limits)
         else:
             pushed_shapes = self.predecessors(target)
         for pushed in pushed_shapes:

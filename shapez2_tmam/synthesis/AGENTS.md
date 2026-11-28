@@ -9,6 +9,7 @@
 | 图形表示及物理 | [physics.py](physics.py) 的 `Shape`、`Rules` | 原层号、分组、结算和截高 |
 | 构造及半形 | [construct.py](construct.py) 的 `Constructor`、[corners.py](corners.py) 的 `CornerBuilder` | 标准半形、切向、列条件和脚手架 |
 | 完整四象限二至五层 | [solver4.py](solver4.py) 的 `Solver4`、[prefix_closure.py](prefix_closure.py) 的 `minimal_start` | 双半形起点、S 前缀和尾部 Pin 界 |
+| 完整六象限四层 | [solver6.py](solver6.py) 的 `Solver6`、[corners.py](corners.py) 的 `supported_half` | 两次尾针深度界、三条切向、双向剥离后两种末刀 |
 | 逆像和支撑 | [inverse.py](inverse.py) 的 `pin_families`、[pin_constraints.py](pin_constraints.py)、[support.py](support.py) | 物理匹配、前态证书及原晶体层位 |
 | 消费式配方及朝向 | [recipe.py](recipe.py) 的 `Recipe`、`Builder`、[orientation.py](orientation.py) 的 `optimize_rotations` | 活槽峰值、操作数顺序、选定出口 |
 | 参数、用料和示例导出 | [__main__.py](__main__.py)、[production_bill.py](production_bill.py)、[Python 接口](README.md) | 三态输出、导出范围和基础单层订单 |

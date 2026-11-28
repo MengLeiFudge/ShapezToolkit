@@ -8,8 +8,8 @@
 |---|---|---|
 | 单次重力、列内形状 | 通用 Q/J、晶间隔断、直接下挡、严格减晶及含晶尾部线性界；宽至四列的线形格位一次结算稳定 | [理论 I](papers/TMAM理论I-模型与不变量.pdf)、[模型与不变量](proofs/01-foundations.md) |
 | 半切与交换 | 任意宽度四层以内可制作状态均稳定。两侧至少三列时，五层交换已可失稳。真实半切须至少保留五列才可能失稳，十象限和九象限长半面均以六层为界 | [整图稳定与半切的宽高分界](proofs/06-forced-words.md#s06-19-h6)、[奇数模型](proofs/03-general-construction.md#s03-09) |
-| 小宽度合成 | 一、两象限任意高度和任意宽度单层可直接制造。四象限任意高度可从目标逆推到真实两列半形 | [单象限](proofs/03-general-construction.md#s03-09)、[两象限](proofs/03-general-construction.md#s03-05)、[四象限整图逆推](proofs/02-four-quadrants.md#s02-16) |
-| 一般有限判定 | 真实半形和精确上料摘要可联合闭包。六象限三列可进一步静态筛选剥离方向；两方向均失败时仍可能用堆叠构造 | [两种目录](proofs/03-general-construction.md#s03-10)、[六象限三列](proofs/03-general-construction.md#s03-11)、[上料摘要](proofs/04-stacking.md#s04-06) |
+| 小宽度合成 | 一、两象限任意高度及任意宽度单层可直接制造。四象限任意高度可逆推到真实两列半形。六象限四层已具备三列局部判据和完整逆推 | [小宽度](proofs/03-general-construction.md#s03-09)、[四象限](proofs/02-four-quadrants.md#s02-16)、[六象限四层](proofs/03-general-construction.md#s03-12) |
+| 一般有限判定 | 真实半形和精确上料摘要可联合闭包。四列半形已经出现逐段使用三列判据找不到的不可制作结构 | [两种目录](proofs/03-general-construction.md#s03-10)、[四列障碍](proofs/03-general-construction.md#s03-12)、[上料摘要](proofs/04-stacking.md#s04-06) |
 | 固定起点的重复结算 | 任意正轮数的最小偶数象限数恰为六。六象限构造用 `H=8k`，八象限构造用 `H=6k−1` | [六象限宽度下界](proofs/05-cascades.md#s05-05)、[八象限低高度构造](proofs/05-cascades.md#s05-04) |
 
 ## 工序下界：先定来源，再算供料
@@ -25,8 +25,7 @@
 
 - [理论 IV](papers/TMAM理论IV-级联与强制工序.pdf)保留四象限 `PS^aP`、`PPP` 和一般宽度的末段 `PS^a`。四象限可改写两个内部窗口而至多多用一次 Stack。[理论 V](papers/TMAM理论V-交替重排与多窗口参数族.pdf)另给出以 Pin 开头的完全交替唯一最短词八针上界；这里比较的是最短路线。
 - 四象限 `PS^aPP`、`PS^aPS^b` 与六象限 `PS^aP` 的适用高度分别见[卷 06 的三族证明](proofs/06-forced-words.md#s06-15)。[三针](proofs/06-forced-words.md#s06-79)、[四针](proofs/06-forced-words.md#s06-82)、[五针](proofs/06-forced-words.md#s06-83)的宽图构造分别锁定最多两个、三个、四个任意长度的内部窗口，均有可选末尾供料。
-- [任意指定交替序列](proofs/06-forced-words.md#s06-01)仍未证明或证伪。五个全局内部窗口的下一步是从成品排除五针来源，并给出与五个供料窗口兼容的六针制造树。
-- 联合闭包已给出三列及宽半形的有限充要判定。后续合成研究可把三列的支撑转交压缩为局部充要条件，并缩小宽半形的切前输入候选。
+- [任意指定交替序列](proofs/06-forced-words.md#s06-01)仍开放，当前研究先完成六象限及宽半形的合成判定。
 
 ## 实现与来源
 

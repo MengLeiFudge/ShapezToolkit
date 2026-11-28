@@ -1,4 +1,7 @@
-"""四象限的半形起点与堆叠所需前缀。"""
+"""保晶堆叠前缀与四象限的半形起点。"""
+
+from itertools import product
+from typing import Iterator
 
 from .corners import CornerBuilder
 from .physics import EMPTY, PIN, Position, Rules, Shape
@@ -52,6 +55,36 @@ def unanchored_additions(rules: Rules, desired: dict[Position, str], lower: dict
         if not any(z == 0 or (z - 1, q) in desired for z, q in block):
             forced.update(block)
     return forced
+
+
+def stack_predecessors(rules: Rules, target: Shape, *, grounded: bool = False,
+                       limits: tuple[int, ...] | None = None) -> Iterator[Shape]:
+    """列举能在稳定下料上逐层追加到目标的保晶前缀。"""
+    desired = rules.cells(target)
+    n = rules.quadrants
+    columns = [sorted((z, cell) for (z, column), cell in desired.items() if column == q) for q in range(n)]
+    heights = [max((z + 1 for z, cell in column if cell[0] == "c"), default=0) for column in columns]
+    if n == 4:
+        close_stack_prefix(desired, heights, len(target.layers))
+    else:
+        while True:
+            minimum = {pos: cell for pos, cell in desired.items() if pos[0] < heights[pos[1]]}
+            forced = unanchored_additions(rules, desired, minimum)
+            if not forced:
+                break
+            for z, q in forced:
+                heights[q] = max(heights[q], z + 1)
+    counts_min = [sum(z < height for z, _ in column) for column, height in zip(columns, heights)]
+    if limits is None:
+        limits = (rules.height,) * n
+    ranges = [range(required, min(len(column), limit) + 1)
+              for column, required, limit in zip(columns, counts_min, limits)]
+    for counts in product(*ranges):
+        original = {(z, q): cell for q, count in enumerate(counts) for z, cell in columns[q][:count]}
+        source = rules.fold(original)
+        if source is not None and in_support_class(rules, source, grounded=grounded):
+            if not unanchored_additions(rules, desired, original):
+                yield source
 
 
 def _crystal_witnesses(left: tuple[str, ...], right: tuple[str, ...]) -> list[tuple[int, int]]:

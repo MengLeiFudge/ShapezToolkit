@@ -2,7 +2,7 @@
 
 from .column_rules import column_admissible
 from .half_support import half_support_row
-from .physics import EMPTY, PIN, Shape
+from .physics import EMPTY, PIN, Position, Shape
 from .recipe import Builder, Recipe
 
 
@@ -164,7 +164,7 @@ class CornerBuilder:
         return result
 
     def supported_half(self, target: Shape) -> Recipe | None:
-        """逐列转交给外侧N脚手架，反向复用角程序；中间半形不稳定则未覆盖。"""
+        """逐列转交支撑，六象限四层还处理两端均无法剥离的半形。"""
         n, height = self.rules.quadrants, self.rules.height
         half = n // 2
         if n < 6 or any(cell != EMPTY for row in target.layers for cell in row[half:]):
@@ -215,7 +215,67 @@ class CornerBuilder:
                 if support.result != original:
                     raise RuntimeError("半形及脚手架通过支撑条件，但去助手后没有得到目标")
             return support
+        if (n, height) == (6, 4):
+            return self._four_layer_half(target)
         return None
+
+    def _four_layer_half(self, target: Shape) -> Recipe | None:
+        """补齐双向剥离失败时的追加与两种末刀释放。"""
+        rows = target.layers
+        assert len(rows) == 4
+        low = 0 if rows[1][0] not in (EMPTY, PIN) else 2
+        high = 2 - low
+        top_crystal = rows[3][1][0] == "c"
+        low_clear = rows[1][low][0] != "c" and rows[2][low][0] != "c"
+        if not top_crystal and rows[3][high][0] != "c":
+            cells = self.rules.cells(target)
+            del cells[3, 1], cells[3, high]
+            prefix = self.rules.fold(cells)
+            assert prefix is not None
+            source = self.supported_half(prefix)
+            assert source is not None
+        elif top_crystal and low_clear and rows[2][high] == PIN:
+            source = self._cut_lower_pair(target, low, high)
+        elif not top_crystal and (low_clear or _material(rows[2][low]) == 1):
+            source = self._cut_top_helper(target, low, high)
+        else:
+            return None
+        result = self.builder.append_noncrystal(source, target)
+        if result is None:
+            raise RuntimeError("四层半形释放或逐层追加后未取得目标")
+        return result
+
+    def _cut_top_helper(self, target: Shape, low: int, high: int) -> Recipe:
+        """拼入高侧前由低侧顶晶支撑中列，末刀沿外缘删去该顶晶。"""
+        cells = {pos: cell for pos, cell in self.rules.cells(target).items() if pos[1] != high}
+        if (2, low) not in cells or cells[2, low] == PIN:
+            cells[2, low] = "cr"
+        cells[3, low] = "cr"
+        outside = (2 * low - 1) % self.rules.quadrants
+        cells.update({(z, outside): "cr" if z == 3 else "Cu" for z in range(4)})
+        return self._cut_prepared_half(target, cells, high, outside if low == 0 else 1)
+
+
+    def _cut_lower_pair(self, target: Shape, low: int, high: int) -> Recipe:
+        """撤去外侧普通柱，使抬高的普通双格落到低侧地面格上。"""
+        rows = target.layers
+        outside = (2 * low - 1) % self.rules.quadrants
+        start = outside if low == 0 else 1
+        cells = {(z, outside): "Cu" for z in range(4)}
+        cells.update({(0, low): rows[0][low], (2, low): rows[1][low],
+                      (2, 1): rows[1][1], (3, 1): rows[3][1]})
+        return self._cut_prepared_half(target, cells, high, start)
+
+    def _cut_prepared_half(self, target: Shape, cells: dict[Position, str], high: int, start: int) -> Recipe:
+        """交换独立紧柱，再沿目标半形外缘去掉临时助手。"""
+        padded = self.rules.fold(cells)
+        assert padded is not None
+        prepared = self.supported_half(self.rules.rotate(padded, -start))
+        other = self.builder.column(tuple(row[high] for row in target.layers), high)
+        assert prepared is not None and other is not None
+        prepared = self.builder.apply("rotate", prepared, parameter=start)
+        return self.builder.window(self.builder.join(prepared, other, start), 0)
+
 
     def _release_corner(self, cells: tuple[str, ...], helper: int) -> Recipe:
         """三列保留、外列触发删除；近支撑的高度同时决定所有N的落点。"""
