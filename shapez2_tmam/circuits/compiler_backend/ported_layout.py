@@ -807,7 +807,7 @@ def _crossings(board, wiring):
 
 
 def _layout(model, units, foundation, rotation, stride, lanes, input_ports, output_ports, *, front=2, blocked=(),
-            align_columns=False, route_budget=None):
+            align_columns=False, route_budget=None, placement_order=None):
     board = _RoutingBoard(foundation=foundation)
     parallel = len(model.lane_nets) > len(model.outputs)
     large = len(model.gates) >= 42 and len(input_ports) >= 3 and len(foundation_tiles(foundation)) >= 2
@@ -867,7 +867,7 @@ def _layout(model, units, foundation, rotation, stride, lanes, input_ports, outp
     extent = max((unit.column + len(unit.nodes) for unit in units), default=1)
     span = right - left - 4
     repeated = model.repeated_units(units) if len(model.lane_nets) > 1 else {}
-    pending = sorted(units, key=lambda u: (u.column, u.lane, u.nodes[0]))
+    pending = sorted(units, key=placement_order or (lambda u: (u.column, u.lane, u.nodes[0])))
     placed = set()
     replicated = []
 

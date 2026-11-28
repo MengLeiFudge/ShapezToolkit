@@ -87,16 +87,19 @@ def _row_seed(down, back):
     return m
 
 
+def _spread(c, occupied, seed):
+    # 任一奇列和任一偶列相邻；两侧均有格时，所有占用格属于同一分量。
+    even = _gate(c, 'Or', occupied[0], occupied[2])
+    odd = _gate(c, 'Or', occupied[1], occupied[3])
+    hit = _any(c, [_gate(c, 'And', n, s) for n, s in zip(occupied, seed, strict=True)])
+    spread = _gate(c, 'And', hit, _gate(c, 'And', even, odd))
+    return [_gate(c, 'Or', s, _gate(c, 'And', n, spread)) for n, s in zip(occupied, seed, strict=True)]
+
+
 def _row_spread():
     def make(c, p):
         nonpin, seed = ([p[f'{kind}{q}'] for q in range(4)] for kind in ('n', 's'))
-        even = _gate(c, 'Or', nonpin[0], nonpin[2])
-        odd = _gate(c, 'Or', nonpin[1], nonpin[3])
-        hit = _any(c, [_gate(c, 'And', n, s) for n, s in zip(nonpin, seed, strict=True)])
-        # 任一奇列和任一偶列相邻；两侧均有格时，所有非针格属于同一分量。
-        spread = _gate(c, 'And', hit, _gate(c, 'And', even, odd))
-        reached = [_gate(c, 'Or', s, _gate(c, 'And', n, spread)) for n, s in zip(nonpin, seed, strict=True)]
-        return dict(zip(_REACHED, reached, strict=True))
+        return dict(zip(_REACHED, _spread(c, nonpin, seed), strict=True))
     return _model(_SEEDS, make)
 
 
@@ -165,7 +168,8 @@ def _board(bp, layout):
     return bp, {side: {name: (0, port) for name, port in layout[side].items()} for side in ('inputs', 'outputs')}
 
 
-def _place(model, inputs, outputs, *, lanes=_LANES, stride=2, front=2, aligned=True, width=1, budget=950):
+def _place(model, inputs, outputs, *, lanes=_LANES, stride=2, front=2, aligned=True, width=1, budget=950,
+           order_seed=None):
     def pad(site, side):
         if isinstance(site, Notch):
             return site
@@ -174,8 +178,17 @@ def _place(model, inputs, outputs, *, lanes=_LANES, stride=2, front=2, aligned=T
 
     ins = {name: pad(site, 'W') for name, site in inputs.items()}
     outs = {name: pad(site, 'E') for name, site in outputs.items()}
-    return _board(*_layout(model, model.units(), f'Foundation_1x{width}', 0, stride, lanes, ins, outs,
-                           front=front, align_columns=aligned, route_budget=budget))
+    units = model.units()
+    order = {}
+    if order_seed is not None:
+        rng = Random(order_seed)
+        order = {u.nodes[0]: rng.random() for u in units}
+
+    def priority(unit):
+        return unit.column, order[unit.nodes[0]]
+
+    return _board(*_layout(model, units, f'Foundation_1x{width}', 0, stride, lanes, ins, outs,
+                           front=front, align_columns=aligned, route_budget=budget, placement_order=priority if order else None))
 
 
 def _chain(parts, positions):
