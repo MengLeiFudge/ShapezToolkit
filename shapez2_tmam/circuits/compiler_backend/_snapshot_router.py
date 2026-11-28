@@ -7,6 +7,7 @@ from itertools import count, product
 from random import Random
 
 from ...mari.blueprint import DIRECTIONS, PORTS, _kind
+from ._native_router import configured_router, search
 
 
 _VIAS = (("Backward", 2), ("Forward", 0), ("Left", 3))
@@ -48,16 +49,13 @@ def _free_pair(endpoints, sender, receiver, turn):
     return not any((x + i * dx, y + i * dy, z, turn) in endpoints[_RECEIVER] for i in _SHORT_RANGE)
 
 
-def _path(board, net, start, targets, facing, estimate, flywire, pads, history, preferred_level):
-    if start in targets:
-        return True
+def _find_path(board, net, start, targets, facing, estimate, endpoints, pads, history, preferred_level):
     sequence = count()
     queue = [(0, next(sequence), start, 0)]
     previous: dict[tuple, tuple | None] = {start: None}
     distances = {start: 0}
     expansions = getattr(board, "route_budget", None)
     traces = board.traces
-    endpoints = _short_sites(board) if flywire else None
 
     def reach(site, cost, direction, via=None):
         distance = distances[point] + cost + history.get(site, 0)
@@ -126,6 +124,22 @@ def _path(board, net, start, targets, facing, estimate, flywire, pads, history, 
                         reach(site, 7 + hi - lo, direction, via)
     else:
         return None
+    return point, previous
+
+
+def _path(board, net, start, targets, facing, estimate, flywire, pads, history, preferred_level):
+    if start in targets:
+        return True
+    endpoints = _short_sites(board) if flywire else None
+    route = configured_router(board)
+    if route is None:
+        result = _find_path(board, net, start, targets, facing, estimate, endpoints, pads, history, preferred_level)
+    else:
+        result = search(route, board, net, start, targets, pads, history, facing, flywire, preferred_level,
+                        estimate is not None, endpoints)
+    if result is None:
+        return None
+    point, previous = result
 
     if endpoints is not None:
         endpoints = {kind: sites.copy() for kind, sites in endpoints.items()}

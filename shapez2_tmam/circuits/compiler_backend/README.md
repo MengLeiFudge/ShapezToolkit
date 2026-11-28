@@ -28,6 +28,22 @@ python -m shapez2_tmam.circuits.compiler_backend append_five --channel-base 1700
 
 飞线把两端纳入本地信号图。用飞线替换前馈中转时须按最终接线重算保持期。固定折叠的状态和计算模块依赖各方向 12 个信号刻的无线延迟，替换它们的往返链路需要重新设计状态推进与采样时序。[本地更新顺序与无线延迟](../../docs/proofs/08-circuits.md#s08-05)
 
+## 可选的 Rust 岛内寻路
+
+默认使用 Python 布线。可在仓库根目录构建单线程 Rust 动态库，将有界三维寻路交给它。Python 仍负责候选器件摆放、复核整条路径的占格与飞线配对，并按原生端口复查成图。
+
+Windows PowerShell 命令如下。`rustc` 须支持 Rust 2024。
+
+```powershell
+New-Item -ItemType Directory -Force .codex/tmp/pin-filters | Out-Null
+rustc --edition=2024 --crate-type cdylib -C opt-level=3 -C codegen-units=1 -C panic=abort `
+  shapez2_tmam/circuits/compiler_backend/_native_router.rs `
+  -o .codex/tmp/pin-filters/shapez_router.dll
+$env:SHAPEZ_ROUTER_LIBRARY = (Resolve-Path .codex/tmp/pin-filters/shapez_router.dll).Path
+```
+
+在同一终端运行导出命令即可启用。用 `Remove-Item Env:SHAPEZ_ROUTER_LIBRARY` 恢复 Python 寻路。顶盖筛选整件的布局 CPU 时间实测从 14.42 秒降到 3.78 秒，两条路径导出的蓝图结构和接口相同。
+
 ## 共享输入的多字段组合导出
 
 `fields.compile_fields(programs, input_channels=..., output_channels=...)` 将多个方法布置到共用输入的组合电路。`programs` 的键是输出字段，值是返回该字段的 `Program`。各方法的输入顺序、名称和类型须一致，生成的电路共用这些接收器。两张频道表须覆盖全部输入和输出，频道由调用方独占且互不重复。`fields.export_fields` 可写出原生 `.spz2bp` 和同名接口表。
