@@ -1,9 +1,10 @@
-"""角与脚手架半形，共用任意层释放和四象限五层以内的顶破构造。"""
+"""角构造、两列半形与宽半面的逐列脚手架。"""
 
 from .column_rules import column_admissible
 from .half_support import half_support_row
 from .physics import EMPTY, PIN, Position, Shape
 from .recipe import Builder, Recipe
+from .supported_column import SupportedColumnBuilder, gaps, supported_column
 
 
 def _material(cell: str) -> int:
@@ -84,17 +85,7 @@ class CornerBuilder:
             lower = row
         return True
 
-    @staticmethod
-    def _gaps(cells: tuple[str, ...]) -> list[tuple[int, int]]:
-        """对已通过A的列返回(C层号, 最近下方N层号)，从低到高扫描。"""
-        gaps = []
-        below = -1
-        for r, cell in enumerate(cells):
-            if cell[0] == "c" and r and cells[r - 1] == EMPTY:
-                gaps.append((r, below))
-            if cell != EMPTY:
-                below = r
-        return gaps
+    _gaps = staticmethod(gaps)
 
     @staticmethod
     def helper(cells: tuple[str, ...]) -> tuple[str, ...]:
@@ -117,7 +108,7 @@ class CornerBuilder:
         return shape
 
     def build(self, cells: tuple[str, ...], quadrant: int, direction: int) -> Recipe | None:
-        """制造指定列及N/P助手。四象限超过五层时只覆盖直接释放。"""
+        """制造指定列及相邻支柱。四象限六层起使用纯普通支柱。"""
         n, height = self.rules.quadrants, self.rules.height
         if not 0 <= quadrant < n or direction not in (-1, 1) or len(cells) > height:
             raise ValueError("角构造需要合法象限、相邻方向±1和不超过高度上限的列")
@@ -128,9 +119,11 @@ class CornerBuilder:
             result = self._release_corner(cells, direction % n)
             return self.builder.apply("rotate", result, parameter=quadrant)
         near = direction % 4
-        if any(m and cells[m - 1] == EMPTY for _, m in self._gaps(cells)):
-            if height > 5:
+        if height > 5:
+            if not supported_column(cells):
                 return None
+            result = SupportedColumnBuilder(self.builder, near).build(cells)
+        elif any(m and cells[m - 1] == EMPTY for _, m in self._gaps(cells)):
             result = self._pin_corner(cells, near)
         else:
             result = self._simple_corner(cells, near)
@@ -140,14 +133,14 @@ class CornerBuilder:
         """制造只占q0/q1的稳定目标，允许目标助手含C及含针支撑环。"""
         if not self.accepts_half(target) or any(cell == "cu" for row in target.layers for cell in row):
             return None
+        preimage = target
         if self.rules.quadrants == 4 and self.rules.height > 5:
-            for q in (0, 1):
-                column = tuple(row[q] for row in target.layers)
-                if any(m and column[m - 1] == EMPTY for _, m in self._gaps(column)):
-                    return None
+            preimage = self._pair_preimage(target)
+            if preimage is None:
+                return None
         prepared = []
         for q in (0, 1):
-            column = tuple(row[q] for row in target.layers)
+            column = tuple(row[q] for row in preimage.layers)
             if all(cell == EMPTY for cell in column):
                 continue
             recipe = self.build(column, q, -1 if q == 0 else 1)
@@ -162,6 +155,31 @@ class CornerBuilder:
         if result.result != target:
             raise RuntimeError("两列角制造证书与通过判据的目标不一致")
         return result
+
+    def _pair_preimage(self, target: Shape) -> Shape | None:
+        """带柱列失败时，只试较低最高晶体组下方的双格逆提升。"""
+        columns = tuple(zip(*(row[:2] for row in target.layers)))
+        if all(supported_column(column) for column in columns):
+            return target
+        heights = [max((z for z, cell in enumerate(column) if cell[0] == "c"), default=-1)
+                   for column in columns]
+        if min(heights) < 0 or heights[0] == heights[1]:
+            return None
+        q = heights.index(min(heights))
+        cells = self.rules.cells(target)
+        group = next(group for group in self.rules.groups(cells) if (heights[q], q) in group)
+        base = min(z for z, _ in group)
+        old = max((z for z, _ in cells if z < base), default=-1)
+        if old < 0 or old + 1 >= base or any(cell in (EMPTY, PIN) or cell[0] == "c" for cell in target.layers[old][:2]):
+            return None
+        for q in (0, 1):
+            cells[base - 1, q] = cells.pop((old, q))
+        source = self.rules.fold(cells)
+        assert source is not None
+        for column in zip(*(row[:2] for row in source.layers)):
+            if not self.admissible(column) or not supported_column(column):
+                return None
+        return source if self.rules.collapse(cells) == target else None
 
     def supported_half(self, target: Shape) -> Recipe | None:
         """逐列转交支撑，六象限四层还处理两端均无法剥离的半形。"""

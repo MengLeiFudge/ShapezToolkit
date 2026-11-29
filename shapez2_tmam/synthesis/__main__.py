@@ -14,15 +14,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("target", help="保留原层号的图形短代码")
     parser.add_argument("--quadrants", type=int, default=4, help="偶数象限数，至少2")
     parser.add_argument("--height", type=int, default=5, help="整个制造过程的层数上限，至少2")
-    parser.add_argument("--complete", action="store_true", help="四象限二至五层或六象限四层的完整逆推")
+    parser.add_argument("--complete", action="store_true", help="四象限任意高度或六象限四层的完整逆推")
     parser.add_argument("--instructions", action="store_true", help="另导出四/六象限五层、六寄存器的消费式加工指令")
     parser.add_argument("--production", action="store_true", help="四象限五层整厂用料和基础单层订单")
     args = parser.parse_args(argv)
     if args.production and (args.quadrants, args.height) != (4, 5):
         parser.error("--production 需要 --quadrants 4 --height 5")
-    if args.complete and not ((args.quadrants == 4 and 2 <= args.height <= 5)
-                              or (args.quadrants, args.height) == (6, 4)):
-        parser.error("--complete 支持四象限二至五层或六象限四层")
+    if args.complete and args.quadrants != 4 and (args.quadrants, args.height) != (6, 4):
+        parser.error("--complete 支持四象限任意高度或六象限四层")
     if args.instructions and (args.quadrants not in (4, 6) or args.height != 5):
         parser.error("--instructions 当前只支持 --quadrants 4或6 --height 5")
     try:

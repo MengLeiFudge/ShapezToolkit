@@ -1,10 +1,10 @@
-"""五层以内的四象限完整目标逆推，直接构造所需半形。"""
+"""四象限完整目标逆推，直接构造所需半形。"""
 
 from typing import Iterator
 
 from .construct import Constructor, Result
 from .inverse import PinFamily, pin_families, pin_predecessors
-from .physics import Rules, Shape
+from .physics import EMPTY, PIN, Rules, Shape
 from .pin_constraints import pin_base_possible, pin_prefix_limits
 from .prefix_closure import minimal_start, stack_predecessors
 from .recipe import Recipe
@@ -17,8 +17,8 @@ class Solver4:
     def __init__(self, rules: Rules | None = None, *, certificate_first: bool = False):
         """五层模式可用静止组及块支撑判据代替族的正向顶针检查。"""
         self.rules = rules or Rules(4)
-        if self.rules.quadrants != 4 or self.rules.height > 5:
-            raise ValueError("完整尾部求解目前支持四象限、二至五层")
+        if self.rules.quadrants != 4:
+            raise ValueError("四象限完整尾部求解需要四列输入")
         self.constructor = Constructor(self.rules)
         self.builder = self.constructor.builder
         self.certificate_first = certificate_first
@@ -40,26 +40,52 @@ class Solver4:
         rejected = self.constructor.check_target(target)
         if rejected is not None:
             return rejected
-        highest = max((z for z, row in enumerate(target.layers) if any(cell[0] == "c" for cell in row)), default=-1)
-        recipe = self._tail(target, remaining_pins=max(0, highest - 1))
+        if not in_support_class(self.rules, target):
+            return Result("unsolvable", None, "四象限可制作图形必须通地或受含针环支撑")
+        crystal_layers = [z for z, row in enumerate(target.layers) if any(cell[0] == "c" for cell in row)]
+        pin_bound = min(crystal_layers[0], max(0, crystal_layers[-1] - 1)) if crystal_layers else 0
+        if self.rules.height in (4, 5):
+            # 最低两层的独立删晶只需一个低处时隙，见参考卷 07-14。
+            pin_bound = min(pin_bound, self.rules.height - 3)
+        if self.rules.height > 5:
+            for column in zip(*target.layers):
+                bottom = next((z for z, cell in enumerate(column) if cell[0] == "c"), None)
+                if bottom is not None:
+                    below = column[:bottom]
+                    ordinary = sum(cell not in (EMPTY, PIN) for cell in below)
+                    pin_bound = min(pin_bound, bottom - ordinary - int(EMPTY in below))
+        recipe = self._tail(target, remaining_pins=pin_bound)
         if recipe is not None:
             return Result("solved", recipe, "统一双半形起点及有界顶针/逐层追加循环")
-        return Result("unsolvable", None, "已穷尽局部半形起点及最高晶体推导界内的全部顶针/堆叠尾部")
+        return Result("unsolvable", None, "已穷尽局部半形起点及深度界内的全部顶针与堆叠尾部")
+
+    def _start(self, target: Shape) -> Recipe | None:
+        if self.rules.height > 5:
+            for prefix in self.predecessors(target):
+                for start in range(2):
+                    found = self.constructor.paired_halves(prefix, start)
+                    if found is not None:
+                        return self._finish(found, target)
+            return None
+        for start in range(2):
+            source = minimal_start(self.rules, target, start)
+            if source is None:
+                continue
+            found = self.constructor.paired_halves(source, start)
+            if found is None:
+                raise RuntimeError("强制前缀闭包已证明A起点，但角构造未生成证书")
+            return self._finish(found, target)
+        return None
 
     def _tail(self, target: Shape, *, skip_start: bool = False, remaining_pins: int = 3) -> Recipe | None:
         """检查剩余深度内的全部尾部，余量为零仍完成尚未排除的A→S。"""
         if not skip_start:
-            for start in range(2):
-                source = minimal_start(self.rules, target, start)
-                if source is None:
-                    continue
-                found = self.constructor.paired_halves(source, start)
-                if found is None:
-                    raise RuntimeError("强制前缀闭包已证明A起点，但角构造未生成证书")
-                return self._finish(found, target)
-        if remaining_pins == 0:
+            found = self._start(target)
+            if found is not None:
+                return found
+        if remaining_pins <= 0:
             return None
-        lowest = min(z for z, row in enumerate(target.layers) if any(cell[0] == "c" for cell in row))
+        lowest = min((z for z, row in enumerate(target.layers) if any(cell[0] == "c" for cell in row)), default=0)
         if lowest == 0:
             return None
         five_layers = self.rules.height == 5

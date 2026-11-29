@@ -34,7 +34,8 @@ class Solver6:
             return Result("solved", recipe, "无晶体按层构造")
 
         # 顶针只提高保留晶体。若所有保留晶体原来触地，可改用零尾针起点。
-        pin_bound = min(crystal_layers[0], max(0, crystal_layers[-1] - 1))
+        # 参考卷 07-14 将四层的两次尾针路线改写为至多一次。
+        pin_bound = min(1, crystal_layers[0], max(0, crystal_layers[-1] - 1))
         for column in zip(*target.layers):
             bottom = next((z for z, cell in enumerate(column) if cell[0] == "c"), None)
             if bottom is not None:

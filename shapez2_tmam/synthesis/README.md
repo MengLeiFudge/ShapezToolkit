@@ -1,6 +1,6 @@
 # 合成的 Python 接口
 
-这个包接受偶数象限数 $n\ge2$、共同制造上限 $H\ge2$ 的目标，输出逐步加工的制造证书。两象限使用[完整直接判据](../docs/proofs/03-general-construction.md#s03-05)。四象限二至五层及六象限四层可用 `--complete` 启用完整逆推。默认局部构造未覆盖的含晶目标返回 `unknown`。通用无晶体目标可以直接判定。
+这个包接受偶数象限数 $n\ge2$、共同制造上限 $H\ge2$ 的目标，输出逐步加工的制造证书。两象限使用[完整直接判据](../docs/proofs/03-general-construction.md#s03-05)。四象限任意高度及六象限四层可用 `--complete` 启用完整逆推。默认局部构造未覆盖的含晶目标返回 `unknown`。通用无晶体目标可以直接判定。
 
 ## 输入目标，取得制造步骤
 
@@ -69,13 +69,13 @@ if result.recipe is not None:
 
 两象限的`Constructor.construct`检查稳定性、针前缀和全图最高C以下的连续列，随后先制造完整两列前缀，再追加上方N/P。它在已界定供料内直接返回solved或unsolvable，不查完整状态目录；`cu`仍返回unknown。配方长度O(H)、物品槽至多3，原生`--instructions`仅支持4q5l和6q5l，不包含这个两象限六层构造。
 
-四象限二至四层的完整模式复用同一半形构造和零尾针闭包。逆顶针按共同上限枚举保留格的来源，再由 `Rules.pin` 核对输出。四层最多逆推两次尾部顶针。六层以上的完整理论已包含通用带柱列和双格逆提升，当前 Python 入口覆盖该范围的直接释放构造。见[四象限任意高度的推导](../docs/proofs/02-four-quadrants.md#s02-16)。
+四象限完整模式共用双半形起点和保晶列前缀。四层最多逆推一次尾针，五层最多两次。六层起，[带普通柱列](supported_column.py)使用正规化、弱下落、环下落和批量顶针复原目标列；[两列半形](corners.py)还可反提一对普通格，再执行真实半切。逆顶针按共同上限枚举保留格来源，由 `Rules.pin` 核对输出。分支数会随高度增长。见[任意高度的证明](../docs/proofs/02-four-quadrants.md#s02-16)。
 
-四象限五层的 `Constructor.half` 使用[逐列角构造](../docs/proofs/02-four-quadrants.md#s02-03)，在合法颜色范围内精确判半形，成功时至多285个制造节点；所有半形统一制造外向两角、拼合并切去助手，无C直接制造和自带助手快捷分支均已删除。`CornerBuilder.accepts_half` 只检查列条件和新分组的稳定性；`CornerBuilder.build`准备单列及其N/P助手，四象限五层按直接释放或参数化顶破处理；顶破料由间隙上端r和落点m生成，不再匹配八种完整字串。`Solver4.solve`把所有起点统一到`Constructor.paired_halves(target, start)`，使用[同一完整整图流程](../docs/proofs/03-general-construction.md#s03-08)及有界顶针/堆叠尾部；无C和独立柱不另设完整模式快捷制造；零Pin首轮由[`minimal_start`](prefix_closure.py)求两个切向的[强制最小前缀](../docs/proofs/02-four-quadrants.md#s02-09)，每切向至多20次补格及一次最终检查。Pin后的S仍完整遍历，由[四次尾部Pin改写定理](../docs/proofs/02-four-quadrants.md#s02-07)按最高C的零基层号H限定max(0,H−1)条递归边、最多三条，实际搜索分支仍需压缩。[两侧悬空N代表](../docs/proofs/02-four-quadrants.md#s02-08)证明至少一次尾Pin确实必要，但尚未证明是否有目标必须两次或三次。理论上每个可制作四象限目标存在至多616节点的制造树。六象限另有通用两列角构造，但不能据此判断全部六象限含晶体目标。
+四象限五层的 `Constructor.half` 使用[逐列角构造](../docs/proofs/02-four-quadrants.md#s02-03)。`CornerBuilder.accepts_half` 检查各列条件和两列稳定性。`CornerBuilder.build` 按晶体间隙及目标落点准备单列与助手。`Solver4` 的零尾针分支用 [`minimal_start`](prefix_closure.py) 查两个切向的[最小前缀](../docs/proofs/02-four-quadrants.md#s02-09)，再调用 `Constructor.paired_halves` 制造所需两半。顶针逆像继续使用五层的候选族。两次上界和一次下界见[尾针改写](../docs/proofs/07-reductions.md#s07-14-four)。
 
 偶数 $n\ge6$、任意 $H$ 的 `CornerBuilder.build(column, quadrant, direction)` 统一使用[三列释放构造](../docs/proofs/03-general-construction.md#s03-03)，列条件 A 是存在相邻 N/P 助手的充要条件。`CornerBuilder.pair(target)` 可制造指定的稳定相邻两列目标，包括另一列含晶或含针支撑环。六象限默认半形使用[递归外侧脚手架](../docs/proofs/03-general-construction.md#s03-04)，后续阶段复用 `stable_half(supported_column=0/1)`。单半形至多四槽，两半拼合至多五槽。更大象限还可走相邻两列入口。
 
-六象限四层的 [`Solver6`](solver6.py) 只制造当前候选所需的三列半形。若双向剥离均失败，按[局部充要判据](../docs/proofs/03-general-construction.md#s03-12)检查顶层普通双格、切除临时晶格或移去外柱使双格下落。每个切向先固定必须预置的列前缀，再枚举可选支撑。尾部顶针按零至两次逐一搜索。
+六象限四层的 [`Solver6`](solver6.py) 只制造当前候选所需的三列半形。若双向剥离均失败，按[局部充要判据](../docs/proofs/03-general-construction.md#s03-12)检查顶层普通双格、切除临时晶格或移去外柱使双格下落。每个切向先固定必须预置的列前缀，再枚举可选支撑。尾部顶针按零次、一次依序搜索。
 
 `pin_families`、`cut_families`是独立的惰性物理逆像接口。候选能产生目标，不等于候选本身可制作；使用者须给实际族成员补制造证明。
 
