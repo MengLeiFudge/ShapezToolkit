@@ -35,6 +35,8 @@
 
 几何尺度只影响显示，导出时坐标仍是原始数据。尺度按引擎来：一个区块等于 20 格（`ChunkVector.ToTileVector` 就是 `x * 20`），平台内建筑坐标是岛本地格坐标，世界位置 = 岛区块坐标 × 20 + 本地坐标按岛旋转（`TileVector.ToGlobal` 即 `transform.Position + Rotate(transform.Rotation)`），层高 1 格。
 
+日常使用时直接打开生成的 HTML。用 `localhost` 调试前，先确认 `8765` 上是否已有本项目的预览，有就复用。临时启动的预览在前台运行，调试结束后按 `Ctrl+C` 退出。
+
 打开对话框的起始目录：浏览器的 `<input type=file>` 不允许指定目录，页面改用文件系统访问 API。第一次点「打开蓝图」会先让你选一次蓝图目录，之后每次打开都停在那里；目录句柄存在 IndexedDB 里，`file://` 下浏览器禁用 IndexedDB 时只在本次会话内有效。页头还有一个「蓝图文件夹」按钮可以随时改。
 
 ## id 目录
