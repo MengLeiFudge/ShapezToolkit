@@ -16,7 +16,7 @@ Start $B$ must come from the last swap ($\mathrm{Swap}$) of two true post-cut ha
 - **Unique shortest operation word.** All routes of length $d(T)$ have the same $P/S$ word. Sources and upper materials may differ.
 - **A shortest operation word.** Some route of length $d(T)$ has the specified word, with ties allowed.
 
-The eight-pin bound applies when the shortest operation word is unique (under the third type, equal-length alternatives may coexist as tied shortest routes) and minimizes the combined count of pin pushes and single-layer stacks; by comparison, Theory IV, Theorem 4.2 allows start reselection at six quadrants and five layers and bounds only the number of tail pins by two.
+The eight-pin bound applies under the second type when the unique shortest operation word **starts with $P$ and places single-layer stacks between every pair of adjacent $P$ events**; under the third type, equal-length alternatives may coexist as tied shortest routes. Here a shortest word minimizes the combined count of pin pushes and single-layer stacks; by comparison, Theory IV, Theorem 4.2 allows start reselection at six quadrants and five layers and bounds only the number of tail pins by two.
 
 Classify pin pushes by the input crystal positions.
 - $D$: A column has $C$ at both layers $H-2, H-1$, so fusion deletion propagates below the top layer.
