@@ -2,29 +2,29 @@
 
 按规格查找判定和实现见[范围导览](../README.md#按范围阅读)。
 
-## 中文论文
+## 双语论文
 
-| 篇 | PDF | 主要结果 |
-|---|---|---|
-| I | [模型、不变量与稳定性分界](zh/TMAM理论I-模型、不变量与稳定性分界.pdf) | 列内不变量、单次结算、宽高支撑闭包和真实半切稳定性 |
-| II | [四象限合成：四层、五层与任意高度](zh/TMAM理论II-四象限合成：四层、五层与任意高度.pdf) | 四层与五层的局部半形、一次与两次尾针紧确界、任意高度逆推 |
-| III | [六象限四层的无目录完整合成](zh/TMAM理论III-六象限四层的无目录完整合成.pdf) | 三列半形的三个构造与两类禁形、一次尾针紧确界、四列障碍 |
-| IV | [六象限五层的结构压缩与完整判定](zh/TMAM理论IV-六象限五层的结构压缩与完整判定.pdf) | 192 个非 $\mathcal{K}$ 骨架、堆叠约化、69,744 个归一半形零残余与两针界 |
-| V | [任意象限与任意高度的分层合成](zh/TMAM理论V-任意象限与任意高度的分层合成.pdf) | 小宽度边界、奇数不等分、四层同型条带与联合闭包。混合条带仍开放 |
-| VI | [重复下落级联与全局强制工序](zh/TMAM理论VI-重复下落级联与全局强制工序.pdf) | 六象限的任意轮级联及最小偶数宽度，强制词 $PS^k$、$PS^kP$、$PPP$ |
-| VII | [交替重排、正规形与多窗口参数族](zh/TMAM理论VII-交替重排、正规形与多窗口参数族.pdf) | 等长改写、完全交替八针上界、窗口谱与并行供料 |
-| VIII | [落地记录与空间容量下界](zh/TMAM理论VIII-落地记录与空间容量下界.pdf) | 最浅来源的 $4m$ 界、底针切向、逐层独立集及错层宽度界 |
+| 篇 | 中文 PDF | English PDF | 主要结果 |
+|---|---|---|---|
+| I | [模型、不变量与稳定性分界](zh/TMAM理论I-模型、不变量与稳定性分界.pdf) | [Model, Invariants, and Stability Boundaries](en/TMAM-Theory-I-Model-Invariants-and-Stability.pdf) | 列内不变量、单次结算、宽高支撑闭包和真实半切稳定性 |
+| II | [四象限合成：四层、五层与任意高度](zh/TMAM理论II-四象限合成：四层、五层与任意高度.pdf) | [Four-Quadrant Synthesis](en/TMAM-Theory-II-Four-Quadrant-Synthesis.pdf) | 四层与五层的局部半形、一次与两次尾针紧确界、任意高度逆推 |
+| III | [六象限四层的无目录完整合成](zh/TMAM理论III-六象限四层的无目录完整合成.pdf) | [Six-Quadrant Four-Layer Synthesis](en/TMAM-Theory-III-Six-Quadrant-Four-Layer-Synthesis.pdf) | 三列半形的三个构造与两类禁形、一次尾针紧确界、四列障碍 |
+| IV | [六象限五层的结构压缩与完整判定](zh/TMAM理论IV-六象限五层的结构压缩与完整判定.pdf) | [Six-Quadrant Five-Layer Synthesis](en/TMAM-Theory-IV-Six-Quadrant-Five-Layer-Synthesis.pdf) | 192 个非 $\mathcal{K}$ 骨架、堆叠约化、69,744 个归一半形零残余与两针界 |
+| V | [任意象限与任意高度的分层合成](zh/TMAM理论V-任意象限与任意高度的分层合成.pdf) | [Synthesis at Arbitrary Width and Height](en/TMAM-Theory-V-General-Quadrant-Height-Synthesis.pdf) | 小宽度边界、奇数不等分、四层同型条带与联合闭包。混合条带仍开放 |
+| VI | [重复下落级联与全局强制工序](zh/TMAM理论VI-重复下落级联与全局强制工序.pdf) | [Cascades and Forced Operation Words](en/TMAM-Theory-VI-Cascades-and-Forced-Words.pdf) | 六象限的任意轮级联及最小偶数宽度，强制词 $PS^k$、$PS^kP$、$PPP$ |
+| VII | [交替重排、正规形与多窗口参数族](zh/TMAM理论VII-交替重排、正规形与多窗口参数族.pdf) | [Alternating Reductions and Multiwindow Families](en/TMAM-Theory-VII-Alternating-Reductions-and-Windows.pdf) | 等长改写、完全交替八针上界、窗口谱与并行供料 |
+| VIII | [落地记录与空间容量下界](zh/TMAM理论VIII-落地记录与空间容量下界.pdf) | [Landing Records and Capacity Bounds](en/TMAM-Theory-VIII-Landing-Records-and-Capacity-Bounds.pdf) | 最浅来源的 $4m$ 界、底针切向、逐层独立集及错层宽度界 |
 
 ## 编译 PDF
 
 先安装 `pip install -e ".[docs]"`，再从仓库根运行。
 
 ```bash
-python main.py tmam2 paper --all --lang zh
-python main.py tmam2 paper --source shapez2_tmam/docs/theory/zh/02-four-quadrants.md
+python main.py tmam2 paper --all --lang all
+python main.py tmam2 paper --source shapez2_tmam/docs/theory/en/02-four-quadrants.md
 ```
 
-[编译器](build_paper_pdf.py) 将 `theory/zh/`、`theory/en/` 分别编译到 `papers/zh/`、`papers/en/`。`--all` 默认选择两组，`--lang` 可只选一组。英文源码待补齐，批量编译会报告缺少的文件。单篇可用 `--output` 指定 PDF。源码、Markdown 语法和版式检查见[论文编写规范](../theory/README.md)。
+[编译器](build_paper_pdf.py) 将 `theory/zh/`、`theory/en/` 分别编译到 `papers/zh/`、`papers/en/`。全量编译生成 16 份 PDF。用 `--all --lang zh` 或 `--all --lang en` 可单独编译一组。单篇可用 `--output` 指定 PDF。双语源码、Markdown 语法和版式检查见[论文编写规范](../theory/README.md)。
 
 ## 九卷参考证明
 

@@ -1,6 +1,6 @@
 # 二代 TMAM：理论、合成与原生电路
 
-[八篇中文论文](docs/papers/README.md#中文论文)依次讨论物理与稳定性、四象限、六象限四层、六象限五层、任意宽高合成、级联、重排与容量下界。配套的[论文源码](docs/theory/README.md)按篇链接到[九卷参考证明](docs/proofs/README.md)。
+[八篇双语论文](docs/papers/README.md#双语论文)依次讨论物理与稳定性、四象限、六象限四层、六象限五层、任意宽高合成、级联、重排与容量下界。配套的[论文源码](docs/theory/README.md)按篇链接到[九卷参考证明](docs/proofs/README.md)。
 
 ## 按范围阅读
 

@@ -1020,6 +1020,9 @@ def markdown_to_typst(source_text: str, series_label: str, *, lang: str = "zh") 
     indent = "1.5em" if english else "2em"
     indent_all = "false" if english else "true"
     theorem_style = ', style: "italic"' if english else ""
+    title_hyphenation = ", hyphenate: false" if english else ""
+    title_paragraph = ', justify: false, linebreaks: "optimized"' if english else ""
+    table_paragraphs = "  set par(justify: false, first-line-indent: 0em)\n" if english else ""
     author = "ShapezToolkit Theory Research Group" if english else "ShapezToolkit 理论研究组"
     abstract_label = "*Abstract.* " if english else "*摘要：*"
     keywords_label = "*Keywords:* " if english else "*关键词：*"
@@ -1105,7 +1108,7 @@ def markdown_to_typst(source_text: str, series_label: str, *, lang: str = "zh") 
 
 #let table-fig(brk, body) = {{
   show figure.where(kind: table): set block(breakable: brk)
-  body
+{table_paragraphs}  body
 }}
 
 #let noindent(body) = {{
@@ -1143,10 +1146,10 @@ def markdown_to_typst(source_text: str, series_label: str, *, lang: str = "zh") 
 
 // 首页学术论文版头
 #align(center)[
-  #set par(first-line-indent: 0em, leading: 0.65em)
+  #set par(first-line-indent: 0em, leading: 0.65em{title_paragraph})
   #text(font: {body_font}, size: 9.5pt, fill: luma(70))[{escaped_series}]
   #v(0.55em)
-  #text(font: {bold_font}, size: 17.5pt, weight: "bold")[{escaped_title}]
+  #text(font: {bold_font}, size: 17.5pt, weight: "bold"{title_hyphenation})[{escaped_title}]
   #v(0.5em)
   #text(font: {accent_font}, size: 10.5pt)[{author}]
 ]
