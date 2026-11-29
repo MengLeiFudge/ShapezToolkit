@@ -17,9 +17,11 @@
 
 真实半切可失稳的充要宽高条件为 $H\ge6$ 且 $w\ge5$。联合闭包仍适用于任意宽高，键上界为 $4^{aH}+4^{bH}+3^{nH}$，其中 $a=\lfloor n/2\rfloor$，$b=\lceil n/2\rceil$。 [宽高分界](proofs/06-forced-words.md#s06-19-h6) · [联合闭包](proofs/03-general-construction.md#s03-10)
 
-四层可将[保晶追加与有界顶针逆推](proofs/03-general-construction.md#s03-15-frontier)编成跨列关系，整图判定仍依赖完整的半形语言。任意偶数宽度的五层合法图形经过[一次纯重结算](proofs/03-general-construction.md#s03-18-settle)即稳定，因此[五层堆叠尾部](proofs/03-general-construction.md#s03-18-tail)只需单层追加、确定的两层上料及纯晶触发。
+四层可将[保晶追加与有界顶针逆推](proofs/03-general-construction.md#s03-15-frontier)编成跨列关系。单向脚手架、已知窄片段、双排及断顶条带在稳定切缝下生成[正则的可制半形子语言](proofs/03-general-construction.md#s03-19-language)，整图全域判定仍依赖完整的半形语言。任意偶数宽度的五层合法图形经过[一次纯重结算](proofs/03-general-construction.md#s03-18-settle)即稳定，因此[五层堆叠尾部](proofs/03-general-construction.md#s03-18-tail)只需单层追加、确定的两层上料及纯晶触发。
 
 任意高度固定保留投影的普通格和针时，可按[最终存活晶体](proofs/03-general-construction.md#s03-16-cut)合并切前凭据。[失稳半切族](proofs/03-general-construction.md#s03-17-cut)与[三层互撑族](proofs/03-general-construction.md#s03-18-collars)都能用每缝一列的合法代表。后一族即使仅加左柱已静止，制造时仍必须占右缝邻列。
+
+[含双向支撑条带且双段剥离失败的投影](proofs/03-general-construction.md#s03-19-collars)也可按每缝一列取得全部切割等价类。其单外柱制造条件由[封闭支撑集合的接触图](proofs/03-general-construction.md#s03-19-forest)给出。
 
 固定起点的重复结算使用另一种计数。任意正轮数的最小偶数象限数恰为六，六象限构造用 $H=8k$，八象限构造用 $H=6k-1$。 [六象限级联](proofs/05-cascades.md#s05-05) · [八象限级联](proofs/05-cascades.md#s05-04)
 
@@ -36,7 +38,7 @@
 
 - [理论 VI](theory/zh/06-cascades-and-forced-words.md)保留四象限 `PS^aP`、`PPP` 和一般宽度的末段 `PS^a`。四象限可改写两个内部窗口而至多多用一次 Stack。[理论 VII](theory/zh/07-alternating-reductions.md)另给出以 Pin 开头的完全交替唯一最短词八针上界；这里比较的是最短路线。
 - 四象限 `PS^aPP`、`PS^aPS^b` 与六象限 `PS^aP` 的适用高度分别见[卷 06 的三族证明](proofs/06-forced-words.md#s06-15)。[三针](proofs/06-forced-words.md#s06-79)、[四针](proofs/06-forced-words.md#s06-82)、[五针](proofs/06-forced-words.md#s06-83)的宽图构造分别锁定最多两个、三个、四个任意长度的内部窗口，均有可选末尾供料。
-- [任意指定交替序列](proofs/06-forced-words.md#s06-01)仍开放。四层半形的待分类布局包括[顶排断裂及其他端柱约束](proofs/03-general-construction.md#s03-15-seams)。
+- [任意指定交替序列](proofs/06-forced-words.md#s06-01)仍开放。四层半形的待分类布局包括多个独立支撑的高段及多段低带。[左端断顶条带](proofs/03-general-construction.md#s03-19-broken)已有充要判据。
 
 ## 实现与来源
 

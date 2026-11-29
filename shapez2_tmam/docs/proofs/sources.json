@@ -100,6 +100,19 @@
         "满高外柱的制造证书与强制缝位": "s03-18-collars",
         "单线程物理核对": "s03-18-replay"
       }
+    },
+    {
+      "id": "03-19",
+      "volume": "proofs/03-general-construction.md",
+      "anchor": "s03-19",
+      "title": "四层断顶条带与逐缝外柱判据",
+      "headings": {
+        "左端断顶条带的充要判据": "s03-19-broken",
+        "固定方向脚手架的正则性": "s03-19-language",
+        "合法输出的封闭支撑集合": "s03-19-forest",
+        "双段剥离失败投影的单外柱分类": "s03-19-collars",
+        "单线程物理核验": "s03-19-replay"
+      }
     }
   ],
   "sources": [
