@@ -50,10 +50,11 @@ def _board(template):
 
 
 class _Floor:
-    def __init__(self, components, bounds, blank_cost):
+    def __init__(self, components, bounds, blank_cost, existing_docks):
         self.components = components
         self.bounds = bounds
         self.blank_cost = blank_cost
+        self.existing_docks = existing_docks
         self.platforms, self.pairs, self.local_drivers = [], [], []
         self.groups, self.board_at, self.routers, self.roots = {}, {}, {}, {}
         self.inputs, self.outputs, self.observe = {}, {}, {}
@@ -194,8 +195,8 @@ class _Floor:
         key = (index, *_site(pin))
         trial = {}
         try:
-            if adjacent not in self.board_at and not self._within(adjacent):
-                raise ValueError('配对凹口超出外框')
+            if adjacent not in self.board_at and (self.existing_docks or not self._within(adjacent)):
+                raise ValueError('配对凹口没有可用的对面平台')
             mate = self.board(adjacent)
             pad, end, _ = self.edge(mate, adjacent, (facing + 2) % 4, axis, level, kind, net, trial)
         except ValueError:
@@ -312,7 +313,7 @@ class _Floor:
             index = before
         return index, path[::-1]
 
-    def crossing(self, net, index, other, edge, start, goal, overlays):
+    def crossing(self, net, index, other, edge, start, goal, overlays, preferred_level=None):
         tile, side, adjacent = edge
         flip = (side + 2) % 4
         start_axis = (start[1] if side % 2 == 0 else start[0]) % TILE_SIZE
@@ -320,6 +321,8 @@ class _Floor:
         def rank(slot):
             axis, level = slot
             penalty = 2 * abs(level - start[2]) + abs(axis - start_axis) / 4
+            if preferred_level is not None:
+                penalty += 3 * abs(level - preferred_level)
             return penalty + (abs(level - goal[2]) if goal is not None else 0), axis, level
 
         before, after = self.router(index, overlays), self.router(other, overlays)
@@ -361,7 +364,8 @@ class _Floor:
                 if not isinstance(new, int):
                     new = self.board(new)
                 try:
-                    src, dst, start = self.crossing(net, old, new, edge, start, pad if new == index else None, overlays)
+                    src, dst, start = self.crossing(net, old, new, edge, start, pad if new == index else None, overlays,
+                                                    pad[2] if self.existing_docks else None)
                 except ValueError:
                     forbidden.add(edge)
                     for platform in self.platforms[snapshot:]:
@@ -419,9 +423,9 @@ def _measure(wiring, report):
         raise ValueError('解码未配对的凹口数与公开端口表不符')
 
 
-def wire_in_place(components, nets, published, bounds, *, blank_cost):
+def wire_in_place(components, nets, published, bounds, *, blank_cost, existing_docks=False):
     """接通组件端口。以 ``(None, name)`` 作源的网从外框取公开输入。"""
-    floor = _Floor(components, bounds, blank_cost)
+    floor = _Floor(components, bounds, blank_cost, existing_docks)
     nets, published = nets.copy(), published.copy()
     ends = [port for sinks in nets.values() for port in sinks]
     targets = set(ends)
