@@ -50,11 +50,12 @@ def _board(template):
 
 
 class _Floor:
-    def __init__(self, components, bounds, blank_cost, existing_docks):
+    def __init__(self, components, bounds, blank_cost, existing_docks, route_attempts):
         self.components = components
         self.bounds = bounds
         self.blank_cost = blank_cost
         self.existing_docks = existing_docks
+        self.route_attempts = route_attempts
         self.platforms, self.pairs, self.local_drivers = [], [], []
         self.groups, self.board_at, self.routers, self.roots = {}, {}, {}, {}
         self.inputs, self.outputs, self.observe = {}, {}, {}
@@ -351,7 +352,7 @@ class _Floor:
             self.local_drivers.append((key, self.roots[net, index]))
             return
         forbidden = set()
-        for _ in range(21):
+        for _ in range(self.route_attempts):
             head, path = self.path(tree, index, forbidden)
             start = tree[head]
             start_key = self.roots[net, head]
@@ -423,9 +424,10 @@ def _measure(wiring, report):
         raise ValueError('解码未配对的凹口数与公开端口表不符')
 
 
-def wire_in_place(components, nets, published, bounds, *, blank_cost, existing_docks=False):
+def wire_in_place(components, nets, published, bounds, *, blank_cost, existing_docks=False, route_attempts=21,
+                  route_first=()):
     """接通组件端口。以 ``(None, name)`` 作源的网从外框取公开输入。"""
-    floor = _Floor(components, bounds, blank_cost, existing_docks)
+    floor = _Floor(components, bounds, blank_cost, existing_docks, route_attempts)
     nets, published = nets.copy(), published.copy()
     ends = [port for sinks in nets.values() for port in sinks]
     targets = set(ends)
@@ -479,7 +481,8 @@ def wire_in_place(components, nets, published, bounds, *, blank_cost, existing_d
             doors.append((index, pad, tile, floor.pairs[-1][0]))
         branches[net] = doors
     sources = list(nets)
-    for net in sorted(branches, key=lambda n: -len(branches[n])):
+    first = {port: rank for rank, port in enumerate(route_first)}
+    for net in sorted(branches, key=lambda n: (first.get(sources[n], len(first)), -len(branches[n]))):
         source, doors = sources[net], branches[net]
         if net in roots:
             index, pad = roots[net]
