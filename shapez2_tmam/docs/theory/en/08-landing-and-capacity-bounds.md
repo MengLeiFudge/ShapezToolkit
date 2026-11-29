@@ -427,7 +427,7 @@ $$
 
 **Proof.** Each auxiliary crystal is at its source position from the last swap start onward. Different deletion rounds correspond to different fusion components whose cells neither coincide nor touch. Select one cell from each top-contact path in its cut set. The selection is an independent set. Q.E.D.
 
-Give each candidate cell capacity one and set up independent entrances for the low contacts of each round; a maximum flow then quickly rules out shared exits. Allowing a flow path to reach the top-contact layer of another round gives a valid relaxation, while a full manufacturing certificate additionally verifies adjacent fusions, pre-cut inputs, and the actual landings at each round.
+For a fixed candidate pin count and cut direction requiring $d$ distinct top-contact rounds, assign each candidate cell capacity $1$ and give the low contacts of each round an independent entrance; a maximum flow strictly less than $d$ rules out the candidate. Because flow paths may end at another round's top-contact layer, reaching flow $d$ is not sufficient; a manufacturing certificate must still verify adjacent fusions, pre-cut inputs, and the actual landings at each round.
 
 ## References and Proof Volume Index
 

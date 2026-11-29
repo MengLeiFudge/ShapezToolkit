@@ -16,7 +16,7 @@ Start $B$ must come from the last swap ($\mathrm{Swap}$) of two true post-cut ha
 - **Unique shortest operation word.** All routes of length $d(T)$ have the same $P/S$ word. Sources and upper materials may differ.
 - **A shortest operation word.** Some route of length $d(T)$ has the specified word, with ties allowed.
 
-The eight-pin bound applies to the second type, whereas under the third type, an equal-length alternative can coexist with the original word as a tied shortest route. By comparison, Theory IV, Theorem 4.2 allows start reselection at six quadrants and five layers and bounds the tail-pin count of manufacturable targets by two; that bound counts tail pins alone, whereas shortest words here minimize the combined count of pin pushes and single-layer stacks.
+The eight-pin bound applies when the shortest operation word is unique (under the third type, equal-length alternatives may coexist as tied shortest routes) and minimizes the combined count of pin pushes and single-layer stacks; by comparison, Theory IV, Theorem 4.2 allows start reselection at six quadrants and five layers and bounds only the number of tail pins by two.
 
 Classify pin pushes by the input crystal positions.
 - $D$: A column has $C$ at both layers $H-2, H-1$, so fusion deletion propagates below the top layer.
@@ -86,7 +86,7 @@ Consider any $L$ immediately preceded by a nonempty stack segment $S^m$ ($m\ge1$
 
 The preceding stack segments are disjoint and $G$ is nondecreasing, so each such $L$ accounts for a different new ground column. A shortest route with a pin push starts its pin subsequence with $D$ by Lemma 1.3, so start $B$ is nonempty, $|G(B)|\ge1$, with at most $3$ columns to add. The statement is vacuous for routes without pins. Restricting the choice of minimum $I$ to shortest routes beginning with $P$ preserves their first $P$ under the rewrite. Lemma 1.4 gives $|G(B)|\ge2$ and leaves at most $2$ columns to add. Q.E.D.
 
-Theorem 1.5 gives existence of a shortest representative in normal form. Other shortest routes may differ, and stacks before $D$ can still be necessary.
+Theorem 1.5 guarantees the existence of a shortest representative in normal form. Any other tied shortest routes need not be normalized, and necessary stacks before a $D$ can still remain.
 
 ### 1.4 The Eight-Pin Bound for a Unique Fully Alternating Shortest Word and Its Scope
 
@@ -112,7 +112,7 @@ $$
 
 Q.E.D.
 
-Stratifying by the initial number of occupied ground columns yields the tighter necessary bounds below, while exact attainment depends on constructing witnesses for each word length:
+Stratifying by the initial number of occupied ground columns gives the tighter bounds below. Each entry is a necessary upper bound; proving a bound tight requires a target at that $e$ whose unique shortest word is fully alternating and attains $p=3e+2$:
 
 | Initially occupied ground columns $|G(B)|$ | Remaining empty columns $e$ | Pin bound for the unique fully alternating shortest word $3e+2$ |
 |---:|---:|---:|
@@ -122,7 +122,7 @@ Stratifying by the initial number of occupied ground columns yields the tighter 
 
 **Corollary 1.7 (Exclusion of ninefold alternation).** At four quadrants and any height, no target has $(PS)^9$ as its unique shortest tail operation word. More generally, no word starting with $P$, with at least $9$ occurrences of $P$ and stacks between successive $P$ events, is forced on all shortest routes when starts, upper materials, and height $H$ may be reselected.
 
-If a unique shortest word can have a stack prefix before its first $P$, nonemptiness of the start gives only $|G(B)|\ge1$ ($e\le3$), and the same count gives $p\le 3\times 3+2=11$. A specified alternating word can still tie a nonalternating word for shortest length.
+If a unique shortest word may begin with a stack prefix before its first $P$, nonemptiness of the start gives only $|G(B)|\ge1$ ($e\le3$), and the same count gives $p\le 3\times 3+2=11$. These exclusions apply only when all shortest routes share that alternating word; a long alternating word may still appear as one of several tied shortest routes alongside a nonalternating route.
 
 The eight-pin bound uses two four-quadrant facts: all intermediate results stay in $\mathcal{K}$, and the $D/L$ sequence excludes $DDD$. Six quadrants ($n=6$) admit legal $DDD$ and arbitrarily long finite $D/L$ clocks. Stacking can also make old lower material fall again, so substituting $n$ into the ground-column count does not extend Theorem 1.6. At greater widths Lemma 1.1 applies under the additional hypothesis that [every stack input and output is stable](../../proofs/06-forced-words.md#s06-11-h18). The known [six-quadrant independent-column clocks](../../proofs/06-forced-words.md#s06-11-h9) can be prepared independently in the two halves and swapped into place with zero tail pins, giving no global lower bound.
 

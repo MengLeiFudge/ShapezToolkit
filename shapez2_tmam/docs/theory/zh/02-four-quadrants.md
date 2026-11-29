@@ -172,4 +172,4 @@ $$
 | 四层判据与紧确界 | [07-14 四层尾针与低部改写](../../proofs/07-reductions.md#s07-14-four)、[02-08 一次尾针见证](../../proofs/02-four-quadrants.md#s02-08) |
 | 堆叠与顶针逆像 | [01-11 堆叠约化](../../proofs/01-foundations.md#s01-11)、[01-12 四象限支撑闭包](../../proofs/01-foundations.md#s01-12)、[01-13 顶针逆像](../../proofs/01-foundations.md#s01-13) |
 | 五层半形、覆盖与两针界 | [02-03 五层半形的局部构造](../../proofs/02-four-quadrants.md#s02-03)、[02-01 完整覆盖](../../proofs/02-four-quadrants.md#s02-01)、[07-14 五层紧确界及两针见证](../../proofs/07-reductions.md#s07-14-five) |
-| 任意高度的列与整图 | [02-11 带柱列](../../proofs/02-four-quadrants.md#s02-11)、[02-13 两列前态](../../proofs/02-four-quadrants.md#s02-13)、[02-14 零尾针起点](../../proofs/02-four-quadrants.md#s02-14)、[02-16 整图逆推](../../proofs/02-four-quadrants.md#s02-16) |
+| 任意高度的列与整图 | [02-11 带柱列](../../proofs/02-four-quadrants.md#s02-11)、[02-12 半边候选必要性](../../proofs/02-four-quadrants.md#s02-12)、[02-13 两列前态](../../proofs/02-four-quadrants.md#s02-13)、[02-14 零尾针起点](../../proofs/02-four-quadrants.md#s02-14)、[02-16 整图逆推](../../proofs/02-four-quadrants.md#s02-16) |

@@ -294,7 +294,7 @@ For general manufacturable outputs $\mathcal{R}(n, H)$, without assuming $\mathc
 
 By Lemmas 5.1 and 5.2 the first groups peeled during resettlement of a manufacturable output have no external blocker and must contain both $N$ and $C$. The raw output positions also identify certain unmoved cells.
 
-**Proposition 5.3 (Direct recognition of unmoved crystal-bearing groups).** Let $M$ be a maximal crystal-bearing bonded group in a raw output of $\mathrm{Cut}, \mathrm{Pin}$ or $\mathrm{Stack}$. Suppose every ordinary cell $N$ of $M$ either (i) lies in a continuous solid run $c - m \sim c - 1$ immediately below a surviving crystal $C$ at layer $c$ in the same column, or (ii) lies at the top allowed layer $z = H - 1$ of a $\mathrm{Cut}$ or $\mathrm{Pin}$ output. Then every cell of $M$ stayed fixed during gravity, and the group touches ground or has an immediate external blocker. The criterion concerns groups before joining by $\mathrm{Swap}$.
+**Proposition 5.3 (Direct recognition of unmoved crystal-bearing groups).** Let $M$ be a maximal crystal-bearing bonded group in a raw output of $\mathrm{Cut}, \mathrm{Pin}$ or $\mathrm{Stack}$. Suppose every ordinary cell $N$ of $M$ either (i) lies in a continuous solid run $c - m \sim c - 1$ immediately below a surviving crystal $C$ at layer $c$ in the same column, or (ii) lies at the top allowed layer $z = H - 1$ of a $\mathrm{Cut}$ or $\mathrm{Pin}$ output. Then every cell of $M$ stayed fixed during gravity, and the group touches ground or has an immediate external blocker.
 
 **Proof.** In (ii), before $\mathrm{Cut}/\mathrm{Pin}$ gravity there are no cells at $z \ge H$, so $N$ at $H - 1$ did not fall. In (i), the surviving $C$ at $c$ stays fixed. The $m$ cells $N$ in $c - m \sim c - 1$ cannot pass $C$ from above $c$ and thus originally occupied $[c - m, c - 1]$ in the same order. The $m$ cells fill exactly $m$ layers, so each $N$ stayed fixed. All bonds of $M$ existed before gravity, and it retains ground contact or direct external support. Q.E.D.
 
@@ -433,7 +433,7 @@ $$
 F(X) \text{ is unstable} \implies X \text{ has a pin-free support cycle}
 $$
 
-All originally fixed groups on some pin-free support cycle in $X$ merge through new contacts after landing into one unsupported suspended group of $F(X)$. The implication that $F(X)$ is unstable $\implies F(X)$ still has a support cycle is false. The current support graph of $F(X)$ can be **acyclic despite instability**.
+All originally fixed groups along such a pin-free cycle in $X$ merge through new contacts after landing into one unsupported suspended group of $F(X)$; in contrast, the current support graph of $F(X)$ itself can be **acyclic while still unstable**.
 
 **Proof.** Suppose $F(X)$ is unstable. In the current group graph of $F(X)$, take a group $M$ with neither ground contact nor an external blocker. By Lemma 5.1, crystal-free groups have blockers, so $M$ contains crystals from fixed groups of the pass computing $F(X)$. Take any original fixed group $G$ contained in $M$. Its final support in $X$ can come only from the ground or another original fixed group $G'$. Since $M$ has neither ground contact nor an external blocker, $G'$ must lie within $M$. Each vertex in the finite subgraph of original fixed groups in $M$ thus has an outgoing edge, giving a directed cycle. A singleton pin cannot merge into crystal-bearing $M$, so the cycle is pin-free. The interlocking support edges become internal to the merged group $M$, leaving $M$ without external support.
 
@@ -529,10 +529,10 @@ Suppose a pin push first leaves some fixed group without either kind of support.
 
 | Section | Topic | Full proof volume references |
 |---|---|---|
-| 1.1–1.2 | Parametric physics, ordered grouping, reverse support peeling queue, and fixed-obstacle scan | [Volume 01 `s01-09`, `s01-12`, `s01-18`](../../proofs/01-foundations.md#s01-18) |
-| 2.1–2.3 | Eight-quadrant, eight-layer counterexample, infinite wide families $H_k, V_k$, and exact finite closure | [Volume 01 `s01-03`, `s01-04`](../../proofs/01-foundations.md#s01-03), [Volume 03 `s03-01`](../../proofs/03-general-construction.md#s03-01) |
+| 1.1–1.2 | Parametric physics, ordered grouping, reverse support peeling queue, and fixed-obstacle scan | [Volume 01 `s01-02`](../../proofs/01-foundations.md#s01-02), [`s01-09`](../../proofs/01-foundations.md#s01-09), [`s01-12`](../../proofs/01-foundations.md#s01-12) |
+| 2.1–2.3 | Eight-quadrant, eight-layer counterexample, infinite wide families $H_k, V_k$, and exact finite closure | [Volume 01 `s01-03`](../../proofs/01-foundations.md#s01-03), [`s01-04`](../../proofs/01-foundations.md#s01-04), [Volume 03 `s03-01`](../../proofs/03-general-construction.md#s03-01) |
 | 3 | Column invariants, inverse pin equalities, and intercrystal separators | [Volume 01 `s01-01`](../../proofs/01-foundations.md#s01-01), [Volume 09 `s09-02`](../../proofs/09-sources.md#s09-02-h1) |
-| 4 | Ground-adjacent barrier and $\mathcal{K}_X = \mathcal{K}_{\mathrm{add}}$ | [Volume 01 `s01-05`](../../proofs/01-foundations.md#s01-05), [Volume 04 `s04-02`](../../proofs/04-stacking.md#s04-02) |
+| 4 | Ground-adjacent barrier and $\mathcal{K}_X = \mathcal{K}_{\mathrm{add}}$ | [Volume 01 `s01-05`](../../proofs/01-foundations.md#s01-05), [Volume 04 `s04-02`](../../proofs/04-stacking.md#s04-02), [`s04-03`](../../proofs/04-stacking.md#s04-03) |
 | 5 | Direct support, crystal decrease on resettlement, tail length, and elimination of high counts | [Volume 01 `s01-07`](../../proofs/01-foundations.md#s01-07), [`s01-08`](../../proofs/01-foundations.md#s01-08), [Volume 06 `s06-21`](../../proofs/06-forced-words.md#s06-21) |
 | 6 | Single-pass stabilization on acyclic inputs and narrow lines, and six-quadrant swap counterexample | [Volume 01 `s01-20`](../../proofs/01-foundations.md#s01-20), [Volume 05 `s05-04`](../../proofs/05-cascades.md#s05-04), [Volume 06 `s06-19`](../../proofs/06-forced-words.md#s06-19) |
 | 7 | Width and height boundaries and first pin push origins | [06-19 Instability boundary at five columns and six layers](../../proofs/06-forced-words.md#s06-19-h6), [06-19 Five-layer half-cut stability at any width](../../proofs/06-forced-words.md#s06-19-h5-all-widths), [06-13 First pin push across halves](../../proofs/06-forced-words.md#s06-13-h2) |
