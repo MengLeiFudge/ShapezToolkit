@@ -125,6 +125,19 @@
         "同缝选择性删晶的宽配方与单外柱代表": "s03-20-selective",
         "单线程枚举与物理复演": "s03-20-replay"
       }
+    },
+    {
+      "id": "03-21",
+      "volume": "proofs/03-general-construction.md",
+      "anchor": "s03-21",
+      "title": "四层内部支点与跨缝低带的外柱压缩",
+      "headings": {
+        "两端满柱的 Cut 原位性": "s03-21-cut",
+        "左端孤顶与任意内部支点的完整判据": "s03-21-support",
+        "多高段的有限状态子语言": "s03-21-multiple",
+        "边列无法独立拼合时的单外柱证书": "s03-21-coupled",
+        "单线程核验与候选计数": "s03-21-replay"
+      }
     }
   ],
   "sources": [
