@@ -21,7 +21,7 @@
 
 任意高度固定保留投影的普通格和针时，可按[最终存活晶体](proofs/03-general-construction.md#s03-16-cut)合并切前凭据。[失稳半切族](proofs/03-general-construction.md#s03-17-cut)与[三层互撑族](proofs/03-general-construction.md#s03-18-collars)都能用每缝一列的合法代表。后一族即使仅加左柱已静止，制造时仍必须占右缝邻列。
 
-[含双向支撑条带且双段剥离失败的投影](proofs/03-general-construction.md#s03-19-collars)也可按每缝一列取得全部切割等价类。其单外柱制造条件由[封闭支撑集合的接触图](proofs/03-general-construction.md#s03-19-forest)给出。
+[含双向支撑条带且双段剥离失败的投影](proofs/03-general-construction.md#s03-19-collars)也可按每缝一列取得全部切割等价类。[同缝选择性删晶族](proofs/03-general-construction.md#s03-20-selective)允许独立命中左缝的两个分量，其带空位的外柱可按[连续柱段的侧向通地条件](proofs/03-general-construction.md#s03-20-intervals)逐段判断。
 
 固定起点的重复结算使用另一种计数。任意正轮数的最小偶数象限数恰为六，六象限构造用 $H=8k$，八象限构造用 $H=6k-1$。 [六象限级联](proofs/05-cascades.md#s05-05) · [八象限级联](proofs/05-cascades.md#s05-04)
 
@@ -38,7 +38,7 @@
 
 - [理论 VI](theory/zh/06-cascades-and-forced-words.md)保留四象限 `PS^aP`、`PPP` 和一般宽度的末段 `PS^a`。四象限可改写两个内部窗口而至多多用一次 Stack。[理论 VII](theory/zh/07-alternating-reductions.md)另给出以 Pin 开头的完全交替唯一最短词八针上界；这里比较的是最短路线。
 - 四象限 `PS^aPP`、`PS^aPS^b` 与六象限 `PS^aP` 的适用高度分别见[卷 06 的三族证明](proofs/06-forced-words.md#s06-15)。[三针](proofs/06-forced-words.md#s06-79)、[四针](proofs/06-forced-words.md#s06-82)、[五针](proofs/06-forced-words.md#s06-83)的宽图构造分别锁定最多两个、三个、四个任意长度的内部窗口，均有可选末尾供料。
-- [任意指定交替序列](proofs/06-forced-words.md#s06-01)仍开放。四层半形的待分类布局包括多个独立支撑的高段及多段低带。[左端断顶条带](proofs/03-general-construction.md#s03-19-broken)已有充要判据。
+- [任意指定交替序列](proofs/06-forced-words.md#s06-01)仍开放。四层已有[左端断顶](proofs/03-general-construction.md#s03-19-broken)与[两端满柱、双高段共用一条低带](proofs/03-general-construction.md#s03-20-roofs)的充要判据。带内部第 2 层支点的多高段及多条低带仍待分类。
 
 ## 实现与来源
 
