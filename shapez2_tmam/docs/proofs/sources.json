@@ -164,6 +164,19 @@
         "高层切割等价类的一列代表": "s03-23-collars",
         "单进程单线程核验": "s03-23-replay"
       }
+    },
+    {
+      "id": "03-24",
+      "volume": "proofs/03-general-construction.md",
+      "anchor": "s03-24",
+      "title": "四层双锚点低带的混合来源与删晶桥",
+      "headings": {
+        "独立锚点的逐列判据": "s03-24-matching",
+        "右满柱单断口族的完整来源语言": "s03-24-origins",
+        "最小四列混合见证与五列阻塞": "s03-24-minimal",
+        "右带增设地面锚点后的制造树排除": "s03-24-rigid",
+        "单进程单线程核验": "s03-24-replay"
+      }
     }
   ],
   "sources": [

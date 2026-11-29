@@ -40,7 +40,8 @@
 
 - [理论 VI](theory/zh/06-cascades-and-forced-words.md)保留四象限 `PS^aP`、`PPP` 和一般宽度的末段 `PS^a`。四象限可改写两个内部窗口而至多多用一次 Stack。[理论 VII](theory/zh/07-alternating-reductions.md)另给出以 Pin 开头的完全交替唯一最短词八针上界；这里比较的是最短路线。
 - 四象限 `PS^aPP`、`PS^aPS^b` 与六象限 `PS^aP` 的适用高度分别见[卷 06 的三族证明](proofs/06-forced-words.md#s06-15)。[三针](proofs/06-forced-words.md#s06-79)、[四针](proofs/06-forced-words.md#s06-82)、[五针](proofs/06-forced-words.md#s06-83)的宽图构造分别锁定最多两个、三个、四个任意长度的内部窗口，均有可选末尾供料。
-- [任意指定交替序列](proofs/06-forced-words.md#s06-01)仍开放。四层已有[左端断顶](proofs/03-general-construction.md#s03-19-broken)、[两端满柱的双高段](proofs/03-general-construction.md#s03-20-roofs)、[内部支点型双高段](proofs/03-general-construction.md#s03-21-support)和[左晶顶任意多高段](proofs/03-general-construction.md#s03-22-language)的充要判据。最后一族可把具有内部支点的整个高段作为一块剥离，再用有限状态识别。其他柱端及多条低带仍待分类。
+- [任意指定交替序列](proofs/06-forced-words.md#s06-01)仍开放。四层已有[左端断顶](proofs/03-general-construction.md#s03-19-broken)、[两端满柱的双高段](proofs/03-general-construction.md#s03-20-roofs)、[内部支点型双高段](proofs/03-general-construction.md#s03-21-support)和[左晶顶任意多高段](proofs/03-general-construction.md#s03-22-language)的充要判据。最后一族可把具有内部支点的整个高段作为一块剥离，再用有限状态识别。
+- 分段低带见[单断口判据](proofs/03-general-construction.md#s03-23)与[同一低带的混合来源](proofs/03-general-construction.md#s03-24-origins)。两者可接入四层有界尾部关系，一般端柱、分段低带及完整半形语言仍待刻画。
 
 ## 实现与来源
 
