@@ -17,7 +17,9 @@
 
 真实半切可失稳的充要宽高条件为 $H\ge6$ 且 $w\ge5$。联合闭包仍适用于任意宽高，键上界为 $4^{aH}+4^{bH}+3^{nH}$，其中 $a=\lfloor n/2\rfloor$，$b=\lceil n/2\rceil$。 [宽高分界](proofs/06-forced-words.md#s06-19-h6) · [联合闭包](proofs/03-general-construction.md#s03-10)
 
-四层可将[保晶追加与有界顶针逆推](proofs/03-general-construction.md#s03-15-frontier)编成跨列关系，整图判定仍依赖完整的半形语言。五层在[第一次 Pin 之后](proofs/03-general-construction.md#s03-16-stack)，每个连续堆叠段可约化为顶层增格、失稳时的一次结算及保晶追加。首次 Pin 前的稳定下料连续堆叠也可[四步复原](proofs/03-general-construction.md#s03-17-stack)。任意高度固定保留侧普通格和针时，可按[最终存活晶体](proofs/03-general-construction.md#s03-16-cut)合并同一真实半切的切前凭据。[依赖外撑的横条](proofs/03-general-construction.md#s03-17-cut)给出任意跨度的两类一列外撑配方。
+四层可将[保晶追加与有界顶针逆推](proofs/03-general-construction.md#s03-15-frontier)编成跨列关系，整图判定仍依赖完整的半形语言。任意偶数宽度的五层合法图形经过[一次纯重结算](proofs/03-general-construction.md#s03-18-settle)即稳定，因此[五层堆叠尾部](proofs/03-general-construction.md#s03-18-tail)只需单层追加、确定的两层上料及纯晶触发。
+
+任意高度固定保留投影的普通格和针时，可按[最终存活晶体](proofs/03-general-construction.md#s03-16-cut)合并切前凭据。[失稳半切族](proofs/03-general-construction.md#s03-17-cut)与[三层互撑族](proofs/03-general-construction.md#s03-18-collars)都能用每缝一列的合法代表。后一族即使仅加左柱已静止，制造时仍必须占右缝邻列。
 
 固定起点的重复结算使用另一种计数。任意正轮数的最小偶数象限数恰为六，六象限构造用 $H=8k$，八象限构造用 $H=6k-1$。 [六象限级联](proofs/05-cascades.md#s05-05) · [八象限级联](proofs/05-cascades.md#s05-04)
 
