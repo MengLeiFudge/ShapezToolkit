@@ -10,7 +10,7 @@
 | II | [四象限合成：四层、五层与任意高度](zh/TMAM理论II-四象限合成：四层、五层与任意高度.pdf) | [Four-Quadrant Synthesis](en/TMAM-Theory-II-Four-Quadrant-Synthesis.pdf) | 四层与五层的局部半形、一次与两次尾针紧确界、任意高度逆推 |
 | III | [六象限四层的无目录完整合成](zh/TMAM理论III-六象限四层的无目录完整合成.pdf) | [Six-Quadrant Four-Layer Synthesis](en/TMAM-Theory-III-Six-Quadrant-Four-Layer-Synthesis.pdf) | 三列半形的三个构造与两类禁形、一次尾针紧确界、四列障碍 |
 | IV | [六象限五层的结构压缩与完整判定](zh/TMAM理论IV-六象限五层的结构压缩与完整判定.pdf) | [Six-Quadrant Five-Layer Synthesis](en/TMAM-Theory-IV-Six-Quadrant-Five-Layer-Synthesis.pdf) | 192 个非 $\mathcal{K}$ 骨架、堆叠约化、69,744 个归一半形零残余与两针界 |
-| V | [任意象限与任意高度的分层合成](zh/TMAM理论V-任意象限与任意高度的分层合成.pdf) | [Synthesis at Arbitrary Width and Height](en/TMAM-Theory-V-General-Quadrant-Height-Synthesis.pdf) | 小宽度边界、奇数不等分、四层同型条带与联合闭包。混合条带仍开放 |
+| V | [任意象限与任意高度的分层合成](zh/TMAM理论V-任意象限与任意高度的分层合成.pdf) | [Synthesis at Arbitrary Width and Height](en/TMAM-Theory-V-General-Quadrant-Height-Synthesis.pdf) | 奇数不等分、四层双排混合条带及有限状态尾部、五层一次重结算与顶针阈值、切前等价及外柱制造 |
 | VI | [重复下落级联与全局强制工序](zh/TMAM理论VI-重复下落级联与全局强制工序.pdf) | [Cascades and Forced Operation Words](en/TMAM-Theory-VI-Cascades-and-Forced-Words.pdf) | 六象限的任意轮级联及最小偶数宽度，强制词 $PS^k$、$PS^kP$、$PPP$ |
 | VII | [交替重排、正规形与多窗口参数族](zh/TMAM理论VII-交替重排、正规形与多窗口参数族.pdf) | [Alternating Reductions and Multiwindow Families](en/TMAM-Theory-VII-Alternating-Reductions-and-Windows.pdf) | 等长改写、完全交替八针上界、窗口谱与并行供料 |
 | VIII | [落地记录与空间容量下界](zh/TMAM理论VIII-落地记录与空间容量下界.pdf) | [Landing Records and Capacity Bounds](en/TMAM-Theory-VIII-Landing-Records-and-Capacity-Bounds.pdf) | 最浅来源的 $4m$ 界、底针切向、逐层独立集及错层宽度界 |
