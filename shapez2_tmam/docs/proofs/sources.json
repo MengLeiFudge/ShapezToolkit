@@ -138,6 +138,19 @@
         "边列无法独立拼合时的单外柱证书": "s03-21-coupled",
         "单线程核验与候选计数": "s03-21-replay"
       }
+    },
+    {
+      "id": "03-22",
+      "volume": "proofs/03-general-construction.md",
+      "anchor": "s03-22",
+      "title": "四层整段剥离与六层断根晶柱的制造下界",
+      "headings": {
+        "支点在高段内部时的整段剥离": "s03-22-blocks",
+        "左晶顶多高段的完整判据": "s03-22-language",
+        "连续 Stack 中通向保留晶体的格位不动": "s03-22-persist",
+        "断根晶柱的真实半面来源排除": "s03-22-pillar",
+        "单线程物理复演": "s03-22-replay"
+      }
     }
   ],
   "sources": [

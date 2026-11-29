@@ -23,7 +23,7 @@
 
 [含双向支撑条带且双段剥离失败的投影](proofs/03-general-construction.md#s03-19-collars)也可按每缝一列取得全部切割等价类。[同缝选择性删晶族](proofs/03-general-construction.md#s03-20-selective)允许独立命中左缝的两个分量，其带空位的外柱可按[连续柱段的侧向通地条件](proofs/03-general-construction.md#s03-20-intervals)逐段判断。
 
-[跨缝低带的耦合投影](proofs/03-general-construction.md#s03-21-coupled)可把低带并入左半面，拼接后再补普通高梁，得到带针或带空位的单外柱证书。
+[跨缝低带的耦合投影](proofs/03-general-construction.md#s03-21-coupled)可把低带并入左半面，拼接后再补普通高梁，得到带针或带空位的单外柱证书。若指定邻列为[断根晶柱](proofs/03-general-construction.md#s03-22-pillar)，六层时制造树恰需同侧两根外列，而相同切割等价类仍有紧实单柱代表。
 
 固定起点的重复结算使用另一种计数。任意正轮数的最小偶数象限数恰为六，六象限构造用 $H=8k$，八象限构造用 $H=6k-1$。 [六象限级联](proofs/05-cascades.md#s05-05) · [八象限级联](proofs/05-cascades.md#s05-04)
 
@@ -40,7 +40,7 @@
 
 - [理论 VI](theory/zh/06-cascades-and-forced-words.md)保留四象限 `PS^aP`、`PPP` 和一般宽度的末段 `PS^a`。四象限可改写两个内部窗口而至多多用一次 Stack。[理论 VII](theory/zh/07-alternating-reductions.md)另给出以 Pin 开头的完全交替唯一最短词八针上界；这里比较的是最短路线。
 - 四象限 `PS^aPP`、`PS^aPS^b` 与六象限 `PS^aP` 的适用高度分别见[卷 06 的三族证明](proofs/06-forced-words.md#s06-15)。[三针](proofs/06-forced-words.md#s06-79)、[四针](proofs/06-forced-words.md#s06-82)、[五针](proofs/06-forced-words.md#s06-83)的宽图构造分别锁定最多两个、三个、四个任意长度的内部窗口，均有可选末尾供料。
-- [任意指定交替序列](proofs/06-forced-words.md#s06-01)仍开放。四层已有[左端断顶](proofs/03-general-construction.md#s03-19-broken)、[两端满柱的双高段](proofs/03-general-construction.md#s03-20-roofs)和[内部支点型双高段](proofs/03-general-construction.md#s03-21-support)的充要判据。[上段末列有下挡的多高段](proofs/03-general-construction.md#s03-21-multiple)也可有限状态扫描。其他多高段及多条低带仍待分类。
+- [任意指定交替序列](proofs/06-forced-words.md#s06-01)仍开放。四层已有[左端断顶](proofs/03-general-construction.md#s03-19-broken)、[两端满柱的双高段](proofs/03-general-construction.md#s03-20-roofs)、[内部支点型双高段](proofs/03-general-construction.md#s03-21-support)和[左晶顶任意多高段](proofs/03-general-construction.md#s03-22-language)的充要判据。最后一族可把具有内部支点的整个高段作为一块剥离，再用有限状态识别。其他柱端及多条低带仍待分类。
 
 ## 实现与来源
 
