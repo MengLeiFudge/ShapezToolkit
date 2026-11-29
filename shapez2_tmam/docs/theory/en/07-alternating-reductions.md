@@ -16,7 +16,7 @@ Start $B$ must come from the last swap ($\mathrm{Swap}$) of two true post-cut ha
 - **Unique shortest operation word.** All routes of length $d(T)$ have the same $P/S$ word. Sources and upper materials may differ.
 - **A shortest operation word.** Some route of length $d(T)$ has the specified word, with ties allowed.
 
-The eight-pin bound concerns the second type. For the third type, an equal-length alternative does not exclude the original word. Theory IV, Theorem 4.2, allows the start to be reselected at six quadrants and five layers and reduces the tail-pin count of manufacturable targets to two. That bound counts tail pins. Here a shortest word minimizes the total number of pin pushes and single-layer stacks.
+The eight-pin bound applies to the second type, whereas under the third type, an equal-length alternative can coexist with the original word as a tied shortest route. By comparison, Theory IV, Theorem 4.2 allows start reselection at six quadrants and five layers and bounds the tail-pin count of manufacturable targets by two; that bound counts tail pins alone, whereas shortest words here minimize the combined count of pin pushes and single-layer stacks.
 
 Classify pin pushes by the input crystal positions.
 - $D$: A column has $C$ at both layers $H-2, H-1$, so fusion deletion propagates below the top layer.
@@ -112,7 +112,7 @@ $$
 
 Q.E.D.
 
-The initial number of occupied ground columns yields the tighter necessary bounds below. Attainability of every word with $p\le8$ is not asserted.
+Stratifying by the initial number of occupied ground columns yields the tighter necessary bounds below, while exact attainment depends on constructing witnesses for each word length:
 
 | Initially occupied ground columns $|G(B)|$ | Remaining empty columns $e$ | Pin bound for the unique fully alternating shortest word $3e+2$ |
 |---:|---:|---:|

@@ -48,7 +48,7 @@ Section 7 of Paper I gives the boundaries in width and height. For a given cut o
 | $H=5$, or $w\le4$ at the orientation under study | True halves are stable, while swaps can be unstable under the width condition | Check manufacture of the halves and the raw swap output. Use support certificates for additions |
 | $H\ge6$ and $w\ge5$ at the orientation under study | True post-cut halves can also be unstable | Keep pre-cut inputs and exact upper feeds to reproduce each physical output |
 
-Papers II through IV give catalog-free algorithms for four quadrants at arbitrary height and six quadrants at four and five layers. At five quadrants the short side can support the long side. All swap outputs are stable, and so are all five-layer full shapes. For wider or taller shapes whose lower input enters the safe addition class, apply Paper IV, Proposition 2.2. For the general case, use the joint closure of Section 5. Half-cut stability constrains the halves. The existence of a manufacturing tree still requires a separate check.
+Papers II through IV give catalog-free algorithms for four quadrants at arbitrary height and six quadrants at four and five layers. At five quadrants the short side can support the long side. All swap outputs are stable, and so are all five-layer full shapes. For wider or taller shapes whose lower input enters the safe addition class, apply Paper IV, Proposition 2.2. For the general case, use the joint closure of Section 5. Half-cut stability describes single-step geometric preservation, while manufacturability of a half-shape still requires a synthesis certificate.
 
 ## 4. Four-Layer Strips of Arbitrary Span
 

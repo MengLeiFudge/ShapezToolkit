@@ -6,7 +6,7 @@
 
 ## 1. Top-Contact Shattering Records for the Shallowest Crystal Sources and the $4m$ Width Bound
 
-Fix even $n\ge4$, shared height $H$, and a tail after the last swap with $p\ge1$ actual pin pushes. We do not assume $p$ is the global minimum. If a target column has lowest surviving crystal at layer $c$ above $r$ consecutive pins and one $N$ ($r<p$), the [first-landing count](../../proofs/01-foundations.md#s01-08-h11) shows that the source ground cell is empty, the lowest $N$ was already present, and its first landing occurs after $j=p-r$ pin pushes. At the shallowest source height $c-p=2$, we show that the pin push itself triggers the release and derive a width bound for multiple record columns.
+Fix even $n\ge4$, shared height $H$, and any tail after the last swap with $p\ge1$ actual pin pushes. If a target column has lowest surviving crystal at layer $c$ above $r$ consecutive pins and one $N$ ($r<p$), the [first-landing count](../../proofs/01-foundations.md#s01-08-h11) shows that the source ground cell is empty, the lowest $N$ was already present, and its first landing occurs after $j=p-r$ pin pushes. At the shallowest source height $c-p=2$, we show that the pin push itself triggers the release and derive a width bound for multiple record columns.
 
 ### 1.1 Low Source Crystals Stay Fixed Until Top-Contact Deletion
 
@@ -202,7 +202,7 @@ $$
 
 If the $m$ columns share the same $h$, $n \ge 4m$ still holds.
 
-**Proof.** The source ground cell is empty and the survivor is at layer $h$, with the $h-1$ intervening slots filled by $k$ old $N$. The lowest $N$ starts at layer $1$. As in Theorem 1.2, without source $C_1$ its group before the first fall would be a pure $N$ block with a permanent lower blocker that prevents a ground landing. Thus a same-layer $N$ chain reaches source $C_1$. By Lemma 1.1 the block can be released only by top-contact deletion of that source $C_1$ component at pin push $j=p-r$. The path goes from source layer $1$ through $H-j \ge H-p \ge 3$. The $m$ components deleted at distinct rounds all cross every layer $1\dots H-p$. Applying Theorem 3.1 layer by layer gives the capacity inequality. Q.E.D.
+**Proof.** The source ground cell is empty and the survivor is at layer $h$, with the $h-1$ intervening slots filled by $k$ old $N$. The lowest $N$ starts at layer $1$. As in Theorem 1.2, without source $C_1$ its group before the first fall would be a pure $N$ block with a permanent lower blocker that prevents a ground landing. Thus a same-layer $N$ chain reaches source $C_1$. By Lemma 1.1 the block can be released only by top-contact deletion of that source $C_1$ component at pin push $j=p-r$. The path goes from source layer $1$ through $H-j \ge H-p \ge 3$. The $m$ components deleted at distinct rounds all cross every layer $1\dots H-p$. Applying Theorem 2.1 layer by layer gives the capacity inequality. Q.E.D.
 
 ## 4. Ground-Pin Restrictions on Cut Directions, Staggered Support-Tower Width Bounds, and Preplacement Lower Bounds
 
@@ -212,7 +212,7 @@ $$
 B_p = \{q \in \mathbb{Z}_n \mid r_q \ge p\},
 $$
 
-Continue to use the per-layer allowed sets $A_t$ from Section 3.
+Continue to use the per-layer allowed sets $A_t$ from Section 2.
 
 ### 4.1 Global Pin Bound and Swap Orientation Constraints from Ground-Pin Prefixes
 
@@ -427,7 +427,7 @@ $$
 
 **Proof.** Each auxiliary crystal is at its source position from the last swap start onward. Different deletion rounds correspond to different fusion components whose cells neither coincide nor touch. Select one cell from each top-contact path in its cut set. The selection is an independent set. Q.E.D.
 
-Give each candidate cell capacity one and set up independent entrances for the low contacts of each round. A maximum flow can quickly rule out shared exits. Allowing a flow path to reach the top-contact layer of another round only relaxes the constraint. A manufacturing certificate still has to check adjacent fusions, pre-cut inputs, and the actual landings at each round.
+Give each candidate cell capacity one and set up independent entrances for the low contacts of each round; a maximum flow then quickly rules out shared exits. Allowing a flow path to reach the top-contact layer of another round gives a valid relaxation, while a full manufacturing certificate additionally verifies adjacent fusions, pre-cut inputs, and the actual landings at each round.
 
 ## References and Proof Volume Index
 
