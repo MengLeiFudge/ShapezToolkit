@@ -45,8 +45,8 @@ class Solver4:
         crystal_layers = [z for z, row in enumerate(target.layers) if any(cell[0] == "c" for cell in row)]
         pin_bound = min(crystal_layers[0], max(0, crystal_layers[-1] - 1)) if crystal_layers else 0
         if self.rules.height in (4, 5):
-            # 最低两层的独立删晶只需一个低处时隙，见参考卷 07-14。
-            pin_bound = min(pin_bound, self.rules.height - 3)
+            # 五层只有第 4 层含保留晶体时还需检查两次尾针，见参考卷 07-14。
+            pin_bound = min(pin_bound, 2 if 4 in crystal_layers else 1)
         if self.rules.height > 5:
             for column in zip(*target.layers):
                 bottom = next((z for z, cell in enumerate(column) if cell[0] == "c"), None)

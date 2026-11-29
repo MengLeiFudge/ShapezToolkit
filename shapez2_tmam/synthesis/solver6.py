@@ -67,8 +67,8 @@ class Solver6:
             return Result("solved", recipe, "无晶体按层构造")
 
         # 顶针只提高保留晶体。若所有保留晶体原来触地，可改用零尾针起点。
-        # 参考卷 07-14 将四、五层尾针上界分别收紧到一次、两次。
-        pin_bound = min(self.rules.height - 3, crystal_layers[0], max(0, crystal_layers[-1] - 1))
+        # 五层只有第 4 层含保留晶体时还需检查两次尾针，见参考卷 07-14。
+        pin_bound = min(2 if 4 in crystal_layers else 1, crystal_layers[0], max(0, crystal_layers[-1] - 1))
         for column in zip(*target.layers):
             bottom = next((z for z, cell in enumerate(column) if cell[0] == "c"), None)
             if bottom is not None:
