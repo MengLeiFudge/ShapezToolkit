@@ -7,40 +7,20 @@ from pathlib import Path
 from ...mari.blueprint import DIRECTIONS, _kind
 from ..circuit import Literal, _TYPES, constant
 from . import _write_blueprint
-from .ported_assembly import _wire_corridor
 from .ported_closure_logic import _gate, _model
-from .ported_floor_wires import orient, wire_floor
+from .ported_floor_overlay import trim_unused_wires, wire_in_place
+from .ported_floor_wires import orient
 from .ported_kg_support import _place, build as build_support
-from .ported_layout import Notch
 from .ported_replay import BatchReplay
 from .ported_s_addition import build as build_addition
 from .ported_s_bounds import _LANES, build_bounds
 from .ported_s_counter import build_counter
 from .ported_s_readout import build_readout
 
-_ENUMERATOR = {
-    'bounds': (0, 0), 'read': (-7, 1), 'count': (-5, 8), 'target': (-2, -1), 'init': (6, 10), 'emit': (7, 11),
-}
+_ENUMERATOR = {'read': (0, 0), 'bounds': (7, 0), 'count': (1, 7), 'init': (13, 6)}
 _FILTERED = {
-    'bounds': (0, 0), 'read': (-7, 1), 'count': (-5, 9), 'target': (-1, -1), 'init': (6, 7), 'emit': (7, 11),
-    'addition': (-13, -1), 'support': (-19, 8), 'ground': (-15, 7), 'emit_rows': (-10, 5),
+    'support': (0, 0), 'addition': (16, 8), 'read': (11, 0), 'bounds': (18, 0), 'count': (12, 7), 'init': (24, 7),
 }
-_ENUMERATOR_ORDER = '''bounds.status0 target.target2 bounds.lower1 count.count2 bounds.status2 target.target3
-bounds.upper2 bounds.lower0 bounds.upper1 bounds.lower3 target.target1 count.count1 target.target0 bounds.upper3
-bounds.status3 target.target4 bounds.lower2 bounds.upper0 count.count3 bounds.status1 count.count0 init.mode'''
-_FILTERED_ORDER = '''bounds.lower1 bounds.upper3 read.candidate3 addition.accepted bounds.lower0
- target.target2 init.mode target.target0 count.count1 bounds.lower3 bounds.upper2 bounds.status3 count.count3
- target.target3 read.candidate2 count.count2 read.candidate1 bounds.upper1 ground.grounded bounds.upper0
- bounds.status1 bounds.lower2 bounds.status0 read.candidate0 read.candidate4 count.count0 bounds.status2 target.target4
- support.accepted target.target1'''
-
-
-def _ports(names):
-    inputs = {name: Notch(8 + i % 4, 2, i // 4, 'N') for i, name in enumerate(names)}
-    outputs = {name: Notch(p.x, 17, p.level, 'S') for name, p in inputs.items()}
-    bp, report = _wire_corridor('Foundation_1x1', {name: name for name in names}, inputs, outputs)
-    ports = {side: {name: (0, port) for name, port in report[side].items()} for side in ('inputs', 'outputs')}
-    return bp, dict(ports, corridor_boards=[0])
 
 
 def _initial():
@@ -83,42 +63,43 @@ def _support():
         index, port = report['outputs'].pop(f'reached_row{n}')
         payload = bp['BP']['Entries'][index]['B']['Entries']
         payload[:] = [item for item in payload if any(item.get(k, 0) != port[k] for k in ('X', 'Y', 'L'))]
-    return bp, report
+    return orient((bp, report), 1)
 
 
 def _parts(filtered):
     parts = {
         'bounds': build_bounds(), 'read': orient(build_readout(merge_counts=True), 2), 'count': build_counter(filtered),
-        'target': _ports(tuple(f'target{z}' for z in range(5))), 'init': _initial(),
-        'emit': _ports(tuple(f'count{q}' for q in range(4))),
+        'init': _initial(),
     }
     if filtered:
-        parts.update(addition=orient(build_addition(), 2), support=_support(),
-                     ground=_ports(('grounded',)), emit_rows=_ports(tuple(f'candidate{z}' for z in range(5))))
+        parts.update(addition=orient(build_addition(), 2), support=_support())
     return parts
 
 
 def _connections(filtered):
-    nets = {}
+    nets, published = {}, {}
     for z in range(5):
         sinks = [('read', f'target{z}'), ('bounds', f'row{z}')]
         if filtered:
             sinks.append(('addition', f'target{z}'))
-            nets['read', f'candidate{z}'] = [('addition', f'candidate{z}'), ('support', f'row{z}'),
-                                             ('emit_rows', f'candidate{z}')]
+            candidate = 'read', f'candidate{z}'
+            nets[candidate] = [('addition', f'candidate{z}'), ('support', f'row{z}')]
+            published[candidate] = candidate[1]
         if z < 4:
             sinks.append(('bounds', f'below{z+1}'))
-        nets['target', f'target{z}'] = sinks
+        nets[None, f'target{z}'] = sinks
     for q in range(4):
         for name in ('lower', 'upper'):
             nets['bounds', f'{name}{q}'] = [('count', f'digit{q}_{name}')]
         nets['bounds', f'status{q}'] = [('init', f'status{q}')]
-        nets['count', f'count{q}'] = [('read', f'count{q}'), ('emit', f'count{q}')]
+        count = 'count', f'count{q}'
+        nets[count] = [('read', f'count{q}')]
+        published[count] = count[1]
     nets['init', 'mode'] = [('count', 'initial')]
     if filtered:
         nets.update({('addition', 'accepted'): [('count', 'addition')], ('support', 'accepted'): [('count', 'support')],
-                     ('ground', 'grounded'): [('support', 'grounded')]})
-    return nets
+                     (None, 'grounded'): [('support', 'grounded')]})
+    return nets, published
 
 
 def _phase_ticks(blueprint, report):
@@ -150,26 +131,17 @@ def build(*, filtered=False):
             parts[name][1]['observe'] = {f'{name}_accepted': parts[name][1]['outputs']['accepted']}
     positions = _FILTERED if filtered else _ENUMERATOR
     components = {name: (*part, positions[name]) for name, part in parts.items()}
-    nets = _connections(filtered)
-    order = [tuple(key.split('.')) for key in (_FILTERED_ORDER if filtered else _ENUMERATOR_ORDER).split()]
-    bounds, reuse, capacity = ((-32, -17, 16, 26), 12, 11) if filtered else ((-11, -4, 16, 14), 8, 12)
-    blueprint, report = wire_floor(components, {k: nets[k] for k in order}, bounds, reuse_weight=reuse, capacity=capacity)
-    base = 0
-    report['components'] = {}
-    for name, (part, port_table) in parts.items():
-        stop = base + len(part['BP']['Entries'])
-        report['components'][name] = list(range(base, stop))
-        report['corridor_boards'].extend(base + board for board in port_table.get('corridor_boards', ()))
-        base = stop
-    report['corridor_boards'].sort()
-    report['inputs'] = {name.split('_', 1)[1]: port for name, port in report['inputs'].items()}
-    report['outputs'] = {name.rsplit('_', 1)[1]: port for name, port in report['outputs'].items()}
-    report['observe'] = {name.removeprefix('count_'): port for name, port in report['observe'].items()}
-    report['clock'] = {'phase_sequence': list(range(8)), 'pins': ['p0', 'p1', 'p2', 'armed'], 'phase_ticks': 300,
-                       'reset_cycles': 1}
+    nets, published = _connections(filtered)
+    bounds, blank_cost = ((0, 0, 26, 13), 4) if filtered else ((-1, -1, 16, 10), 8)
+    blueprint, report = wire_in_place(components, nets, published, bounds, blank_cost=blank_cost)
+    report['observe'] = {name.removeprefix('count_'): pin for name, pin in report['observe'].items()}
+    if filtered:
+        blueprint, report = trim_unused_wires(blueprint, report)
+    clock = dict(phase_sequence=list(range(8)), pins=['p0', 'p1', 'p2', 'armed'], phase_ticks=300, reset_cycles=1)
     if filtered:
         depth, phase = _phase_ticks(blueprint, report)
-        report['clock'].update(phase_ticks=phase, feedback_depth=depth, minimum_margin=3 * phase - 8 * depth)
+        clock.update(phase_ticks=phase, feedback_depth=depth, minimum_margin=3 * phase - 8 * depth)
+    report['clock'] = clock
     return blueprint, report
 
 
