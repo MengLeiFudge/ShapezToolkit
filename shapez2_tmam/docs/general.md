@@ -9,7 +9,7 @@
 | 范围 | 已证物理性质 | 合成入口 |
 |---|---|---|
 | 全 $\mathcal K$ 区：$n\le4$ 或 $H\le4$ | 每个可制作状态均稳定，复杂上料可逐层替换。任意宽度四层最多逆推两次尾针，四、六象限收紧至一次 | [四象限任意高度](proofs/02-four-quadrants.md#s02-16)、[六象限四层](6q4l.md)、[四层双排混合条带](proofs/03-general-construction.md#s03-15-strip) |
-| 半切稳定、交换可失稳区：$n\ge6$，且 $H=5$ 或 $H\ge6$ 但两侧均 $w\le4$ | 半切输出可原样重切。五层 Pin 恒稳定，十二象限起有 Pin 绕环和失稳 Stack 的构造 | [五层真实半切](proofs/06-forced-words.md#s06-19-h5-all-widths)、[顶针与堆叠](proofs/03-general-construction.md#s03-16) |
+| 半切稳定、交换可失稳区：$n\ge6$，且 $H=5$ 或 $H\ge6$ 但两侧均 $w\le4$ | 半切输出可原样重切。五层 Pin 恒稳定，偶数象限中恰从十二象限起可以产生无针绕环 | [五层真实半切](proofs/06-forced-words.md#s06-19-h5-all-widths)、[顶针宽度阈值](proofs/03-general-construction.md#s03-17-pin) |
 | 四、六象限五层尾针 | 最坏恰需两次。第 4 层没有保留晶体时至多一次 | [两针见证与下界](proofs/07-reductions.md#s07-14-five) |
 | 半切可失稳区：$w\ge5$ 且 $H\ge6$ | 半切可留下尚待重结算的真实输出。最小偶数宽度为十，最小奇数宽度为九，九象限只有长侧达到五列 | [半切分界构造](proofs/06-forced-words.md#s06-19-h6)。联合闭包保存切前输入，交换时按原操作结算一次 |
 
@@ -17,7 +17,7 @@
 
 真实半切可失稳的充要宽高条件为 $H\ge6$ 且 $w\ge5$。联合闭包仍适用于任意宽高，键上界为 $4^{aH}+4^{bH}+3^{nH}$，其中 $a=\lfloor n/2\rfloor$，$b=\lceil n/2\rceil$。 [宽高分界](proofs/06-forced-words.md#s06-19-h6) · [联合闭包](proofs/03-general-construction.md#s03-10)
 
-四层可将[保晶追加与有界顶针逆推](proofs/03-general-construction.md#s03-15-frontier)编成跨列关系，整图判定仍依赖完整的半形语言。五层在[第一次 Pin 之后](proofs/03-general-construction.md#s03-16-stack)，每个连续堆叠段可约化为顶层增格、失稳时的一次结算及保晶追加。任意高度固定保留侧普通格和针时，可按[最终存活晶体](proofs/03-general-construction.md#s03-16-cut)合并同一真实半切的切前凭据。
+四层可将[保晶追加与有界顶针逆推](proofs/03-general-construction.md#s03-15-frontier)编成跨列关系，整图判定仍依赖完整的半形语言。五层在[第一次 Pin 之后](proofs/03-general-construction.md#s03-16-stack)，每个连续堆叠段可约化为顶层增格、失稳时的一次结算及保晶追加。首次 Pin 前的稳定下料连续堆叠也可[四步复原](proofs/03-general-construction.md#s03-17-stack)。任意高度固定保留侧普通格和针时，可按[最终存活晶体](proofs/03-general-construction.md#s03-16-cut)合并同一真实半切的切前凭据。[依赖外撑的横条](proofs/03-general-construction.md#s03-17-cut)给出任意跨度的两类一列外撑配方。
 
 固定起点的重复结算使用另一种计数。任意正轮数的最小偶数象限数恰为六，六象限构造用 $H=8k$，八象限构造用 $H=6k-1$。 [六象限级联](proofs/05-cascades.md#s05-05) · [八象限级联](proofs/05-cascades.md#s05-04)
 

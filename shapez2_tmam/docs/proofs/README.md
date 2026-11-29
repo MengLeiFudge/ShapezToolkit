@@ -24,8 +24,8 @@
 | 目标逆推与真实半形 | [四象限任意高度](02-four-quadrants.md#s02-16)、[六象限四层](03-general-construction.md#s03-12)、[奇数模型](03-general-construction.md#s03-09)、[联合闭包](03-general-construction.md#s03-10) |
 | 任意宽度四层 | [双排混合条带](03-general-construction.md#s03-15-strip)、[四列稳定切缝](03-general-construction.md#s03-15-seams)、[有界尾部逆推](03-general-construction.md#s03-15-frontier) |
 | 六象限五层 | [无针环半形](03-general-construction.md#s03-13)、[三列半形与整图逆推](03-general-construction.md#s03-14)、[堆叠约化](04-stacking.md#s04-21)、[两次尾针紧确界](07-reductions.md#s07-14-five) |
-| 任意宽度五层 | [顶针绕环与稳定性](03-general-construction.md#s03-16-pin)、[合法反例配方](03-general-construction.md#s03-16-witness)、[顶针后堆叠约化](03-general-construction.md#s03-16-stack) |
-| 真实半切等价 | [保留晶体的精确等价类与外柱代表](03-general-construction.md#s03-16-cut) |
+| 任意宽度五层 | [顶针稳定性](03-general-construction.md#s03-16-pin)、[十二象限精确阈值](03-general-construction.md#s03-17-pin)、[顶针前堆叠](03-general-construction.md#s03-17-stack)、[顶针后堆叠](03-general-construction.md#s03-16-stack) |
+| 真实半切等价 | [保留晶体的精确等价类](03-general-construction.md#s03-16-cut)、[依赖弃侧的横条与单外柱代表](03-general-construction.md#s03-17-cut) |
 | 整图、半切与首针 | [六象限首针的跨半条件](06-forced-words.md#s06-13)、[四层整图稳定与半切的宽高分界](06-forced-words.md#s06-19-h6) |
 | 落地和空间 | [最浅 $4m$ 界](06-forced-words.md#s06-18)、[逐层容量](06-forced-words.md#s06-20)、[无中停落地](06-forced-words.md#s06-21)、[底针、错层与预存](06-forced-words.md#s06-22)、[联合通路筛选](06-forced-words.md#s06-89) |
 | 强制次数与供料 | [全局窗口判据](06-forced-words.md#s06-14)、[四记录与四个内部窗口](06-forced-words.md#s06-83)、[随实际次数变化的窗口谱](06-forced-words.md#s06-84)、[统一累计图与限额](06-forced-words.md#s06-88) |
