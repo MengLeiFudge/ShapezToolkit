@@ -46,6 +46,26 @@ uvx ty check
 
 Ruff 按 `pyproject.toml` 检查 Python 3.10 语法、无效控制流和未定义名称。GitHub Actions 在推送和拉取请求时运行同一条 Ruff 静态检查。格式化与 `ty` 类型检查可单独运行。
 
+## 排查长时间运行的任务
+
+在 Windows 上从仓库根目录运行。默认按命令识别本项目的 Python 和 Rust 进程，也可以在任务管理器中查到 PID 后指定进程。
+
+```powershell
+powershell -NoProfile -File scripts/inspect_task.ps1
+powershell -NoProfile -File scripts/inspect_task.ps1 -ProcessId 12345
+```
+
+`CPU` 是采样期间的用量，接近 `100%` 表示该进程持续占用约一个逻辑核。用量接近零时可以看 `Threads` 的等待状态。`Ancestry` 中的 `parent PID … absent` 表示记录的父进程已经退出。
+
+启动 Python 任务时可以每 30 秒记一份调用栈。把 `--` 后面换成原来的 `-m 模块 参数` 或 `脚本.py 参数`，再用 `-LogPath` 查看最新栈。
+
+```powershell
+python -u scripts/trace_python_task.py --log .codex/tmp/prefix-scan.log -- -m shapez2_tmam.circuits.compiler_backend.ported_target_closure --output .codex/tmp/target-closure.spz2bp
+powershell -NoProfile -File scripts/inspect_task.ps1 -ProcessId 12345 -LogPath .codex/tmp/prefix-scan.log
+```
+
+短于采样间隔的命令只写启动记录。Python 调用 Rust 时，栈能定位到 Python 的调用位置。
+
 ## 研究摘要与资料说明
 
 * **一代 TMAM**：按机器分别归类，通用拆解思路见 [XianYu 拆解思路](shapez1_tmam/xianyu_20221129/logic.md)（原 `XianYu2` 现名 `XianYu-20221129`，原 `CTMAM` 现名 `BugFix-20210622`）。BugFix 漏解清单和存档差异见 [BugFix 说明](shapez1_tmam/bugfix_20210622/README.md)。
