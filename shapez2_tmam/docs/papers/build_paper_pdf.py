@@ -3,23 +3,36 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
+import sys
+from functools import partial
 from pathlib import Path
 
 import typst
 
 ROOT = Path(__file__).resolve().parent
 THEORY_DIR = ROOT.parent / "theory"
-PAPERS: tuple[tuple[str, str, str], ...] = (
-    ("01-model-and-invariants.md", "TMAM理论I-模型与不变量.pdf", "Shapez 2 TMAM 形式化理论系列 · 第一篇"),
-    ("02-four-quadrants.md", "TMAM理论II-四象限五层合成.pdf", "Shapez 2 TMAM 形式化理论系列 · 第二篇"),
-    ("03-even-constructions.md", "TMAM理论III-一般偶数象限构造.pdf", "Shapez 2 TMAM 形式化理论系列 · 第三篇"),
-    ("04-cascades-and-forced-words.md", "TMAM理论IV-级联与强制工序.pdf", "Shapez 2 TMAM 形式化理论系列 · 第四篇"),
-    ("05-alternating-reductions.md", "TMAM理论V-交替重排与多窗口参数族.pdf", "Shapez 2 TMAM 形式化理论系列 · 第五篇"),
-    ("06-landing-and-capacity-bounds.md", "TMAM理论VI-落地记录与空间容量下界.pdf", "Shapez 2 TMAM 形式化理论系列 · 第六篇"),
+PAPER_TITLES = (
+    ("01-model-and-stability", "I", "一", "模型、不变量与稳定性分界", "Model-Invariants-and-Stability"),
+    ("02-four-quadrants", "II", "二", "四象限合成：四层、五层与任意高度", "Four-Quadrant-Synthesis"),
+    ("03-six-quadrants-4l", "III", "三", "六象限四层的无目录完整合成", "Six-Quadrant-Four-Layer-Synthesis"),
+    ("04-six-quadrants-5l", "IV", "四", "六象限五层的结构压缩与完整判定", "Six-Quadrant-Five-Layer-Synthesis"),
+    ("05-general-synthesis", "V", "五", "任意象限与任意高度的分层合成", "General-Quadrant-Height-Synthesis"),
+    ("06-cascades-and-forced-words", "VI", "六", "重复下落级联与全局强制工序", "Cascades-and-Forced-Words"),
+    ("07-alternating-reductions", "VII", "七", "交替重排、正规形与多窗口参数族", "Alternating-Reductions-and-Windows"),
+    ("08-landing-and-capacity-bounds", "VIII", "八", "落地记录与空间容量下界", "Landing-Records-and-Capacity-Bounds"),
 )
-SOURCE = THEORY_DIR / PAPERS[0][0]
-OUTPUT = ROOT / PAPERS[0][1]
+PAPERS = {
+    "zh": {
+        f"{stem}.md": (f"TMAM理论{roman}-{zh}.pdf", f"Shapez 2 TMAM 形式化理论系列 · 第{number}篇")
+        for stem, roman, number, zh, _ in PAPER_TITLES
+    },
+    "en": {
+        f"{stem}.md": (f"TMAM-Theory-{roman}-{en}.pdf", f"Shapez 2 TMAM Formal Theory Series · Paper {roman}")
+        for stem, roman, _, _, en in PAPER_TITLES
+    },
+}
 
 LATEX_SYMBOLS: tuple[tuple[str, str], ...] = (
     (r"\Longleftrightarrow", "⇔"),
@@ -171,9 +184,19 @@ TYPST_MATH_KEYWORDS: frozenset[str] = frozenset(
     }
 )
 
-THM_PLAIN_RE = re.compile(r"^\*\*(定理|引理|命题|推论)\s*([^。：:*]*)[。：:]\*\*\s*(.*)$", re.DOTALL)
+THM_PLAIN_RE = re.compile(r"^\*\*(定理|引理|命题|推论|猜想)\s*([^。：:*]*)[。：:]\*\*\s*(.*)$", re.DOTALL)
 THM_DEF_RE = re.compile(r"^\*\*(定义|公理|性质|反例|例|注记|注|约定)\s*([^。：:*]*)[。：:]\*\*\s*(.*)$", re.DOTALL)
-PROOF_START_RE = re.compile(r"^\*\*(证明|构造与证明|制造凭据)([^*。：:]*)[。：:]\*\*\s*(.*)$", re.DOTALL)
+PROOF_START_RE = re.compile(r"^\*\*(构造与证明|制造凭据|证明思路|证明)([^*。：:]*)[。：:]\*\*\s*(.*)$", re.DOTALL)
+EN_THM_PLAIN_RE = re.compile(r"^\*\*(Theorem|Lemma|Proposition|Corollary|Conjecture)\b([^*]*?)[.:]?\*\*\s*(.*)$")
+EN_THM_DEF_RE = re.compile(
+    r"^\*\*(Definition|Axiom|Property|Counterexample|Example|Remark|Note|Convention)\b([^*]*?)[.:]?\*\*\s*(.*)$"
+)
+EN_PROOF_START_RE = re.compile(
+    r"^\*\*(Construction and Proof|Manufacturing Certificate|Proof)\b([^*]*?)[.:]?\*\*\s*(.*)$"
+)
+EN_REFERENCES_RE = re.compile(r"^(References|Sources|Proof Volume Index)\b", re.IGNORECASE)
+EN_QED_RE = re.compile(r"\s*(?:\bQ\.E\.D\.|\bThis completes the proof\.|\$\\square\$\.?|□\.?)$", re.IGNORECASE)
+ZH_QED_RE = re.compile(r"\s*(?:证毕。?|\$\\square\$|□)$")
 
 
 def _extract_paired(text: str, start: int, open_ch: str, close_ch: str) -> tuple[str, int] | None:
@@ -438,6 +461,7 @@ def _convert_math_body(expr: str) -> str:
     s = s.replace("/", "@@SLASH@@")
 
     s = _replace_frac(s)
+    s = re.sub(r"\\(mathcal|mathbb|mathbf)\s+([A-Za-z])", lambda m: f"\\{m[1]}{{{m[2]}}}", s)
     for macro, wrapper in (("mathcal", "cal"), ("mathbb", "bb"), ("mathbf", "bold"), ("sqrt", "sqrt"), ("overline", "overline"), ("hat", "hat"), ("tilde", "tilde")):
         s = _replace_unary_macro(s, macro, wrapper)
     s = _replace_scripts(s)
@@ -491,8 +515,8 @@ def escape_typst_text(text: str) -> str:
     return res
 
 
-def render_inline(text: str) -> str:
-    """解析行内代码、行内公式、粗体、斜体与超链接并输出 Typst 标记。"""
+def render_inline(text: str, *, lang: str = "zh") -> str:
+    """解析行内代码、公式、粗体与链接，输出 Typst 标记。"""
     tokens: list[str] = []
     i = 0
     n = len(text)
@@ -525,7 +549,7 @@ def render_inline(text: str) -> str:
         if text.startswith("**", i):
             end = text.find("**", i + 2)
             if end != -1:
-                inner = render_inline(text[i + 2 : end])
+                inner = render_inline(text[i + 2 : end], lang=lang)
                 tokens.append(f"#strong[{inner}]")
                 i = end + 2
                 continue
@@ -536,7 +560,7 @@ def render_inline(text: str) -> str:
                 close_p = text.find(")", close_b + 2)
                 if close_p != -1:
                     label = text[i + 1 : close_b]
-                    tokens.append(render_inline(label))
+                    tokens.append(render_inline(label, lang=lang))
                     i = close_p + 1
                     continue
         # 5. 普通文本片段
@@ -545,6 +569,9 @@ def render_inline(text: str) -> str:
             nxt += 1
         tokens.append(escape_typst_text(text[i:nxt]))
         i = nxt
+    if lang == "en":
+        return "".join(tokens)
+
     out: list[str] = []
     cjk_close = "，。；：！？、）》」』】”’"
     cjk_open = "（《「『【“‘"
@@ -610,7 +637,7 @@ def _split_table_row(line: str) -> list[str]:
     return cells
 
 
-def _render_table(rows: list[list[str]]) -> str:
+def _render_table(rows: list[list[str]], lang: str) -> str:
     """将 Markdown 表格渲染为学术三线表（booktabs 风格）。"""
     if not rows:
         return ""
@@ -639,11 +666,11 @@ def _render_table(rows: list[list[str]]) -> str:
         "    stroke: none,",
         "    table.hline(stroke: 1.0pt + black),",
     ]
-    header_cells = ", ".join(f"[#strong[{render_inline(cell.strip())}]]" for cell in norm_rows[0][:ncols])
+    header_cells = ", ".join(f"[#strong[{render_inline(cell, lang=lang)}]]" for cell in norm_rows[0])
     lines.append(f"    table.header({header_cells}),")
     lines.append("    table.hline(stroke: 0.5pt + black),")
     for row in norm_rows[1:]:
-        body_cells = ", ".join(f"[{render_inline(cell.strip())}]" for cell in row[:ncols])
+        body_cells = ", ".join(f"[{render_inline(cell, lang=lang)}]" for cell in row)
         lines.append(f"    {body_cells},")
     lines.append("    table.hline(stroke: 1.0pt + black),")
     lines.append("  )")
@@ -666,10 +693,18 @@ def _render_code_block(code_lines: list[str], lang: str) -> str:
     )
 
 
-def markdown_to_typst(source_text: str, series_label: str) -> str:
+def markdown_to_typst(source_text: str, series_label: str, *, lang: str = "zh") -> str:
     """解析整篇理论 Markdown，输出完整可编译的 Typst 学术论文源码。"""
     lines = source_text.replace("\r\n", "\n").splitlines()
-    title = "Shapez 2 TMAM 理论论文"
+    english = lang == "en"
+    title = "Shapez 2 TMAM Theory" if english else "Shapez 2 TMAM 理论论文"
+    inline = partial(render_inline, lang=lang)
+    thm_plain = EN_THM_PLAIN_RE if english else THM_PLAIN_RE
+    thm_def = EN_THM_DEF_RE if english else THM_DEF_RE
+    proof_start = EN_PROOF_START_RE if english else PROOF_START_RE
+    abs_re = re.compile(r"^\*\*Abstract\.\*\*\s*(.*)$" if english else r"^\*\*摘要[。：:]?\*\*\s*(.*)$")
+    kw_re = re.compile(r"^\*\*Keywords:\*\*\s*(.*)$" if english else r"^\*\*关键词[。：:]?\*\*\s*(.*)$")
+    qed_re = EN_QED_RE if english else ZH_QED_RE
     abstract_body: str | None = None
     keywords_body: str | None = None
 
@@ -726,7 +761,7 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
 
         # 围栏代码块 ```...```
         if stripped.startswith("```"):
-            lang = stripped[3:].strip()
+            code_lang = stripped[3:].strip()
             idx += 1
             code_lines = []
             while idx < n and not lines[idx].strip().startswith("```"):
@@ -734,7 +769,7 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
                 idx += 1
             if idx < n:
                 idx += 1
-            blocks.append(("code", (code_lines, lang)))
+            blocks.append(("code", (code_lines, code_lang)))
             continue
 
         # 各级章节标题
@@ -742,10 +777,12 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
         if h_match:
             hashes, raw_h = h_match.groups()
             level = len(hashes) - 1  # ## -> 1, ### -> 2, #### -> 3
-            if raw_h == "文献来源与参考卷索引":
-                blocks.append(("unnumbered_h1", raw_h))
+            heading_text = _strip_heading_number(raw_h)
+            unnumbered = EN_REFERENCES_RE.match(heading_text) if english else heading_text == "文献来源与参考卷索引"
+            if level == 1 and unnumbered:
+                blocks.append(("unnumbered_h1", heading_text))
             else:
-                blocks.append(("heading", (min(level, 3), _strip_heading_number(raw_h))))
+                blocks.append(("heading", (min(level, 3), heading_text)))
             idx += 1
             continue
 
@@ -778,11 +815,12 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
         # 有序或无序列表
         list_m = re.match(r"^(\s*)(?:([-*])|(\d+)\.)\s+(.+)$", line)
         if list_m:
-            ordered = list_m.group(3) is not None
+            number = list_m.group(3)
+            start = int(number) if number is not None else None
             items: list[str] = []
             while idx < n:
                 m = re.match(r"^(\s*)(?:([-*])|(\d+)\.)\s+(.+)$", lines[idx])
-                if not m or (m.group(3) is not None) != ordered:
+                if not m or (m.group(3) is None) != (start is None):
                     break
                 item_parts = [m.group(4).strip()]
                 idx += 1
@@ -792,7 +830,7 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
                     item_parts.append(lines[idx].strip())
                     idx += 1
                 items.append(" ".join(item_parts))
-            blocks.append(("list", (ordered, items)))
+            blocks.append(("list", (start, items)))
             continue
 
         # 普通段落（合并连续文本行）
@@ -803,6 +841,7 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
             if (
                 cand.startswith(("#", "|", "```", "$$", ">", "---"))
                 or re.match(r"^(?:[-*]|\d+\.)\s+", cand)
+                or any(pattern.match(cand) for pattern in (abs_re, kw_re, thm_plain, thm_def, proof_start))
             ):
                 break
             para_lines.append(cand)
@@ -810,11 +849,11 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
         para = " ".join(para_lines)
 
         # 提取顶层摘要与关键词
-        abs_m = re.match(r"^\*\*摘要[。：:]?\*\*\s*(.*)$", para)
+        abs_m = abs_re.match(para)
         if abs_m and abstract_body is None and not blocks:
             abstract_body = abs_m.group(1).strip()
             continue
-        kw_m = re.match(r"^\*\*关键词[。：:]?\*\*\s*(.*)$", para)
+        kw_m = kw_re.match(para)
         if kw_m and keywords_body is None and len(blocks) <= 1:
             keywords_body = kw_m.group(1).strip()
             continue
@@ -831,11 +870,11 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
         if btype == "heading":
             lvl, htext = bval  # type: ignore[misc]
             eqs = "=" * int(lvl)
-            body_out.append(f"{eqs} {render_inline(htext)}\n")
+            body_out.append(f"{eqs} {inline(htext)}\n")
             b_idx += 1
             continue
         if btype == "unnumbered_h1":
-            body_out.append(f"#heading(level: 1, numbering: none)[{render_inline(str(bval))}]\n")
+            body_out.append(f"#heading(level: 1, numbering: none)[{inline(str(bval))}]\n")
             b_idx += 1
             continue
         if btype == "math":
@@ -848,19 +887,19 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
             b_idx += 1
             continue
         if btype == "table":
-            body_out.append(_render_table(bval) + "\n")  # type: ignore[arg-type]
+            body_out.append(_render_table(bval, lang) + "\n")  # type: ignore[arg-type]
             b_idx += 1
             continue
         if btype == "quote":
-            body_out.append(f"#quote-env[{render_inline(str(bval))}]\n")
+            body_out.append(f"#quote-env[{inline(str(bval))}]\n")
             b_idx += 1
             continue
         if btype == "list":
-            ordered, items = bval  # type: ignore[misc]
-            marker = "+" if ordered else "-"
+            start, items = bval  # type: ignore[misc]
             list_lines = ["#block(above: 0.65em, below: 0.65em)["]
-            for it in items:
-                list_lines.append(f"  {marker} {render_inline(it)}")
+            for index, item in enumerate(items):
+                marker = "-" if start is None else f"{start + index}."
+                list_lines.append(f"  {marker} {inline(item)}")
             list_lines.append("]\n")
             body_out.append("\n".join(list_lines))
             b_idx += 1
@@ -868,38 +907,37 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
 
         # 段落：检查是否为定理类、定义类或证明起点
         para_str = str(bval)
-        m_plain = THM_PLAIN_RE.match(para_str)
+        m_plain = thm_plain.match(para_str)
         if m_plain:
             kind, suffix, rest = m_plain.groups()
             head = f"{kind} {suffix.strip()}".strip()
-            body_out.append(f"#thm-plain[{render_inline(head)}][{render_inline(rest)}]\n")
+            body_out.append(f"#thm-plain[{inline(head)}][{inline(rest)}]\n")
             b_idx += 1
             continue
 
-        m_def = THM_DEF_RE.match(para_str)
+        m_def = thm_def.match(para_str)
         if m_def:
             kind, suffix, rest = m_def.groups()
             head = f"{kind} {suffix.strip()}".strip()
-            body_out.append(f"#thm-def[{render_inline(head)}][{render_inline(rest)}]\n")
+            body_out.append(f"#thm-def[{inline(head)}][{inline(rest)}]\n")
             b_idx += 1
             continue
 
-        m_proof = PROOF_START_RE.match(para_str)
+        m_proof = proof_start.match(para_str)
         if m_proof:
             p_kind, p_note, p_rest = m_proof.groups()
             p_head = f"{p_kind}{p_note}".strip()
             # 收集证明体直到遇到“证毕。”、“□”或下一个章节/定理/证明
             proof_parts: list[str] = []
 
-            def _strip_qed(s: str) -> tuple[str, bool]:
-                for qed_tok in ("证毕。", "证毕", "引理得证。", "命题得证。", "定理得证。", r"$\square$", "□"):
-                    if s.rstrip().endswith(qed_tok):
-                        cleaned = s.rstrip()[: -len(qed_tok)].rstrip()
-                        return cleaned, True
-                return s, False
+            def _strip_qed(text: str) -> tuple[str, bool]:
+                cleaned, count = qed_re.subn("", text.rstrip())
+                if not english and not count:
+                    cleaned, count = re.subn(r"(?:引理|命题|定理)得证。$", "", text.rstrip())
+                return cleaned, bool(count)
 
             first_clean, ended = _strip_qed(p_rest)
-            proof_parts.append(render_inline(first_clean))
+            proof_parts.append(inline(first_clean))
             ended_in_list = False
             b_idx += 1
 
@@ -909,10 +947,11 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
                     break
                 if nt == "para":
                     ns = str(nv)
-                    if THM_PLAIN_RE.match(ns) or THM_DEF_RE.match(ns) or PROOF_START_RE.match(ns):
+                    if thm_plain.match(ns) or thm_def.match(ns) or proof_start.match(ns):
                         break
                     nclean, ended = _strip_qed(ns)
-                    proof_parts.append("\n\n" + render_inline(nclean))
+                    if nclean:
+                        proof_parts.append("\n\n" + inline(nclean))
                     ended_in_list = False
                     b_idx += 1
                 elif nt == "math":
@@ -920,23 +959,23 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
                     ended_in_list = False
                     b_idx += 1
                 elif nt == "table":
-                    proof_parts.append("\n" + _render_table(nv) + "\n")  # type: ignore[arg-type]
+                    proof_parts.append("\n" + _render_table(nv, lang) + "\n")  # type: ignore[arg-type]
                     ended_in_list = False
                     b_idx += 1
                 elif nt == "list":
-                    ord_flag, l_items = nv  # type: ignore[misc]
-                    mk = "+" if ord_flag else "-"
+                    start, l_items = nv  # type: ignore[misc]
                     ll = ["\n#block(above: 0.45em, below: 0.45em)["]
                     for idx_i, it in enumerate(l_items):
+                        mk = "-" if start is None else f"{start + idx_i}."
                         if idx_i == len(l_items) - 1:
                             it_clean, ended = _strip_qed(it)
                             if ended:
-                                ll.append(f"  {mk} {render_inline(it_clean)}#h(1fr)$square.stroked$")
+                                ll.append(f"  {mk} {inline(it_clean)}#h(1fr)$square.stroked$")
                                 ended_in_list = True
                             else:
-                                ll.append(f"  {mk} {render_inline(it_clean)}")
+                                ll.append(f"  {mk} {inline(it_clean)}")
                         else:
-                            ll.append(f"  {mk} {render_inline(it)}")
+                            ll.append(f"  {mk} {inline(it)}")
                     ll.append("]\n")
                     proof_parts.append("\n".join(ll))
                     b_idx += 1
@@ -950,53 +989,68 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
 
             joined_proof = "".join(proof_parts).strip()
             qed_tail = "" if ended_in_list else "#h(1fr)$square.stroked$"
-            body_out.append(f"#proof-env[{render_inline(p_head)}][{joined_proof}{qed_tail}]\n")
+            body_out.append(f"#proof-env[{inline(p_head)}][{joined_proof}{qed_tail}]\n")
             continue
 
         # 跨小节长证明末尾收束句：保留收束语并在行末右对齐补齐证毕墓碑符 □
         stripped_para = para_str.rstrip()
-        if stripped_para.endswith("证毕。") or re.search(r"(?:定理|引理|命题|推论)\s*[\d.]*\s*得证。$", stripped_para):
-            if stripped_para.endswith("证毕。"):
-                trimmed = stripped_para[: -len("证毕。")].rstrip()
-                body_out.append(f"{render_inline(trimmed)}#h(1fr)$square.stroked$\n")
-            else:
-                body_out.append(f"{render_inline(stripped_para)}#h(1fr)$square.stroked$\n")
+        if qed_re.search(stripped_para):
+            trimmed = qed_re.sub("", stripped_para)
+            body_out.append(f"{inline(trimmed)}#h(1fr)$square.stroked$\n")
+            b_idx += 1
+            continue
+        if not english and re.search(r"(?:定理|引理|命题|推论)\s*[\d.]*\s*得证。$", stripped_para):
+            body_out.append(f"{inline(stripped_para)}#h(1fr)$square.stroked$\n")
             b_idx += 1
             continue
 
-        body_out.append(render_inline(para_str) + "\n")
+        body_out.append(inline(para_str) + "\n")
         b_idx += 1
 
-    escaped_title = render_inline(title)
+    escaped_title = inline(title)
     escaped_series = escape_typst_text(series_label)
-    header_short = escape_typst_text(title)
+    body_font = '"New Computer Modern"' if english else '("New Computer Modern", "SimSun")'
+    bold_font = body_font if english else '("New Computer Modern", "SimHei")'
+    accent_font = body_font if english else '("New Computer Modern", "KaiTi", "SimSun")'
+    proof_font = body_font if english else '("New Computer Modern", "KaiTi", "SimHei")'
+    math_font = '"New Computer Modern Math"' if english else '("New Computer Modern Math", "SimSun")'
+    raw_font = '("Consolas", "DejaVu Sans Mono")' if english else '("Consolas", "DejaVu Sans Mono", "NSimSun", "SimSun")'
+    region = "us" if english else "cn"
+    cjk_spacing = "  cjk-latin-spacing: none,\n" if english else ""
+    indent = "1.5em" if english else "2em"
+    indent_all = "false" if english else "true"
+    theorem_style = ', style: "italic"' if english else ""
+    author = "ShapezToolkit Theory Research Group" if english else "ShapezToolkit 理论研究组"
+    abstract_label = "*Abstract.* " if english else "*摘要：*"
+    keywords_label = "*Keywords:* " if english else "*关键词：*"
 
     abstract_typst = ""
     if abstract_body:
         kw_line = ""
         if keywords_body:
-            kw_line = f"\n  #v(0.35em)\n  #noindent[*关键词：*{render_inline(keywords_body)}]"
+            kw_line = f"\n  #v(0.35em)\n  #noindent[{keywords_label}{inline(keywords_body)}]"
         abstract_typst = f"""
 #v(0.8em)
 #pad(x: 1.8em)[
   #set text(size: 9.5pt)
   #set par(leading: 0.72em, first-line-indent: 0em, justify: true)
-  *摘要：*{render_inline(abstract_body)}{kw_line}
+  {abstract_label}{inline(abstract_body)}{kw_line}
 ]
 """
 
     preamble = f"""// 自动由 build_paper_pdf.py 生成的 Typst 学术论文稿
-#set document(title: "{escape_typst_text(title)}")
+#set document(title: {json.dumps(title, ensure_ascii=False)})
 #set page(
   paper: "a4",
   margin: (top: 25mm, bottom: 25mm, left: 25mm, right: 25mm),
   header: context {{
     if counter(page).get().first() > 1 [
-      #set text(font: ("New Computer Modern", "KaiTi", "SimSun"), size: 8.8pt, fill: luma(80))
+      #set text(font: {accent_font}, size: 8.8pt, fill: luma(80))
       #grid(
         columns: (1fr, auto),
+        column-gutter: 0.9em,
         align: (left, right),
-        [{header_short}],
+        [{escaped_title}],
         [{escaped_series}],
       )
       #v(-0.55em)
@@ -1010,10 +1064,10 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
 )
 
 #set text(
-  font: ("New Computer Modern", "SimSun"),
-  lang: "zh",
-  region: "cn",
-  size: 10.5pt,
+  font: {body_font},
+  lang: "{lang}",
+  region: "{region}",
+{cjk_spacing}  size: 10.5pt,
   fill: black,
 )
 
@@ -1021,7 +1075,7 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
   justify: true,
   leading: 0.84em,
   spacing: 1.05em,
-  first-line-indent: (amount: 2em, all: true),
+  first-line-indent: (amount: {indent}, all: {indent_all}),
 )
 
 #set heading(numbering: (..nums) => {{
@@ -1033,7 +1087,7 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
 
 #show heading: it => {{
   set par(first-line-indent: 0em)
-  set text(font: ("New Computer Modern", "SimHei"), weight: "bold")
+  set text(font: {bold_font}, weight: "bold")
   if it.level == 1 {{
     block(sticky: true, above: 1.35em, below: 0.75em)[#text(size: 13.5pt)[#it]]
   }} else if it.level == 2 {{
@@ -1043,10 +1097,10 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
   }}
 }}
 
-#show strong: set text(font: ("New Computer Modern", "SimHei"), weight: "bold")
-#show math.equation: set text(font: ("New Computer Modern Math", "SimSun"), size: 10.5pt)
+#show strong: set text(font: {bold_font}, weight: "bold")
+#show math.equation: set text(font: {math_font}, size: 10.5pt)
 #show math.equation.where(block: true): set block(above: 0.85em, below: 0.85em)
-#show raw: set text(font: ("Consolas", "DejaVu Sans Mono", "NSimSun", "SimSun"), size: 9pt)
+#show raw: set text(font: {raw_font}, size: 9pt)
 #show figure.where(kind: table): set block(above: 0.95em, below: 0.95em, breakable: true)
 
 #let table-fig(brk, body) = {{
@@ -1061,7 +1115,7 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
 
 #let thm-plain(head, body) = block(breakable: true, width: 100%, above: 0.9em, below: 0.9em)[
   #set par(first-line-indent: 0em)
-  #strong[#head.]#h(0.45em)#text(font: ("New Computer Modern", "KaiTi", "SimSun"))[#body]
+  #strong[#head.]#h(0.45em)#text(font: {accent_font}{theorem_style})[#body]
 ]
 
 #let thm-def(head, body) = block(breakable: true, width: 100%, above: 0.9em, below: 0.9em)[
@@ -1070,8 +1124,8 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
 ]
 
 #let proof-env(head, body) = block(breakable: true, width: 100%, above: 0.7em, below: 0.95em)[
-  #set par(first-line-indent: (amount: 2em, all: false))
-  #text(font: ("New Computer Modern", "KaiTi", "SimHei"), weight: "bold")[#head.]#h(0.45em)#body
+  #set par(first-line-indent: (amount: {indent}, all: false))
+  #text(font: {proof_font}, weight: "bold")[#head.]#h(0.45em)#body
 ]
 
 #let quote-env(body) = block(
@@ -1083,18 +1137,18 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
   below: 0.8em,
 )[
   #set par(first-line-indent: 0em)
-  #set text(font: ("New Computer Modern", "KaiTi", "SimSun"), size: 9.8pt)
+  #set text(font: {accent_font}, size: 9.8pt)
   #body
 ]
 
 // 首页学术论文版头
 #align(center)[
   #set par(first-line-indent: 0em, leading: 0.65em)
-  #text(font: ("New Computer Modern", "SimSun"), size: 9.5pt, fill: luma(70))[{escaped_series}]
+  #text(font: {body_font}, size: 9.5pt, fill: luma(70))[{escaped_series}]
   #v(0.55em)
-  #text(font: ("New Computer Modern", "SimHei"), size: 17.5pt, weight: "bold")[{escaped_title}]
+  #text(font: {bold_font}, size: 17.5pt, weight: "bold")[{escaped_title}]
   #v(0.5em)
-  #text(font: ("New Computer Modern", "KaiTi", "SimSun"), size: 10.5pt)[ShapezToolkit 理论研究组]
+  #text(font: {accent_font}, size: 10.5pt)[{author}]
 ]
 {abstract_typst}
 #v(0.6em)
@@ -1104,33 +1158,57 @@ def markdown_to_typst(source_text: str, series_label: str) -> str:
     return preamble + "\n" + "\n".join(body_out)
 
 
-def build(source: Path = SOURCE, output: Path = OUTPUT, series_label: str | None = None) -> None:
-    """读取理论 Markdown，转译为 Typst 并编译输出 A4 PDF。"""
-    if series_label is None:
-        matched = next((label for src, _, label in PAPERS if src == source.name), "Shapez 2 TMAM 形式化理论论文")
-        series_label = matched
-    source_text = source.read_text(encoding="utf-8")
-    typst_source = markdown_to_typst(source_text, series_label)
+def build(source: Path, output: Path, series_label: str, *, lang: str = "zh") -> None:
+    """编译单篇论文。排版有警告时保留上次生成的 PDF。"""
+    typst_source = markdown_to_typst(source.read_text(encoding="utf-8"), series_label, lang=lang)
     pdf_bytes, warnings = typst.compile_with_warnings(typst_source.encode("utf-8"))
+    if warnings:
+        raise ValueError("\n".join(map(str, warnings)))
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(pdf_bytes)
-    warn_note = f"（警告 {len(warnings)} 条：{warnings}）" if warnings else ""
-    print(f"已编译学术版 PDF：{output}（{len(pdf_bytes) // 1024} KB）<- {source}{warn_note}")
+    print(f"已编译 {output}（{len(pdf_bytes) // 1024} KB，零警告）")
 
 
 def main(argv: list[str] | None = None) -> int:
-    """命令行入口：支持单篇编译或 --all 全量编译。"""
+    """编译指定语言的整组论文，或从源文件选取单篇。"""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=SOURCE, help="理论 Markdown 源文件路径")
-    parser.add_argument("--output", type=Path, default=OUTPUT, help="导出 PDF 路径")
-    parser.add_argument("--all", action="store_true", help="重新编译全部六篇理论论文")
+    parser.add_argument("--source", type=Path, help="理论 Markdown 源文件路径")
+    parser.add_argument("--output", type=Path, help="导出 PDF 路径")
+    parser.add_argument("--all", action="store_true", help="重新排版所选语言的全部论文")
+    parser.add_argument("--lang", choices=("zh", "en", "all"), default="all", help="论文语言（默认 all）")
     args = parser.parse_args(argv)
+    if args.all and (args.source is not None or args.output is not None):
+        parser.error("--source 和 --output 只适用于单篇编译")
+
+    jobs: list[tuple[str, Path, Path, str]] = []
     if args.all:
-        for src_name, pdf_name, label in PAPERS:
-            build(THEORY_DIR / src_name, ROOT / pdf_name, label)
-        return 0
-    build(args.source, args.output)
-    return 0
+        for lang, papers in PAPERS.items():
+            if args.lang in (lang, "all"):
+                jobs.extend((lang, THEORY_DIR / lang / name, ROOT / lang / pdf, label)
+                            for name, (pdf, label) in papers.items())
+    else:
+        source = args.source
+        lang = args.lang
+        if lang == "all":
+            lang = next((part for part in reversed(source.parent.parts) if part in PAPERS), "zh") if source else "zh"
+        if source is None:
+            source = THEORY_DIR / lang / next(iter(PAPERS[lang]))
+        fallback_label = "Shapez 2 TMAM Formal Theory Series" if lang == "en" else "Shapez 2 TMAM 形式化理论论文"
+        pdf, label = PAPERS[lang].get(source.name, (source.with_suffix(".pdf").name, fallback_label))
+        jobs.append((lang, source, args.output or ROOT / lang / pdf, label))
+
+    failed = False
+    for lang, source, output, label in jobs:
+        if not source.is_file():
+            print(f"缺少 {lang} 论文源码 {source}", file=sys.stderr)
+            failed = True
+            continue
+        try:
+            build(source, output, label, lang=lang)
+        except (OSError, ValueError, typst.TypstError) as exc:
+            print(f"编译失败 {source}\n{exc}", file=sys.stderr)
+            failed = True
+    return int(failed)
 
 
 if __name__ == "__main__":

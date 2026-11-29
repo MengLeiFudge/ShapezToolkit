@@ -1,33 +1,29 @@
 # TMAM 理论论文源码与编写规范
 
-本目录保存六篇二代 TMAM 形式化理论论文的 Markdown 源文件；编译后的 A4 学术版 PDF 位于 [`../papers/`](../papers/README.md)。论文正文按定理依赖与研究方法切分，保持纯粹的形式化定义、构造与数学证明，不混入 Python 接口、原生信号门电路、蓝图平台规模或外部考证记录。
+中文八篇正文位于 `zh/`，PDF 见[论文目录](../papers/README.md)。英文源码采用相同文件名，放在 `en/`。正文的编号、符号和参考卷锚点须在双语间一一对应。
 
-## 六篇论文与切分边界
+## 八篇论文
 
-| 论文 | 正文源码 | 排版 PDF | 篇幅与核心边界 |
-|---|---|---|---|
-| I | [01-model-and-invariants.md](01-model-and-invariants.md) | [PDF](../papers/TMAM理论I-模型与不变量.pdf) | 单次结算、列内不变量、低部前缀与高次数尾针消去、无环和四列线段稳定化 |
-| II | [02-four-quadrants.md](02-four-quadrants.md) | [PDF](../papers/TMAM理论II-四象限五层合成.pdf) | $(4,5)$ 的半形闭包、堆叠约化与顶针逆像，四象限任意高度的整图逆推 |
-| III | [03-even-constructions.md](03-even-constructions.md) | [PDF](../papers/TMAM理论III-一般偶数象限构造.pdf) | 带助手列、六象限四层与五层逆推、四列障碍、任意奇偶宽度的联合闭包 |
-| IV | [04-cascades-and-forced-words.md](04-cascades-and-forced-words.md) | [PDF](../papers/TMAM理论IV-级联与强制工序.pdf) | 六象限任意轮级联及最小偶数宽度、$P S^k / P S^k P / P P P$ 强制族、四象限交替重排与一般主命题 |
-| V | [05-alternating-reductions.md](05-alternating-reductions.md) | [PDF](../papers/TMAM理论V-交替重排与多窗口参数族.pdf) | 跨 $L$ 改写、完全交替上界、四/六象限窗口族、五针与四个内部窗口、区间排程 |
-| VI | [06-landing-and-capacity-bounds.md](06-landing-and-capacity-bounds.md) | [PDF](../papers/TMAM理论VI-落地记录与空间容量下界.pdf) | 最浅来源 $4m$ 界、四层整图稳定性与五列半切分界、异高割集及错层宽度界 $n\ge3m+e$ |
+| 篇 | 中文源码 | 范围 |
+|---|---|---|
+| I | [模型、不变量与稳定性分界](zh/01-model-and-stability.md) | 单次结算、列内不变量、尾部长度和全宽高的整图及半切分界 |
+| II | [四象限合成：四层、五层与任意高度](zh/02-four-quadrants.md) | `4q4l`、`4q5l` 和任意共同高度的无目录逆推 |
+| III | [六象限四层的无目录完整合成](zh/03-six-quadrants-4l.md) | 三列释放、局部半形充要判据、一次尾针紧确界与四列障碍 |
+| IV | [六象限五层的结构压缩与完整判定](zh/04-six-quadrants-5l.md) | 192 个带方向骨架、堆叠约化、69,744 个归一半形的完整判定与两针界 |
+| V | [任意象限与任意高度的分层合成](zh/05-general-synthesis.md) | 原位不等分、四层条带、真实半形与上料摘要联合闭包 |
+| VI | [重复下落级联与全局强制工序](zh/06-cascades-and-forced-words.md) | 六象限任意轮级联、最小偶数宽度与强制工序 |
+| VII | [交替重排、正规形与多窗口参数族](zh/07-alternating-reductions.md) | 跨 $L$ 改写、完全交替上界、窗口族与并行供料排程 |
+| VIII | [落地记录与空间容量下界](zh/08-landing-and-capacity-bounds.md) | 最浅来源、逐层独立集、跨层割集与错层宽度界 |
 
-### 阅读与维护约定
-
-- **主线分工**：I 收公用物理与不变量；II、III 论证可制作性；IV 比较重复结算与全局强制词；V 处理重排、次数谱和供料排程；VI 从目标几何推出落地、来源容量和宽度下界。
-- **双层互链**：正文中的 `[锚点说明](../proofs/XX.md#sXX-YY)` 在阅读 Markdown 时可直接跳转至九卷参考证明查核原始细节；编译 PDF 时会自动剥离超链接、仅保留可读文字，并在篇末“文献来源与参考卷索引”集中给出章节映射。
-- **措辞边界**：“未决”仅指明确陈述但尚未证明或证伪的数学命题，不与“缺少紧凑工程实现”或“未在游戏存档内实机验收”混用。
-
----
+后篇引用前篇的定理。正文通过 `../../proofs/卷名.md#sXX-YY` 链接到[参考证明](../proofs/README.md)，PDF 保留参考卷索引。四、六象限的五层尾针紧确界分别见第二、四篇。四层混合条带的开放边界见第五篇。
 
 ## 论文 Markdown 编写与 PDF 编译规范
 
-所有论文统一由 [`../papers/build_paper_pdf.py`](../papers/build_paper_pdf.py) 转译为 Typst 源码并直接编译为 A4 单栏学术论文 PDF（英文与数学采用 *New Computer Modern*，中文正文采用宋体、标题采用黑体、定理陈述采用楷体、网格代码采用 `Consolas`）。后续修订现有论文或新增第 VII 篇论文时，请遵循以下语法约定。
+[排版脚本](../papers/build_paper_pdf.py) 将 Markdown 转为 Typst，再生成 A4 单栏 PDF。中文正文用宋体，标题用黑体，定理陈述用楷体。英文正文用 New Computer Modern，定理陈述为斜体，节首后的段落首行缩进 `1.5em`。数学用 New Computer Modern Math。
 
 ### 1. 篇首版头与章节层级
 
-篇首固定由顶层标题、摘要段与关键词段组成，编译器会自动提取并生成居中学术版头与缩进摘要区：
+篇首先写顶层标题，再写摘要和关键词。编译器用这些字段生成居中版头与摘要区。
 
 ```markdown
 # TMAM 理论 VII：论文主标题
@@ -41,22 +37,25 @@
 ### 1.1 第一小节标题
 ```
 
-- **自动编号**：`##` 与 `###` 标题前手工书写的 `1.`、`2.1` 等序号会在编译时自动剥离，交由 Typst 统一连续编号（渲染为 `1 节标题`、`1.1 小节标题`）。请勿跳级使用 `####`。
-- **篇末无编号索引节**：文末固定使用 `## 文献来源与参考卷索引`，编译器识别“参考”或“文献”前缀后自动将其排为**无编号**一级节标题，其下放置两列三线表对照“本文范围”与“完整参考证明”。
+标题逐级使用 `##`、`###`、`####`。编译时去掉手写编号，由 Typst 统一连续编号。英文用 `**Abstract.**` 和 `**Keywords:**`，节号与中文保持一致。
+
+末节使用 `## 文献来源与参考卷索引`，英文可用 `References`、`Sources` 或 `Proof Volume Index` 开头的一级节标题。索引节无编号，通常用两列三线表对应本文范围和完整证明。
 
 ### 2. 定理、定义与证明环境
 
-编译器按段落首部的粗体触发词自动切换学术定理样式，推荐按所属一级节编号（如 `定理 2.1`、`引理 2.2`）：
+定理与定义在段首用粗体标签，按所属一级节编号。
 
-- **楷体命题环境（`#thm-plain`）**：段落以 `**定理 X.Y（可选名称）。**`、`**引理 X.Y。**`、`**命题 X.Y。**`、`**推论 X.Y。**` 或 `**猜想 X.Y。**` 开头，陈述正文自动排为楷体。
-- **正体定义环境（`#thm-def`）**：段落以 `**定义 X.Y。**`、`**构造 X.Y。**`、`**算例 X.Y。**`、`**例 X.Y。**`、`**注 X.Y。**` 或 `**问题 X.Y。**` 开头，陈述正文保持宋体正体。
-- **证明环境与右对齐证毕符 `□`**：
-  1. **常规证明块**：以 `**证明。**`（或 `**构造与证明。**`）起段，编译器会自动将后续连续段落、行间公式、列表与表格收入同一 `#proof-env` 环境，直至遇到以 `证毕。` / `得证。` 结尾的段落（或下一个标题、定理头），自动隐去句末“证毕。”并在行右对齐输出空心方框 `□`。
-  2. **跨 `###` 小节的分步长证明**：当一个主定理拆分为多个 `###` 子节逐步证明时，无需用单个证明块跨节包裹，只需在最后一个子节收尾段末尾写明 `定理 X.Y 得证。`（或 `引理 X.Y 证毕。`），编译器同样自动移除该句尾套话并在行右补齐 `□`。
+| 环境 | 中文标签 | 英文标签 |
+|---|---|---|
+| 定理 | 定理、引理、命题、推论、猜想 | `Theorem`、`Lemma`、`Proposition`、`Corollary`、`Conjecture` |
+| 定义 | 定义、公理、性质、反例、例、注记、注、约定 | `Definition`、`Axiom`、`Property`、`Counterexample`、`Example`、`Remark`、`Note`、`Convention` |
+| 证明 | 证明、构造与证明、制造凭据 | `Proof`、`Construction and Proof`、`Manufacturing Certificate` |
+
+例如 `**定理 2.1（名称）。**` 对应 `**Theorem 2.1 (Name).**`。证明可包含多个段落、行间公式、列表与表格，以 `证毕。`、`Q.E.D.`、`This completes the proof.`、`$\square$` 或 `□` 结束。编译时右对齐输出统一的 `□`。跨节长证明可在最后一小节用 `定理 X.Y 得证。` 收尾。
 
 ### 3. 数学公式支持范围与三条硬性禁忌
 
-行内公式写为 `$...$`，独占行间公式写为上下独立成行的 `$$ ... $$`（汉字与行内 `$...$` 紧邻时编译器会自动补入中西文间距）。内置转译器支持的常用 LaTeX 数学语法包括：
+行内公式写为 `$...$`，行间公式用独立行的 `$$` 包围。中文排版会补齐汉字与行内公式间距，英文沿用原稿空格。内置转译器支持以下常见 LaTeX 语法。
 
 - **结构与定界**：上下标 `x_i, x_{i+1}, h_D(q)`、分式 `\frac{a}{b}`、根号 `\sqrt{x}`、取整 `\lfloor x \rfloor` / `\lceil x \rceil`、花括号集合 `\{ q \in \mathbb{Z}_n \mid r_q \ge p \}`（空集统一写 `\varnothing`）、分段函数 `\begin{cases} a, & x > 0, \\ b, & x \le 0. \end{cases}`；
 - **字体与算子**：花体 `\mathcal{Q}, \mathcal{J}, \mathcal{K}, \mathcal{R}`，黑板粗体 `\mathbb{Z}, \mathbb{N}`，正体算子 `\mathrm{Cut}, \operatorname{Swap}, \max, \min, \gcd`（`cap` 建议写 `\operatorname{cap}`），公式内中文短说明 `\text{且 }`；
@@ -75,15 +74,13 @@
 
 ### 5. 编译命令与质检流程
 
-1. **新增论文注册**：若新增源文件（如 `07-xxx.md`），先在 [`../papers/build_paper_pdf.py`](../papers/build_paper_pdf.py) 顶部的 `PAPERS` 元组中追加 `(源文件名, 输出 PDF 文件名, "Shapez 2 TMAM 形式化理论系列 · 第七篇")`。
-2. **执行零警告编译**：在仓库根目录使用项目虚拟环境运行：
-   ```powershell
-   # 全量重新编译全部六篇论文
-   .\.venv\Scripts\python.exe main.py tmam2 paper --all
+在仓库根目录运行以下命令。
 
-   # 单独编译指定论文
-   .\.venv\Scripts\python.exe main.py tmam2 paper --source shapez2_tmam/docs/theory/05-alternating-reductions.md --output shapez2_tmam/docs/papers/TMAM理论V-交替重排与多窗口参数族.pdf
-   ```
-   编译脚本默认调用 `typst.compile_with_warnings`；若输出出现任何字体回退或语法警告，须先消除后再提交。
-3. **渲染图像目视复核**：PDF 文本可提取并不代表字形与版式无误。修订复杂公式、宽表格或长网格后，应将受影响页面通过 `typst.compile(..., format="png", ppi=144.0)` 渲染为 PNG 逐页目视核查：① 首页标题与摘要折行；② 分段函数、上下标与集合括号配对；③ 三线表列宽与折行；④ 证明结尾 `□` 与章节标题是否存在孤行断页。
-4. **同步索引与参考卷**：若定理范围或编号发生调整，同步更新 [`../papers/README.md`](../papers/README.md)、[`../general.md`](../general.md) 及对应 [`../proofs/`](../proofs/README.md) 参考卷。
+```powershell
+.\.venv\Scripts\python.exe main.py tmam2 paper --all --lang zh
+.\.venv\Scripts\python.exe main.py tmam2 paper --source shapez2_tmam/docs/theory/zh/07-alternating-reductions.md
+```
+
+`--all` 默认选择中英两组。源码还未齐全时，编译器列出缺少的文件并返回非零状态；可用 `--lang zh` 或 `--lang en` 指定一组。单篇默认从源码目录识别语言，也可显式传入 `--lang`。文件和标题对应关系由编译器的 `PAPER_TITLES` 注册。
+
+`typst.compile_with_warnings` 返回警告时保留该篇原 PDF。版式改动后，用 `typst.compile(..., format="png", ppi=144.0)` 渲染并检查首页、定理字形、公式、三线表和证毕符。编号、范围或标题变化后同步更新[论文目录](../papers/README.md)和对应参考卷的引用，保留已有 `sXX-YY` 锚点。

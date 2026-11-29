@@ -9,15 +9,15 @@
 | [4 象限 4 层](4q4l.md) | 无目录逆推，Python 完整模式 |
 | [4 象限 5 层](4q5l.md) | 完整合成、Mari 对照和原生四帧电路 |
 | [6 象限 4 层](6q4l.md) | 三列半形充要判据，Python 完整模式 |
-| [6 象限 5 层](6q5l.md) | 无针环分类、堆叠约化和两次尾针上界 |
+| [6 象限 5 层](6q5l.md) | 归一半形全部判定、堆叠约化和两次尾针紧确界 |
 | [任意象限与共同制造高度](general.md) | 支撑与半切分界、奇偶联合闭包、级联及工序下界 |
 
 ## 子目录分工
 
 | 子目录 | 内容 |
 |---|---|
-| [papers/](papers/README.md) | 研究汇编与结论导航、六篇 A4 学术版论文 PDF 及编译器 [build_paper_pdf.py](papers/build_paper_pdf.py) |
-| [theory/](theory/README.md) | 六篇理论论文的 Markdown 源码（纯理论定义、构造与证明）及**论文编写与 PDF 编译规范** |
+| [papers/](papers/README.md) | 八篇中文 A4 论文 PDF 与双语编译器 |
+| [theory/](theory/README.md) | 论文 Markdown 源码、篇章索引与排版规范 |
 | [proofs/](proofs/README.md) | 按主题收拢的九卷完整参考证明（含电路与外部资料卷）及 134 篇原专题映射 [sources.json](proofs/sources.json) |
 | `assets/` | 证明与示例引用的示意图（SVG / PNG）及长短代码文本 |
 

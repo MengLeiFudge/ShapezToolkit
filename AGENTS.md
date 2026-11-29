@@ -83,7 +83,7 @@ ShapezToolkit 是一、二代 Shapez 工具箱，核心使用 Python 标准库�
 | 二代制造证书与 Mari 模型 | `python main.py tmam2 synth "CuCu----:Cu------" --quadrants 4`、`python main.py tmam2 mari CuCuCuCu` |
 | 蓝图目标、编译与静态报告 | `python main.py tmam2 blueprint --list`、`python main.py tmam2 blueprint decoder-4q5l`、`python main.py tmam2 blueprint --reports` |
 | 蓝图解析与升级 | `python main.py tmam2 web --decode 蓝图.spz2bp`、`python main.py tmam2 web --upgrade 蓝图.spz2bp`、`python main.py tmam2 web --verify 目录` |
-| 论文排版 | `pip install -e ".[docs]"` 后运行 `python main.py tmam2 paper --all` |
+| 论文排版 | `pip install -e ".[docs]"` 后运行 `python main.py tmam2 paper --all --lang zh` |
 | `.codex` 巡检与回收 | `powershell -ExecutionPolicy Bypass -File scripts/codex_gc.ps1`（加 `-Apply` 执行删除） |
 
 本地格式化、Ruff 检查和 `ty` 类型检查的命令见 [开发命令](README.md#格式化与静态检查)。Python 兼容下限由 [pyproject.toml](pyproject.toml) 声明。

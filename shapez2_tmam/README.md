@@ -1,6 +1,6 @@
 # 二代 TMAM：理论、合成与原生电路
 
-先看[六篇理论论文](docs/papers/README.md#理论论文)。总入口见[理论论文集索引](docs/papers/README.md)；完整证明收拢为[九卷参考资料](docs/papers/README.md#九卷参考证明)。[理论源码与编写规范](docs/theory/README.md)按“模型 → 四象限覆盖 → 偶数象限构造 → 级联与首轮强制词 → 交替重排与多窗口族 → 落地记录与容量下界”组织；工程实现、蓝图交付物和参考证明分别从下方入口进入。
+[八篇中文论文](docs/papers/README.md#中文论文)依次讨论物理与稳定性、四象限、六象限四层、六象限五层、任意宽高合成、级联、重排与容量下界。配套的[论文源码](docs/theory/README.md)按篇链接到[九卷参考证明](docs/proofs/README.md)。
 
 ## 按范围阅读
 
@@ -22,7 +22,7 @@
 | [circuits/](circuits/README.md) | 代码包 | 原生二代信号门网表、3×3 大平台装箱、时序控制、实体工道和单节货运站场的蓝图编译器 |
 | [mari/](mari/README.md) | 代码包 | Mari 主控接线提取、组合方程与六候选求值模型 |
 | [blueprint_web/](blueprint_web/README.md) | 代码包 | 二代蓝图封装 1..5 编解码、版本升级与后续单文件网页工具的规则库 |
-| [docs/](docs/README.md) | 理论与证明 | 五种范围导览、六篇论文及 Markdown 源码、九卷完整证明与来源映射、配图 |
+| [docs/](docs/README.md) | 理论与证明 | 五种范围导览、八篇论文及 Markdown 源码、九卷完整证明与来源映射、配图 |
 | [blueprints/](blueprints/README.md) | 导出产物 | 游戏 `SHAPEZ2-4` 蓝图册，按电路、实体、配料、通用火车分册，电路附频道与时序说明 |
 | [examples/](examples/README.md) | 导出产物 | 代表图形与特殊机制的逐步文字配方（`.md`）、`json/`（机器可读步骤与六槽指令）及 `18q17l-cascade/` 分页图 |
 | [reports/](reports/README.md) | 导出产物 | 完整四象限控制电路的静态元件规模与关键路径报告 |
@@ -48,8 +48,8 @@ python main.py tmam2 web --verify .codex/sources/blueprints
 # Mari 六候选主控模型求值
 python main.py tmam2 mari CuCuCuCu
 
-# 重新编译全部六篇理论论文 PDF（需安装 typst，见 pip install -e ".[docs]"）
-python main.py tmam2 paper --all
+# 重新编译中文论文（依赖通过 pip install -e ".[docs]" 安装）
+python main.py tmam2 paper --all --lang zh
 ```
 
 * [Python 合成入口](synthesis/README.md)：输出制造证书；局部构造失败与不可制作分开。

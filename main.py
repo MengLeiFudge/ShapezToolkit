@@ -83,7 +83,8 @@ def build_parser() -> argparse.ArgumentParser:
     paper2 = tmam2_commands.add_parser("paper", help="将二代 TMAM 理论 Markdown 排版为 A4 PDF")
     paper2.add_argument("--source", type=Path, help="理论 Markdown 源文件路径")
     paper2.add_argument("--output", type=Path, help="导出 PDF 路径")
-    paper2.add_argument("--all", action="store_true", help="重新排版全部六篇理论论文")
+    paper2.add_argument("--all", action="store_true", help="重新排版所选语言的全部论文")
+    paper2.add_argument("--lang", choices=("zh", "en", "all"), default="all", help="论文语言（默认 all）")
     web2 = tmam2_commands.add_parser("web", help="解析、升级与核对二代蓝图（.spz2bp）")
     web2.add_argument("paths", nargs="*", type=Path, metavar="PATH", help="蓝图文件或包含蓝图的目录")
     web2.add_argument("--decode", action="store_true", help="打印解析后的文档 JSON，不写文件")
@@ -133,21 +134,16 @@ def main() -> int:
                 argv.extend(args.targets)
                 return circuits_main(argv)
             if args.command == "paper":
-                import importlib.util
+                from shapez2_tmam.docs.papers.build_paper_pdf import main as paper_main
 
-                pdf_script = Path(__file__).resolve().parent / "shapez2_tmam/docs/papers/build_paper_pdf.py"
-                spec = importlib.util.spec_from_file_location("build_paper_pdf", pdf_script)
-                assert spec is not None and spec.loader is not None
-                module = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(module)
-                argv = []
+                argv = ["--lang", args.lang]
                 if args.all:
                     argv.append("--all")
                 if args.source is not None:
                     argv.extend(["--source", str(args.source)])
                 if args.output is not None:
                     argv.extend(["--output", str(args.output)])
-                return module.main(argv)
+                return paper_main(argv)
             if args.command == "web":
                 from shapez2_tmam.blueprint_web.cli import main as web_main
 

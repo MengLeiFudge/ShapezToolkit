@@ -1,6 +1,6 @@
 # 任意象限与共同制造高度
 
-共同高度上限 `H` 约束准备半形、上料与尾部加工。主要构造采用偶数象限及等分半切，奇数象限采用不等分、原位拼接的规则。单次重力与原生切割约定见[理论 I](papers/TMAM理论I-模型与不变量.pdf)、[奇数模型](proofs/03-general-construction.md#s03-09)。
+共同高度上限 `H` 约束准备半形、上料与尾部加工。主要构造采用偶数象限及等分半切，奇数象限采用不等分、原位拼接的规则。单次重力与原生切割约定见[理论 I](theory/zh/01-model-and-stability.md)。分层合成与奇数模型见[理论 V](theory/zh/05-general-synthesis.md)。
 
 ## 按支撑和半切划定范围
 
@@ -25,16 +25,16 @@
 
 | 步骤 | 要求 | 入口 |
 |---|---|---|
-| 排除次数与切向 | 底针反推旧针和地面列；最浅落地记录有紧确 `4m` 宽度界，错层记录用 `n≥3m+e`；逐层独立集、异高割集与单位容量最大流筛选多个必删分量 | [理论 VI](papers/TMAM理论VI-落地记录与空间容量下界.pdf)、[底针与错层](proofs/06-forced-words.md#s06-22)、[联合通路筛选](proofs/06-forced-words.md#s06-89) |
+| 排除次数与切向 | 底针反推旧针和地面列；最浅落地记录有紧确 `4m` 宽度界，错层记录用 `n≥3m+e`；逐层独立集、异高割集与单位容量最大流筛选多个必删分量 | [理论 VIII](theory/zh/08-landing-and-capacity-bounds.md)、[底针与错层](proofs/06-forced-words.md#s06-22)、[联合通路筛选](proofs/06-forced-words.md#s06-89) |
 | 锁定支撑与释放 | 晶下旧 N 首次下降直达地面；源高度与晶下空间决定由 Pin 顶破还是 Stack 释放。跨半粘连可锁定第一次释放、末轮与切向，记录本身也可能有可预制的替代来源 | [落地条件](proofs/06-forced-words.md#s06-21)、[释放顺序与空间](proofs/06-forced-words.md#s06-33)、[末轮粘连与切向](proofs/06-forced-words.md#s06-49)、[联合顶破谱](proofs/06-forced-words.md#s06-60) |
 | 确定最早与最晚供料 | 比较预存容量、低层冻结、屋顶截止及多列合批；要锁定内部窗口，必须同时排除更早预置和更晚补入 | [冻结与截止](proofs/06-forced-words.md#s06-23)、[预存与合批](proofs/06-forced-words.md#s06-27)、[局部屋顶截止](proofs/06-forced-words.md#s06-67)、[高屋顶](proofs/06-forced-words.md#s06-79) |
 | 统一排程 | 隔空模块的单间隔、内部区间、释放后缀用同一累计图求最少 Stack、全部最短分配及限额代价；固定交换起点的达到证明单列保存 | [固定起点](proofs/06-forced-words.md#s06-24)、[可变次数窗口谱](proofs/06-forced-words.md#s06-84)、[并行供料及限额](proofs/06-forced-words.md#s06-88) |
 
 ### 全来源结论与开放问题
 
-- [理论 IV](papers/TMAM理论IV-级联与强制工序.pdf)保留四象限 `PS^aP`、`PPP` 和一般宽度的末段 `PS^a`。四象限可改写两个内部窗口而至多多用一次 Stack。[理论 V](papers/TMAM理论V-交替重排与多窗口参数族.pdf)另给出以 Pin 开头的完全交替唯一最短词八针上界；这里比较的是最短路线。
+- [理论 VI](theory/zh/06-cascades-and-forced-words.md)保留四象限 `PS^aP`、`PPP` 和一般宽度的末段 `PS^a`。四象限可改写两个内部窗口而至多多用一次 Stack。[理论 VII](theory/zh/07-alternating-reductions.md)另给出以 Pin 开头的完全交替唯一最短词八针上界；这里比较的是最短路线。
 - 四象限 `PS^aPP`、`PS^aPS^b` 与六象限 `PS^aP` 的适用高度分别见[卷 06 的三族证明](proofs/06-forced-words.md#s06-15)。[三针](proofs/06-forced-words.md#s06-79)、[四针](proofs/06-forced-words.md#s06-82)、[五针](proofs/06-forced-words.md#s06-83)的宽图构造分别锁定最多两个、三个、四个任意长度的内部窗口，均有可选末尾供料。
-- [任意指定交替序列](proofs/06-forced-words.md#s06-01)仍开放，当前研究先完成六象限及宽半形的合成判定。
+- [任意指定交替序列](proofs/06-forced-words.md#s06-01)仍开放，四层混合条带的充要条件也仍开放。 [理论 V 第 4.2 节](theory/zh/05-general-synthesis.md#42-固定窗口的局限与混合条带)
 
 ## 实现与来源
 

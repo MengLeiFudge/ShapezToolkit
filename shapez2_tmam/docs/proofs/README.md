@@ -20,7 +20,7 @@
 
 | 主题 | 入口 |
 |---|---|
-| 物理与不变量 | [通用低部前缀和高次数尾针消去](01-foundations.md#s01-08)、[无环稳定化](01-foundations.md#s01-20)、[理论 I 的晶间隔断和四列线段证明](../theory/01-model-and-invariants.md) |
+| 物理与不变量 | [通用低部前缀和高次数尾针消去](01-foundations.md#s01-08)、[无环稳定化](01-foundations.md#s01-20)、[理论 I 的晶间隔断和四列线段证明](../theory/zh/01-model-and-stability.md) |
 | 目标逆推与真实半形 | [四象限任意高度](02-four-quadrants.md#s02-16)、[六象限四层](03-general-construction.md#s03-12)、[奇数模型](03-general-construction.md#s03-09)、[联合闭包](03-general-construction.md#s03-10) |
 | 六象限五层 | [无针环半形](03-general-construction.md#s03-13)、[三列半形与整图逆推](03-general-construction.md#s03-14)、[堆叠约化](04-stacking.md#s04-21)、[两次尾针紧确界](07-reductions.md#s07-14-five) |
 | 整图、半切与首针 | [六象限首针的跨半条件](06-forced-words.md#s06-13)、[四层整图稳定与半切的宽高分界](06-forced-words.md#s06-19-h6) |
