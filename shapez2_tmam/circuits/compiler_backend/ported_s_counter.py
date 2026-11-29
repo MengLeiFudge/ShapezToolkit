@@ -25,18 +25,22 @@ def _vertical(name, side):
     return Notch(x, 2 if side == 'N' else 17, z, side)
 
 
+def _phase_controls(c, p):
+    n = CornerProgram(c)
+    p0, p1, p2, armed = (p[name] for name in _BITS)
+    active = n.and_(p['enable'], armed)
+    reset = n.not_(active)
+    different = _gate(c, 'XOr', p0, p1)
+    a_load = n.and_(active, n.and_(p2, different))
+    a_keep = n.and_(active, n.or_(n.not_(p2), n.not_(different)))
+    b_load = n.and_(active, n.and_(n.not_(p2), p1))
+    b_keep = n.and_(active, n.or_(p2, n.not_(p1)))
+    return dict(zip(_BANK, (reset, a_keep, a_load, b_keep, b_load), strict=True))
+
+
 def _clock():
     def calculate(c, p):
-        n = CornerProgram(c)
-        p0, p1, p2, armed = (p[name] for name in _BITS)
-        active = n.and_(p['enable'], armed)
-        reset = n.not_(active)
-        different = _gate(c, 'XOr', p0, p1)
-        a_load = n.and_(active, n.and_(p2, different))
-        a_keep = n.and_(active, n.or_(n.not_(p2), n.not_(different)))
-        b_load = n.and_(active, n.and_(n.not_(p2), p1))
-        b_keep = n.and_(active, n.or_(p2, n.not_(p1)))
-        bank = dict(zip(_BANK, (reset, a_keep, a_load, b_keep, b_load), strict=True))
+        bank = _phase_controls(c, p)
         return bank | {f'south_{name}': value for name, value in bank.items()} | {'step': p['step'], 'end': p['end']}
 
     model = _model((*_BITS, 'enable', 'step', 'end'), calculate)
