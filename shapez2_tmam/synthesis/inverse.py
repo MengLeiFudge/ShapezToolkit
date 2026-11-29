@@ -83,11 +83,47 @@ def pin_predecessors(rules: Rules, target: Shape) -> Iterator[Shape]:
             return
         candidates.append(columns)
 
+    if (n, height) == (6, 5):
+        yield from _six_pin_predecessors(rules, target, candidates)
+        return
+
     for columns in product(*candidates):
         source = rules.fold({(z, q): cell for q, column in enumerate(columns)
                              for z, cell in enumerate(column) if cell != EMPTY})
         if source is not None and rules.pin(source) == target:
             yield source
+
+
+def _six_pin_predecessors(rules: Rules, target: Shape,
+                          candidates: list[list[tuple[str, ...]]]) -> Iterator[Shape]:
+    caps_by_column: list[dict[tuple[str, ...], list[str]]] = []
+    for columns in candidates:
+        grouped: dict[tuple[str, ...], list[str]] = {}
+        for column in columns:
+            grouped.setdefault(column[:-1], []).append(column[-1])
+        caps_by_column.append(grouped)
+
+    top = rules.height - 1
+    for lower in product(*caps_by_column):
+        caps = [by_column[column] for by_column, column in zip(caps_by_column, lower)]
+        allowed = sum(1 << q for q, choices in enumerate(caps) if "cr" in choices)
+        fixed = {(z, q): cell for q, column in enumerate(lower)
+                 for z, cell in enumerate(column) if cell != EMPTY}
+        capped = {**fixed, **{(top, q): "cr" for q in range(rules.quadrants) if allowed & (1 << q)}}
+        representative = rules.fold(capped)
+        # 多删去的辅助晶体若能在较小顶盖下消失，提前删去保持落点。
+        if representative is None or rules.pin(representative) != target:
+            continue
+        required = _required_cap_contacts(rules, fixed, allowed)
+        for mask in range(allowed + 1):
+            if mask & ~allowed or any(not (mask & contact) for contact in required):
+                continue
+            domains = [("cr",) if mask & (1 << q) else tuple(cell for cell in choices if cell != "cr")
+                       for q, choices in enumerate(caps)]
+            for cap in product(*domains):
+                source = rules.fold({**fixed, **{(top, q): cell for q, cell in enumerate(cap) if cell != EMPTY}})
+                if source is not None:
+                    yield source
 
 
 def pin_column(target: tuple[str, ...], keep_mask: int, crystal_mask: int) -> tuple[str, ...] | None:

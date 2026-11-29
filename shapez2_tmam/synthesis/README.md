@@ -1,6 +1,6 @@
 # 合成的 Python 接口
 
-这个包接受偶数象限数 $n\ge2$、共同制造上限 $H\ge2$ 的目标，输出逐步加工的制造证书。两象限使用[完整直接判据](../docs/proofs/03-general-construction.md#s03-05)。四象限任意高度及六象限四层可用 `--complete` 启用完整逆推。默认局部构造未覆盖的含晶目标返回 `unknown`。通用无晶体目标可以直接判定。
+这个包接受偶数象限数 $n\ge2$、共同制造上限 $H\ge2$ 的目标，输出逐步加工的制造证书。两象限使用[完整直接判据](../docs/proofs/03-general-construction.md#s03-05)。四象限任意高度及六象限四至五层可用 `--complete` 启用完整逆推。默认局部构造未覆盖的含晶目标返回 `unknown`。通用无晶体目标可以直接判定。
 
 ## 输入目标，取得制造步骤
 
@@ -75,11 +75,11 @@ if result.recipe is not None:
 
 偶数 $n\ge6$、任意 $H$ 的 `CornerBuilder.build(column, quadrant, direction)` 统一使用[三列释放构造](../docs/proofs/03-general-construction.md#s03-03)，列条件 A 是存在相邻 N/P 助手的充要条件。`CornerBuilder.pair(target)` 可制造指定的稳定相邻两列目标，包括另一列含晶或含针支撑环。六象限默认半形使用[递归外侧脚手架](../docs/proofs/03-general-construction.md#s03-04)，后续阶段复用 `stable_half(supported_column=0/1)`。单半形至多四槽，两半拼合至多五槽。更大象限还可走相邻两列入口。
 
-六象限四层的 [`Solver6`](solver6.py) 只制造当前候选所需的三列半形。若双向剥离均失败，按[局部充要判据](../docs/proofs/03-general-construction.md#s03-12)检查顶层普通双格、切除临时晶格或移去外柱使双格下落。每个切向先固定必须预置的列前缀，再枚举可选支撑。尾部顶针按零次、一次依序搜索。
+六象限的 [`Solver6`](solver6.py) 按需制造三列半形。四层最多逆推一次尾针，五层最多两次。五层稳定下料允许含无针环，失稳目标则识别两份同向骨架的交换结果。双向剥离失败时，五层由 [末刀、前缀与一次顶针准备](../docs/proofs/03-general-construction.md#s03-14-closure) 直接判定，无需半形目录。
 
 `pin_families`、`cut_families`是独立的惰性物理逆像接口。候选能产生目标，不等于候选本身可制作；使用者须给实际族成员补制造证明。
 
-`stack_reduction.stack_successors(rules, lower, known)`面向普通格统一为Cu的结构目录：[K_add](../docs/proofs/04-stacking.md#s04-02)下料只生成连续普通块及单针，并用列顶公式计算结果；未通过时再检查一次结算结果：若它进入K_add，只生成纯C上料触发这次结算，后续由安全基础块链覆盖；其余下料仍遍历known旧快照中的真实上料。该[结算后约化](../docs/proofs/04-stacking.md#s04-04)也覆盖六象限不稳定V。六象限基础块分支至多37项，范围包含K及等列顶非K半形H，替换保持最终闭包。`support.in_addition_class`用两圈危险高度扫描和跨潜在组支撑边的反向传播实现判据，不计算强连通分量。六象限五层的完备堆叠约化与半形闭包见[五层合成导览](../docs/6q5l.md)，Python 完整模式目前支持六象限四层。
+`stack_reduction.stack_successors(rules, lower, known)`面向普通格统一为Cu的结构目录：[K_add](../docs/proofs/04-stacking.md#s04-02)下料只生成连续普通块及单针，并用列顶公式计算结果；未通过时再检查一次结算结果：若它进入K_add，只生成纯C上料触发这次结算，后续由安全基础块链覆盖；其余下料仍遍历known旧快照中的真实上料。该[结算后约化](../docs/proofs/04-stacking.md#s04-04)也覆盖六象限不稳定V。六象限基础块分支至多37项，范围包含K及等列顶非K半形H，替换保持最终闭包。`support.in_addition_class`用两圈危险高度扫描和跨潜在组支撑边的反向传播实现判据，不计算强连通分量。六象限五层的完备堆叠约化见[五层合成导览](../docs/6q5l.md)。
 
 `HalfCatalog(builder).add(recipe)`按前半、后半用途分别保存已知最低成本原输入；`join(target)`直接投影目标并比较n个有向起点，4q查4对、6q查6对，选表内总步骤最少、同长时物品槽最少的制造树。目标本身不被切割，不对切后结果多算一次重力；缺失只返回None，见[交换化简](../docs/proofs/04-stacking.md#s04-16)及[用途成本证明](../docs/proofs/04-stacking.md#s04-17)。Builder.apply同时合并连续旋转、删去精确结果等于输入的一元加工；六象限V代表配方由此接口生成。
 

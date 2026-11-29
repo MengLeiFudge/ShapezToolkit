@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from math import gcd
 
 from .corners import CornerBuilder
+from .half5 import FiveLayerHalf
 from .physics import EMPTY, PIN, Rules, Shape
 from .recipe import Builder, Recipe
 from .support import in_support_class
@@ -28,7 +29,7 @@ class Constructor:
         self.halves: dict[Shape, Recipe | None] = {}
 
     def half(self, target: Shape) -> Recipe | None:
-        """构造标准半形，四象限时覆盖所有真实半形。"""
+        """构造标准半形；四象限及六象限四、五层有完整局部判据。"""
         n = self.rules.quadrants
         if n < 4:
             raise ValueError("半形构造需要至少四象限")
@@ -42,6 +43,9 @@ class Constructor:
             result = self._adjacent_pair(target) if n > 6 else None
             if result is None:
                 result = CornerBuilder(self.builder).supported_half(target)
+            if result is None and (n, self.rules.height) == (6, 5) and all(
+                    "cu" not in row for row in target.layers):
+                result = FiveLayerHalf(self.builder, self.paired_halves).build(target)
         self.halves[target] = result
         return result
 

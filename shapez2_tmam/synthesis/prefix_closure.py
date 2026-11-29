@@ -58,7 +58,7 @@ def unanchored_additions(rules: Rules, desired: dict[Position, str], lower: dict
 
 
 def stack_predecessors(rules: Rules, target: Shape, *, grounded: bool = False,
-                       limits: tuple[int, ...] | None = None) -> Iterator[Shape]:
+                       limits: tuple[int, ...] | None = None, allow_needle_free_cycles: bool = False) -> Iterator[Shape]:
     """列举能在稳定下料上逐层追加到目标的保晶前缀。"""
     desired = rules.cells(target)
     n = rules.quadrants
@@ -82,9 +82,13 @@ def stack_predecessors(rules: Rules, target: Shape, *, grounded: bool = False,
     for counts in product(*ranges):
         original = {(z, q): cell for q, count in enumerate(counts) for z, cell in columns[q][:count]}
         source = rules.fold(original)
-        if source is not None and in_support_class(rules, source, grounded=grounded):
-            if not unanchored_additions(rules, desired, original):
-                yield source
+        if source is None:
+            continue
+        supported = in_support_class(rules, source, grounded=grounded) or (
+            allow_needle_free_cycles and not grounded and rules.stationary(original) == original.keys()
+        )
+        if supported and not unanchored_additions(rules, desired, original):
+            yield source
 
 
 def _crystal_witnesses(left: tuple[str, ...], right: tuple[str, ...]) -> list[tuple[int, int]]:

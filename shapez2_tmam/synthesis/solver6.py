@@ -1,4 +1,4 @@
-"""六象限四层的局部半形构造与完整目标逆推。"""
+"""六象限四、五层的局部半形构造与完整目标逆推。"""
 
 from functools import cache
 
@@ -15,17 +15,50 @@ class Solver6:
 
     def __init__(self, rules: Rules | None = None):
         self.rules = rules or Rules(6, 4)
-        if (self.rules.quadrants, self.rules.height) != (6, 4):
-            raise ValueError("六象限完整逆推需要共同制造上限四层")
+        if self.rules.quadrants != 6 or self.rules.height not in (4, 5):
+            raise ValueError("六象限完整逆推支持共同制造上限四层或五层")
         self.constructor = Constructor(self.rules)
         self.builder = self.constructor.builder
+
+    @staticmethod
+    def _spine(rows: tuple[tuple[str, ...], ...], start: int) -> int | None:
+        """识别 03-13 的无针环骨架并返回晶脊在半面内的偏移。"""
+        low, middle, high = rows[2][start:start + 3], rows[3][start:start + 3], rows[4][start:start + 3]
+        if middle[1] != EMPTY or any(cell in (EMPTY, PIN) for cell in (*low, *high)):
+            return None
+        for side in (0, 2):
+            inner = 2 - side
+            if all(row[side][0] == "c" for row in (low, middle, high)) and middle[inner] not in (EMPTY, PIN):
+                if middle[inner][0] != "c" or (low[inner][0] != "c" and high[inner][0] != "c"):
+                    return side
+        return None
+
+    def _unstable(self, target: Shape) -> Recipe | None:
+        if len(target.layers) != 5 or any(cell != EMPTY for cell in target.layers[1]):
+            return None
+        for start in range(3):
+            aligned = self.rules.rotate(target, -start).layers
+            spine = self._spine(aligned, 0)
+            if spine is not None and spine == self._spine(aligned, 3):
+                source = self.constructor.paired_halves(target, start)
+                if source is not None:
+                    return source
+        return None
 
     def solve(self, target: Shape) -> Result:
         self.constructor.halves.clear()
         rejected = self.constructor.check_target(target)
         if rejected is not None:
             return rejected
-        if not in_support_class(self.rules, target):
+        five_layers = self.rules.height == 5
+        if five_layers:
+            cells = self.rules.cells(target)
+            if self.rules.stationary(cells) != cells.keys():
+                recipe = self._unstable(target)
+                if recipe is not None:
+                    return Result("solved", recipe, "同向无针环骨架交换")
+                return Result("unsolvable", None, "五层失稳目标须为同向无针环骨架的交换结果")
+        elif not in_support_class(self.rules, target):
             return Result("unsolvable", None, "六象限四层可制作图形必须通地或受含针环支撑")
         crystal_layers = [z for z, row in enumerate(target.layers) if any(cell[0] == "c" for cell in row)]
         if not crystal_layers:
@@ -34,8 +67,8 @@ class Solver6:
             return Result("solved", recipe, "无晶体按层构造")
 
         # 顶针只提高保留晶体。若所有保留晶体原来触地，可改用零尾针起点。
-        # 参考卷 07-14 将四层的两次尾针路线改写为至多一次。
-        pin_bound = min(1, crystal_layers[0], max(0, crystal_layers[-1] - 1))
+        # 参考卷 07-14 将四、五层尾针上界分别收紧到一次、两次。
+        pin_bound = min(self.rules.height - 3, crystal_layers[0], max(0, crystal_layers[-1] - 1))
         for column in zip(*target.layers):
             bottom = next((z for z, cell in enumerate(column) if cell[0] == "c"), None)
             if bottom is not None:
@@ -47,7 +80,7 @@ class Solver6:
         def search(goal: Shape, pins: int) -> Recipe | None:
             if pins and any(cell[0] == "c" for row in goal.layers[:pins] for cell in row):
                 return None
-            for before_stack in stack_predecessors(self.rules, goal):
+            for before_stack in stack_predecessors(self.rules, goal, allow_needle_free_cycles=five_layers and pins == 0):
                 if pins == 0:
                     for start in range(self.rules.quadrants // 2):
                         source = self.constructor.paired_halves(before_stack, start)
