@@ -4,6 +4,7 @@ from base64 import b64decode
 from collections import defaultdict
 from functools import cache
 from graphlib import CycleError, TopologicalSorter
+from heapq import heapify, heappop, heappush
 from random import Random
 
 from ...mari.blueprint import Wiring, _kind
@@ -17,14 +18,23 @@ _RADIO_DELAY = 3 * _BATCH_MAX
 _Node = tuple[str, tuple[tuple[tuple[int, int], ...], ...], Signal, int]
 
 
-def _minimum_forward_order(group, dependencies):
+class _OrderBudgetExceeded(ValueError):
+    pass
+
+
+def _minimum_forward_order(group, dependencies, budget=100_000, *, graph_budget=None):
     """对稀疏大环用边不相交的环作下界，精确搜索需要留下的顺序边。"""
     members = set(group)
     internal = {n: (dependencies[n] & members) - {n} for n in group}
     best = None
     visited = set()
+    graph_visits = 0
 
     def order_or_cycle(removed):
+        nonlocal graph_visits
+        graph_visits += len(group)
+        if graph_budget is not None and graph_visits > graph_budget:
+            raise _OrderBudgetExceeded('反馈环的精确逆序排列超出图遍历预算')
         graph = {n: tuple(p for p in sorted(parents) if (n, p) not in removed)
                  for n, parents in internal.items()}
         try:
@@ -38,8 +48,8 @@ def _minimum_forward_order(group, dependencies):
         if removed in visited or (best is not None and len(removed) >= best[0]):
             return
         visited.add(removed)
-        if len(visited) > 100_000:
-            raise ValueError('反馈环的精确逆序排列超出搜索预算')
+        if len(visited) > budget:
+            raise _OrderBudgetExceeded('反馈环的精确逆序排列超出搜索预算')
         order, cycle = order_or_cycle(removed)
         if order:
             best = len(removed), order
@@ -87,10 +97,22 @@ def _most_backward(group, dependencies):
     return best((1 << len(group)) - 1)[1]
 
 
+def _reverse_across_registers(group, dependencies, registers):
+    """仅为排列切断寄存器出口，局部环仍使用原来的精确逆序。"""
+    members = set(group)
+    reduced = {node: (dependencies[node] & members) - registers for node in sorted(group)}
+    groups = strong_components(reduced)
+    membership = {node: i for i, component in enumerate(groups) for node in component}
+    graph = {i: sorted({membership[p] for n in component for p in reduced[n] if membership[p] != i})
+             for i, component in enumerate(groups)}
+    return tuple(node for i in reversed(tuple(TopologicalSorter(graph).static_order()))
+                 for node in _most_backward(groups[i], reduced))
+
+
 class BatchReplay:
     """每批推进 1～4 信号刻，支持原生飞线、本地缓冲和无线历史。"""
 
-    def __init__(self, blueprint, report, *, seed=0, adversarial=False):
+    def __init__(self, blueprint, report, *, seed=0, adversarial=False, feedback_cuts=()):
         wiring = Wiring(blueprint['BP'])
         self.inputs = {name: _index(wiring, i, p) for name, (i, p) in report['inputs'].items()}
         outputs = {**report['outputs'], **report.get('observe', {})}
@@ -145,13 +167,24 @@ class BatchReplay:
         between = {i: {membership[p] for n in group for p in self.dependencies[n] if membership[p] != i}
                    for i, group in enumerate(groups)}
         order = []
+        self.order_fallback_sizes = []
+        registers = {self.outputs[name] for name in feedback_cuts}
         rng = Random(seed)
         for i in TopologicalSorter(between).static_order():
             group = groups[i]
-            if adversarial:
-                order.extend(_most_backward(group, self.dependencies))
-            else:
+            if not adversarial:
                 order.extend(rng.sample(group, len(group)))
+                continue
+            cuts = registers.intersection(group) if len(group) > 512 else set()
+            if not cuts:
+                order.extend(_most_backward(group, self.dependencies))
+                continue
+            try:
+                # 大组合环的一次尝试可能遍历全图多次，另计遍历节点开销。
+                order.extend(_minimum_forward_order(group, self.dependencies, graph_budget=3_200_000))
+            except _OrderBudgetExceeded:
+                order.extend(_reverse_across_registers(group, self.dependencies, cuts))
+                self.order_fallback_sizes.append(len(group))
         self.order = tuple(order)
         self.feedback_components = tuple(group for group in groups if len(group) > 1 or group[0] in self.dependencies[group[0]])
         feedback_ports = shorts.intersection(n for group in self.feedback_components for n in group)
@@ -164,10 +197,20 @@ class BatchReplay:
         self.last_start = dict.fromkeys(self.nodes, -2 * _BATCH_MAX)
         self.radio = defaultdict(dict)
         self.tick = 0
+        self._has_radios = any(kind.startswith('radio_') for kind, *_ in self.nodes.values())
+        self._rank = rank
+        self._readers = defaultdict(list)
+        for node in self.order:
+            for arg in self.nodes[node][1]:
+                for source, _ in arg:
+                    self._readers[source].append(rank[node])
+        self._pending = set(range(len(self.order)))
+        self._external = {}
+        self._last_width = 2 * _BATCH_MAX
 
     def combinational_depth(self):
         """统计公开结果最长路径上的原生模拟节点，含导线网及转发节点。"""
-        if self.feedback_components or any(kind.startswith('radio_') for kind, *_ in self.nodes.values()):
+        if self.feedback_components or self._has_radios:
             raise ValueError('仅纯组合有线图可计算前馈深度')
         depths = {}
         for node in self.order:
@@ -180,10 +223,63 @@ class BatchReplay:
         start = self.tick
         stop = start + width
         external = {i: values[name] for name, i in self.inputs.items()}
+        if self._has_radios:
+            self._radio_batch(start, stop, external)
+        else:
+            self._wired_batch(start, stop, external)
+        self.tick = stop
+        return [{name: external[idx] if idx in external else self.memory[idx][tick % _BATCH_MAX][0]
+                 for name, idx in self.outputs.items()} for tick in range(start, stop)]
+
+    def _wired_batch(self, start, stop, external):
+        # 四个缓冲槽都没变化时，读者的结果与批长、槽位和更新顺序无关。
+        queued = self._pending
+        for source, value in external.items():
+            if value != self._external.get(source):
+                queued.update(self._readers[source])
+        heap = list(queued)
+        heapify(heap)
+        self._pending = set()
+        self._external = external
+        memory = self.memory
+        while heap:
+            rank = heappop(heap)
+            node = self.order[rank]
+            op, args, config, _ = self.nodes[node]
+            slots = memory[node]
+            old = slots.copy()
+            for tick in range(start, stop):
+                if op == 'literal':
+                    result = (config,)
+                else:
+                    def read(src, port):
+                        if src in external:
+                            return external[src]
+                        age = 0 if self._rank[src] < rank else self._last_width
+                        return None if age > _BATCH_MAX else memory[src][(tick - age) % _BATCH_MAX][port]
+
+                    signals = tuple(merge(read(src, port) for src, port in arg) for arg in args)
+                    result = signals if op == 'merge' else operate(op, signals, config if isinstance(config, int) else 0)
+                slots[tick % _BATCH_MAX] = result
+            changed = slots != old
+            if slots.count(slots[0]) != _BATCH_MAX:
+                self._pending.add(rank)
+                self._pending.update(self._readers[node])
+            if changed:
+                for reader in self._readers[node]:
+                    if reader <= rank:
+                        self._pending.add(reader)
+                    elif reader not in queued:
+                        queued.add(reader)
+                        heappush(heap, reader)
+        self._last_width = stop - start
+
+    def _radio_batch(self, start, stop, external):
         memory, previous = self.memory, self.last_start
         # SignalBuffer 的逆序读取用两批起始刻之差修正槽位。
         for i in self.order:
             op, args, config, _ = self.nodes[i]
+            slots = memory[i]
             for tick in range(start, stop):
                 if op == 'literal':
                     result = (config,)
@@ -206,8 +302,5 @@ class BatchReplay:
                         radio[address] = (tick, merge((value, signals[0])) if stamp == tick else signals[0])
                         continue
                     result = signals if op == 'merge' else operate(op, signals, config if isinstance(config, int) else 0)
-                memory[i][tick % _BATCH_MAX] = result
+                slots[tick % _BATCH_MAX] = result
             previous[i] = start
-        self.tick = stop
-        return [{name: external[idx] if idx in external else memory[idx][tick % _BATCH_MAX][0]
-                 for name, idx in self.outputs.items()} for tick in range(start, stop)]

@@ -16,29 +16,31 @@ _FOUNDATION = 'Foundation_1x1'
 
 def orient(component, rotation=0):
     """旋转整件，并让左上岛格成为放置原点。"""
-    blueprint, report = deepcopy(component)
-    entries = blueprint['BP']['Entries']
+    source, report = component
+    entries = []
+    report = deepcopy(report)
 
     def turn(item):
-        item['X'], item['Y'] = rotate_cell(item['X'], item['Y'], rotation)
-        item['R'] = (item.get('R', 0) + rotation) % 4
+        x, y = rotate_cell(item['X'], item['Y'], rotation)
+        return dict(item, X=x, Y=y, R=(item.get('R', 0) + rotation) % 4)
 
-    for platform in entries:
+    # 同构模板可能共用 B。每个实例从原始坐标独立旋转。
+    for platform in source['BP']['Entries']:
         x, y = platform.get('X', 0), platform.get('Y', 0)
-        platform['X'], platform['Y'] = ((x, y), (-y, x), (-x, -y), (y, -x))[rotation]
-        platform['R'] = (platform.get('R', 0) + rotation) % 4
-        for item in platform['B']['Entries']:
-            turn(item)
+        x, y = ((x, y), (-y, x), (-x, -y), (y, -x))[rotation]
+        payload = platform['B']
+        entries.append(dict(platform, X=x, Y=y, R=(platform.get('R', 0) + rotation) % 4,
+                            B=dict(payload, Entries=[turn(item) for item in payload['Entries']])))
     for side in ('inputs', 'outputs', 'observe'):
-        for _, item in report.get(side, {}).values():
-            turn(item)
+        if side in report:
+            report[side] = {name: (board, turn(item)) for name, (board, item) in report[side].items()}
     footprints = [footprint(platform) for platform in entries]
     x0 = min(x for shape in footprints for x, _ in shape)
     y0 = min(y for shape in footprints for _, y in shape)
     for platform in entries:
         platform['X'] -= x0
         platform['Y'] -= y0
-    return blueprint, report
+    return dict(source, BP=dict(source['BP'], Entries=entries)), report
 
 
 def footprint(platform, offset=(0, 0)):
