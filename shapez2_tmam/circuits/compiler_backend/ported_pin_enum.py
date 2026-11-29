@@ -133,6 +133,18 @@ def _decide():
 
 
 
+def _overlap_controls(c, p):
+    n = CornerProgram(c)
+    p0, p1, p2, armed = (p[name] for name in _BITS)
+    active = n.and_(p['enable'], armed)
+    old = _phase_controls(c, p)
+    # 装载后保留一相重叠，使反馈接住新值再断外部输入。
+    a_write = n.and_(p2, n.not_(p1), p0)
+    b_write = n.and_(n.not_(p2), p1, n.not_(p0))
+    return {'a_load': old['a_load'], 'b_load': old['b_load'],
+            'a_keep': n.and_(active, n.not_(a_write)), 'b_keep': n.and_(active, n.not_(b_write))}
+
+
 def _components():
     parts = {'table': (*build_table(), (2, 1)), 'unpack': (*build_unpack(), (7, 5))}
     peel_ports = {'page': (8, 0), 'rank': (9, 0), 'selected': (10, 0), 'next': (11, 1)}
@@ -147,15 +159,7 @@ def _components():
     phase_pins = dict(zip((*_BITS, 'enable'), (Notch(8 + i % 4, 2, i // 4, 'N') for i in range(5))))
 
     def clock(c, p):
-        n = CornerProgram(c)
-        p0, p1, p2, armed = (p[name] for name in _BITS)
-        active = n.and_(p['enable'], armed)
-        old = _phase_controls(c, p)
-        # 装载后保留一相重叠，使反馈接住新值再断外部输入。
-        a_write = n.and_(p2, n.not_(p1), p0)
-        b_write = n.and_(n.not_(p2), p1, n.not_(p0))
-        fields = {'a_load': old['a_load'], 'b_load': old['b_load'],
-                  'a_keep': n.and_(active, n.not_(a_write)), 'b_keep': n.and_(active, n.not_(b_write))}
+        fields = _overlap_controls(c, p)
         return fields | {f'column_{name}': value for name, value in fields.items()}
 
     clocks = clock_pins | {f'column_{name}': Notch(2, y, z, 'W') for name, (y, z) in clock_pins.items()}
