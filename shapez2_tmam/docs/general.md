@@ -8,7 +8,7 @@
 
 | 范围 | 已证物理性质 | 合成入口 |
 |---|---|---|
-| 全 $\mathcal K$ 区：$n\le4$ 或 $H\le4$ | 每个可制作状态均稳定，复杂上料可逐层替换。任意宽度四层最多逆推两次尾针，四、六象限收紧至一次 | [四象限任意高度](proofs/02-four-quadrants.md#s02-16)、[六象限四层](6q4l.md)都有无目录判定。[任意跨度的同型条带](proofs/03-general-construction.md#s03-12-strips)给出宽半形的部分判据 |
+| 全 $\mathcal K$ 区：$n\le4$ 或 $H\le4$ | 每个可制作状态均稳定，复杂上料可逐层替换。任意宽度四层最多逆推两次尾针，四、六象限收紧至一次 | [四象限任意高度](proofs/02-four-quadrants.md#s02-16)、[六象限四层](6q4l.md)、[四层双排混合条带](proofs/03-general-construction.md#s03-15-strip) |
 | 半切稳定、交换可失稳区：$n\ge6$，且 $H=5$ 或 $H\ge6$ 但两侧均 $w\le4$ | 半切输出可原样重切。六象限五层即有失稳交换 | [五层的全宽度证明](proofs/06-forced-words.md#s06-19-h5-all-widths)、[六象限五层的整图逆推](6q5l.md) |
 | 四、六象限五层尾针 | 最坏恰需两次。第 4 层没有保留晶体时至多一次 | [两针见证与下界](proofs/07-reductions.md#s07-14-five) |
 | 半切可失稳区：$w\ge5$ 且 $H\ge6$ | 半切可留下尚待重结算的真实输出。最小偶数宽度为十，最小奇数宽度为九，九象限只有长侧达到五列 | [半切分界构造](proofs/06-forced-words.md#s06-19-h6)。联合闭包保存切前输入，交换时按原操作结算一次 |
@@ -17,7 +17,7 @@
 
 真实半切可失稳的充要宽高条件为 $H\ge6$ 且 $w\ge5$。联合闭包仍适用于任意宽高，键上界为 $4^{aH}+4^{bH}+3^{nH}$，其中 $a=\lfloor n/2\rfloor$，$b=\lceil n/2\rceil$。 [宽高分界](proofs/06-forced-words.md#s06-19-h6) · [联合闭包](proofs/03-general-construction.md#s03-10)
 
-要缩短一般参数的判定，四层先处理横跨多个三列窗口的支撑与释放。半切稳定时，可以沿六象限五层的做法，寻找占满列顶或受针保护的悬空组，再约化上料。半切可失稳时需要压缩共享同一真实输出的切前候选，并保留能区分后续结算的原输入凭据。 [四列障碍](proofs/03-general-construction.md#s03-12) · [五层堆叠](proofs/04-stacking.md#s04-21) · [精确上料摘要](proofs/04-stacking.md#s04-06)
+四层可将[保晶追加与有界顶针逆推](proofs/03-general-construction.md#s03-15-frontier)编成跨列关系，整图判定仍依赖完整的半形语言。五层的宽半形与交换后失稳可沿[六象限五层的堆叠约化](proofs/04-stacking.md#s04-21)追查。半切可失稳时，固定保留侧切前投影只需比较[缝外晶体掩码](proofs/03-general-construction.md#s03-15-cut)。
 
 固定起点的重复结算使用另一种计数。任意正轮数的最小偶数象限数恰为六，六象限构造用 $H=8k$，八象限构造用 $H=6k-1$。 [六象限级联](proofs/05-cascades.md#s05-05) · [八象限级联](proofs/05-cascades.md#s05-04)
 
@@ -34,7 +34,7 @@
 
 - [理论 VI](theory/zh/06-cascades-and-forced-words.md)保留四象限 `PS^aP`、`PPP` 和一般宽度的末段 `PS^a`。四象限可改写两个内部窗口而至多多用一次 Stack。[理论 VII](theory/zh/07-alternating-reductions.md)另给出以 Pin 开头的完全交替唯一最短词八针上界；这里比较的是最短路线。
 - 四象限 `PS^aPP`、`PS^aPS^b` 与六象限 `PS^aP` 的适用高度分别见[卷 06 的三族证明](proofs/06-forced-words.md#s06-15)。[三针](proofs/06-forced-words.md#s06-79)、[四针](proofs/06-forced-words.md#s06-82)、[五针](proofs/06-forced-words.md#s06-83)的宽图构造分别锁定最多两个、三个、四个任意长度的内部窗口，均有可选末尾供料。
-- [任意指定交替序列](proofs/06-forced-words.md#s06-01)仍开放，四层混合条带的充要条件也仍开放。 [理论 V 第 4.2 节](theory/zh/05-general-synthesis.md#42-固定窗口的局限与混合条带)
+- [任意指定交替序列](proofs/06-forced-words.md#s06-01)仍开放。四层半形的待分类布局包括[顶排断裂及其他端柱约束](proofs/03-general-construction.md#s03-15-seams)。
 
 ## 实现与来源
 

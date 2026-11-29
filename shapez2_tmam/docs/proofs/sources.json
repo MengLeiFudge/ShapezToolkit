@@ -47,6 +47,22 @@
       "count": 5
     }
   ],
+  "addenda": [
+    {
+      "id": "03-15",
+      "volume": "proofs/03-general-construction.md",
+      "anchor": "s03-15",
+      "title": "四层双排混合条带与跨列判定",
+      "headings": {
+        "双排混合条带的充要判据": "s03-15-strip",
+        "四列半形的稳定切缝与剩余结构": "s03-15-seams",
+        "固定高度的跨列关系与尾部逆推": "s03-15-frontier",
+        "保留投影与缝外晶体掩码": "s03-15-cut",
+        "小规模精确核对": "s03-15-replay",
+        "五层两层环的物理候选": "s03-15-five"
+      }
+    }
+  ],
   "sources": [
     {
       "id": "01-01",
