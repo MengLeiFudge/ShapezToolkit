@@ -203,10 +203,10 @@ class BatchReplay:
         rank = {node: i for i, node in enumerate(self.order)}
         self.backward_edges = sum(rank[p] >= rank[i] for i, parents in self.dependencies.items() for p in parents)
         self.memory: dict[int, list[tuple[Signal, ...]]] = {i: [(None,) * spec[-1]] * _BATCH_MAX for i, spec in self.nodes.items()}
-        self.last_start = dict.fromkeys(self.nodes, -2 * _BATCH_MAX)
         self.radio = defaultdict(dict)
         self.tick = 0
-        self._has_radios = any(kind.startswith('radio_') for kind, *_ in self.nodes.values())
+        self._radio_rx = tuple(rank[i] for i, spec in self.nodes.items() if spec[0] == 'radio_rx')
+        self._radio_tx = tuple((i, spec[2]) for i, spec in self.nodes.items() if spec[0] == 'radio_tx')
         self._rank = rank
         self._readers = defaultdict(list)
         for node in self.order:
@@ -219,7 +219,7 @@ class BatchReplay:
 
     def combinational_depth(self):
         """统计公开结果最长路径上的原生模拟节点，含导线网及转发节点。"""
-        if self.feedback_components or self._has_radios:
+        if self.feedback_components or self._radio_rx or self._radio_tx:
             raise ValueError('仅纯组合有线图可计算前馈深度')
         depths = {}
         for node in self.order:
@@ -232,17 +232,15 @@ class BatchReplay:
         start = self.tick
         stop = start + width
         external = {i: values[name] for name, i in self.inputs.items()}
-        if self._has_radios:
-            self._radio_batch(start, stop, external)
-        else:
-            self._wired_batch(start, stop, external)
+        self._update_batch(start, stop, external)
         self.tick = stop
         return [{name: external[idx] if idx in external else self.memory[idx][tick % _BATCH_MAX][0]
                  for name, idx in self.outputs.items()} for tick in range(start, stop)]
 
-    def _wired_batch(self, start, stop, external):
+    def _update_batch(self, start, stop, external):
         # 四个缓冲槽都没变化时，读者的结果与批长、槽位和更新顺序无关。
         queued = self._pending
+        queued.update(self._radio_rx)
         for source, value in external.items():
             if value != self._external.get(source):
                 queued.update(self._readers[source])
@@ -260,6 +258,10 @@ class BatchReplay:
             for tick in range(start, stop):
                 if op == 'literal':
                     result = (config,)
+                elif op == 'radio_rx':
+                    reading = tick - _RADIO_DELAY
+                    stamp, value = self.radio[config].get(reading % (2 * _RADIO_DELAY), (-1, None))
+                    result = (value if stamp == reading else None,)
                 else:
                     def read(src, port):
                         if src in external:
@@ -268,7 +270,8 @@ class BatchReplay:
                         return None if age > _BATCH_MAX else memory[src][(tick - age) % _BATCH_MAX][port]
 
                     signals = tuple(merge(read(src, port) for src, port in arg) for arg in args)
-                    result = signals if op == 'merge' else operate(op, signals, config if isinstance(config, int) else 0)
+                    result = signals if op in ('merge', 'radio_tx') else operate(
+                        op, signals, config if isinstance(config, int) else 0)
                 slots[tick % _BATCH_MAX] = result
             changed = slots != old
             if slots.count(slots[0]) != _BATCH_MAX:
@@ -282,34 +285,11 @@ class BatchReplay:
                         queued.add(reader)
                         heappush(heap, reader)
         self._last_width = stop - start
-
-    def _radio_batch(self, start, stop, external):
-        memory, previous = self.memory, self.last_start
-        # SignalBuffer 的逆序读取用两批起始刻之差修正槽位。
-        for i in self.order:
-            op, args, config, _ = self.nodes[i]
-            slots = memory[i]
+        # 无线延迟长于一批，可以在所有接收端读完旧值后统一发布。
+        for node, channel in self._radio_tx:
+            radio = self.radio[channel]
             for tick in range(start, stop):
-                if op == 'literal':
-                    result = (config,)
-                elif op == 'radio_rx':
-                    reading = tick - _RADIO_DELAY
-                    stamp, value = self.radio[config].get(reading % (2 * _RADIO_DELAY), (-1, None))
-                    result = (value if stamp == reading else None,)
-                else:
-                    def read(src, port):
-                        if src in external:
-                            return external[src]
-                        age = start - previous[src]
-                        return None if age > _BATCH_MAX else memory[src][(tick - age) % _BATCH_MAX][port]
-
-                    signals = tuple(merge(read(src, port) for src, port in arg) for arg in args)
-                    if op == 'radio_tx':
-                        radio = self.radio[config]
-                        address = tick % (2 * _RADIO_DELAY)
-                        stamp, value = radio.get(address, (-1, None))
-                        radio[address] = (tick, merge((value, signals[0])) if stamp == tick else signals[0])
-                        continue
-                    result = signals if op == 'merge' else operate(op, signals, config if isinstance(config, int) else 0)
-                slots[tick % _BATCH_MAX] = result
-            previous[i] = start
+                address = tick % (2 * _RADIO_DELAY)
+                stamp, value = radio.get(address, (-1, None))
+                signal = memory[node][tick % _BATCH_MAX][0]
+                radio[address] = (tick, merge((value, signal)) if stamp == tick else signal)

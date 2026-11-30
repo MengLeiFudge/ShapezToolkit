@@ -41,14 +41,19 @@ def split_rows(*, validity=False):
     return modules, links, rows
 
 
-def five_rows():
-    """拆出五层各列原色，公开二十个带色单格。"""
+def five_rows(*, include_raw=False):
+    """拆出五层各列原色，可同时引出五行原图形。"""
     reader, _ = compile_field_methods(_SOURCE, {f'q{q}': name for q, name in enumerate(_CORNERS)})
     read = Module(reader, ('Foundation_1x2', 0), input_side='W', rotate=True)
+    if include_raw:
+        model = _Netlist(reader)
+        model.outputs['raw'] = model.inputs['row']
+        model.methods['raw'] = '原色行直通'
+        read = _PhysicalModule(model, {'row': SHAPE}, dict.fromkeys(model.outputs, SHAPE), read.platform, rotate=True)
     modules, links, rows = split_rows()
     for z in reversed(range(5)):
         name = f'row{z}'
-        modules[name] = read if z else replace(read, input_side=None)
+        modules[name] = read if z or include_raw else replace(read, input_side=None)
         links.append((rows[z], (name, 'row')))
     return assemble(modules, tuple(links))
 
