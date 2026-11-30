@@ -1,0 +1,52 @@
+"""用板缝飞线连接尾部搜索调度和父帧存储。"""
+
+import argparse
+from pathlib import Path
+
+from . import _write_blueprint, ported_tail_frame_store, ported_tail_search_ctrl
+from .ported_auto_scan import _BITS
+from .ported_floor_overlay import trim_unused_wires, wire_in_place
+from .ported_floor_wires import orient
+from .ported_pin_enum import _timing
+
+
+def build():
+    """合装共用八相位接口的调度器与三层帧存储。"""
+    control = orient(ported_tail_search_ctrl.build())
+    frames = orient(ported_tail_frame_store.build())
+    parts = {'control': (*control, (0, 0)), 'frames': (*frames, (0, 10))}
+    frames[1]['observe'].update({name: frames[1]['inputs'][name] for name in (*_BITS, 'enable', 'capture',
+                                                                             'write_depth', 'read_depth')})
+    nets = {(None, name): [('control', name), ('frames', name)] for name in _BITS}
+    for source, sink in (('frame_enable', 'enable'), ('capture', 'capture'), ('write_depth', 'write_depth'),
+                         ('read_depth', 'read_depth')):
+        nets['control', source] = [('frames', sink)]
+    for name in ('frame_valid', *ported_tail_frame_store.CURSORS):
+        nets['frames', name] = [('control', name)]
+    for z in range(5):
+        nets['control', f'node_row{z}'] = [('frames', f'target_row{z}')]
+        nets['frames', f'parent_target{z}'] = [('control', f'parent_target{z}')]
+    published = {('frames', name): name for name in ('frame_valid', *ported_tail_frame_store.CURSORS,
+                                                     *(f'parent_target{z}' for z in range(5)))}
+    bp, report = wire_in_place(parts, nets, published, (-2, -2, 26, 18), blank_cost=2,
+                               route_attempts=96, check_single_input=True)
+    bp, report = trim_unused_wires(bp, report)
+    cuts = tuple(f'control_{name}' for name in control[1]['feedback_cuts'])
+    report.update(component='tail-search-control-linked', phases=control[1]['phases'], feedback_cuts=cuts,
+                  feedback_cut_min_nodes=32,
+                  clock=_timing(bp, report | {'observe': {name: report['observe'][name] for name in cuts}}))
+    return bp, report
+
+
+def main():
+    parser = argparse.ArgumentParser(description='导出已接父帧存储的有线尾部搜索控制')
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        _write_blueprint(*build(), args.output)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+
+
+if __name__ == '__main__':
+    main()

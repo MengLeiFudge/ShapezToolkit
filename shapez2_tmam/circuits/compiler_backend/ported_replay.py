@@ -112,16 +112,25 @@ def _reverse_across_registers(group, dependencies, registers):
 class BatchReplay:
     """每批推进 1～4 信号刻，支持原生飞线、本地缓冲和无线历史。"""
 
-    def __init__(self, blueprint, report, *, seed=0, adversarial=False, feedback_cuts=()):
+    def __init__(self, blueprint, report, *, seed=0, adversarial=False, feedback_cuts=(), feedback_cut_min_nodes=512):
         wiring = Wiring(blueprint['BP'])
         self.inputs = {name: _index(wiring, i, p) for name, (i, p) in report['inputs'].items()}
         outputs = {**report['outputs'], **report.get('observe', {})}
         paired = {sender: receiver for receiver, sender in wiring.short_ports.items()}
-        self.outputs = {name: paired.get(index, index) for name, (i, p) in outputs.items()
-                        for index in (_index(wiring, i, p),)}
+        offset = len(wiring.entries)
+
+        def output_index(index):
+            wires = wiring.pins[index][2]
+            if wires:
+                roots = {wiring._find(pin) for pin in wires}
+                if len(roots) != 1:
+                    raise ValueError(f'观察点 {wiring.sites[index]} 跨多条导线网')
+                return offset + roots.pop()
+            return paired.get(index, index)
+
+        self.outputs = {name: output_index(_index(wiring, i, p)) for name, (i, p) in outputs.items()}
         external = set(self.inputs.values())
         networks = {wiring._find(pin) for pins in wiring.pins.values() for pin in pins[2]}
-        offset = len(wiring.entries)
         self.nodes: dict[int, _Node] = {offset + net: ('merge', (tuple(wiring.drivers[net]),), 0, 1)
                       for net in networks if wiring.drivers[net]}
         shorts = set(wiring.short_ports)
@@ -175,7 +184,7 @@ class BatchReplay:
             if not adversarial:
                 order.extend(rng.sample(group, len(group)))
                 continue
-            cuts = registers.intersection(group) if len(group) > 512 else set()
+            cuts = registers.intersection(group) if len(group) > max(16, feedback_cut_min_nodes) else set()
             if not cuts:
                 order.extend(_most_backward(group, self.dependencies))
                 continue

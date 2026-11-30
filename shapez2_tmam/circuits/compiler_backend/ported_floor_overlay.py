@@ -229,7 +229,7 @@ class _Floor:
                         for axis in range(8, 12):
                             yield cost + 0.06 * level + 0.01 * abs(axis - 9), index, tile, side, axis, level, adjacent
 
-    def public(self, net, name, references, tree=None):
+    def public(self, net, name, references, tree=None, *, goal=None):
         # 输入沿外缘选凹口。输出先尝试从已有主干直接引出。
         receive = tree is None
         indices = range(len(self.platforms)) if receive else sorted(tree)
@@ -241,6 +241,25 @@ class _Floor:
                 continue
             if not receive and not self.local(net, pad, tree[index], trial[index]):
                 continue
+            if receive and goal is not None:
+                previous = self.routers.get(index)
+                self.routers[index] = trial[index]
+                self.roots[net, index] = key
+                was_reserved = adjacent in self.reserved
+                self.reserved.add(adjacent)
+                try:
+                    self.route(net, {index: pad}, goal)
+                except ValueError:
+                    if previous is None:
+                        del self.routers[index]
+                    else:
+                        self.routers[index] = previous
+                    del self.roots[net, index]
+                    if not was_reserved:
+                        self.reserved.remove(adjacent)
+                    continue
+                self.inputs[name] = index, pin
+                return index, pad
             self.routers.update(trial)
             self.reserved.add(adjacent)
             if receive:
@@ -425,7 +444,7 @@ def _measure(wiring, report):
 
 
 def wire_in_place(components, nets, published, bounds, *, blank_cost, existing_docks=False, route_attempts=21,
-                  route_first=()):
+                  route_first=(), check_single_input=False):
     """接通组件端口。以 ``(None, name)`` 作源的网从外框取公开输入。"""
     floor = _Floor(components, bounds, blank_cost, existing_docks, route_attempts)
     nets, published = nets.copy(), published.copy()
@@ -487,7 +506,10 @@ def wire_in_place(components, nets, published, bounds, *, blank_cost, existing_d
         if net in roots:
             index, pad = roots[net]
         else:
-            index, pad = floor.public(net, source[1], [door[2] for door in doors])
+            goal = doors[0] if check_single_input and len(doors) == 1 else None
+            index, pad = floor.public(net, source[1], [door[2] for door in doors], goal=goal)
+            if goal is not None:
+                doors.clear()
         tree = {index: pad}
         while doors:
             def distance(door):
