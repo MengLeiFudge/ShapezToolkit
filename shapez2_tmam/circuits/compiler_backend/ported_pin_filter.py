@@ -119,9 +119,7 @@ def build():
     return _assemble(_parts(), _PLACEMENT, (-1, -1, 22, 14))
 
 
-def link(hub, filters):
-    """将两类 Pin 请求、扫描输入和返回短距端口实接到共享枢纽。"""
-    parts = {'filter': (*orient(filters), (0, 0)), 'hub': (*orient(hub, 1), (25, 6))}
+def hub_connections():
     nets = {('filter', f'{name}_req'): [('hub', f'{name}_req')] for name in ('pin_img', 'pin_desc')}
     for z in _ROWS:
         nets['filter', f'live{z}'] = [('hub', f'pin_img_row{z}')]
@@ -137,7 +135,13 @@ def link(hub, filters):
         name = wire[0][1]
         return next((i for i, prefix in enumerate(priority) if name.startswith(prefix)), len(priority))
 
-    nets = dict(sorted(nets.items(), key=rank))
+    return dict(sorted(nets.items(), key=rank))
+
+
+def link(hub, filters):
+    """将两类 Pin 请求、扫描输入和返回短距端口实接到共享枢纽。"""
+    parts = {'filter': (*orient(filters), (0, 0)), 'hub': (*orient(hub, 1), (25, 6))}
+    nets = hub_connections()
     for (module, name) in nets:
         parts[module][1]['observe'][name] = parts[module][1]['outputs'][name]
     first = tuple((None, f's_row{z}') for z in _ROWS)

@@ -23,23 +23,23 @@ _FILTERED = {
 }
 
 
+def _initial_logic(c, p):
+    def all_of(values):
+        a, b, d, e = values
+        return _gate(c, 'And', _gate(c, 'And', a, b), _gate(c, 'And', d, e))
+
+    valid = all_of(c.add('LogicGateCompare', value, Literal(None), config='Bg==') for value in p.values())
+    zero = all_of(p.values())
+    branches = (_gate(c, 'If', Literal(3), _gate(c, 'Not', valid)),
+                _gate(c, 'If', Literal(2), zero),
+                _gate(c, 'If', Literal(0), _gate(c, 'And', valid, _gate(c, 'Not', zero))))
+    c.aliases.append(branches)
+    return {'mode': branches[0]}
+
+
 def _initial():
     names = tuple(f'status{q}' for q in range(4))
-
-    def make(c, p):
-        def all_of(values):
-            a, b, d, e = values
-            return _gate(c, 'And', _gate(c, 'And', a, b), _gate(c, 'And', d, e))
-
-        valid = all_of(c.add('LogicGateCompare', value, Literal(None), config='Bg==') for value in p.values())
-        zero = all_of(p.values())
-        branches = (_gate(c, 'If', Literal(3), _gate(c, 'Not', valid)),
-                    _gate(c, 'If', Literal(2), zero),
-                    _gate(c, 'If', Literal(0), _gate(c, 'And', valid, _gate(c, 'Not', zero))))
-        c.aliases.append(branches)
-        return {'mode': branches[0]}
-
-    model = _model(names, make)
+    model = _model(names, _initial_logic)
     model.lane_nets = ()
     return _place(model, {name: (8 + q, 0) for q, name in enumerate(names)}, {'mode': (8, 0)},
                   stride=2, front=2, lanes=_LANES[1], aligned=False)

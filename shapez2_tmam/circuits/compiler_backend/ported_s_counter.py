@@ -51,19 +51,24 @@ def _clock():
     return model, ins, out
 
 
-def _bank(c, p, out, links, name, initial, update):
+def _bank(c, p, out, links, name, initial, update, *, restore=False):
     def pick(*terms):
         choices = tuple(_gate(c, 'If', value, enable) for value, enable in terms)
         c.aliases.append(choices)
         return choices[0]
 
     a, b = p[f'a_{name}'], p[f'b_{name}']
-    out[f'held_{name}'] = pick((initial, p['reset']), (a, p['a_keep']), (b, p['a_load']))
+    reset = p['reset']
+    if restore:
+        # 保持刚接通且 A 尚未驱动时，给保持回路补一次复位值。
+        n = CornerProgram(c)
+        reset = n.or_(reset, n.and_(p['a_keep'], _eq(c, a, Literal(None))))
+    out[f'held_{name}'] = pick((initial, reset), (a, p['a_keep']), (b, p['a_load']))
     out[f'pending_{name}'] = pick((b, p['b_keep']), (update, p['b_load']))
     links.update({f'a_{name}': f'held_{name}', f'b_{name}': f'pending_{name}'})
 
 
-def _digit():
+def _digit(shared=False):
     c = Circuit()
     p = _inputs(c, (*_BANK, 'lower', 'upper', 'step', 'a_count', 'b_count', 'end'))
     n = CornerProgram(c)
@@ -73,27 +78,28 @@ def _digit():
     c.aliases.append(steps)
     update = _choose(c, p['step'], _choose(c, full, p['lower'], steps[0]), old)
     out, feedback = {'carry': n.and_(p['step'], full)}, {}
-    _bank(c, p, out, feedback, 'count', p['lower'], update)
+    _bank(c, p, out, feedback, 'count', p['lower'], update, restore=shared)
     out = {'count': out['held_count'], **out, 'end': p['end']}
     model = _Netlist.from_circuit(c, p, out, feedback=feedback)
     model.feedback_nets = frozenset(model.live)
     model.outputs.update({name: model.inputs[name] for name in _BANK})
     ins = _BANK_SITES | {'step': _CARRY, 'lower': Notch(28, 2, 0, 'N'), 'upper': Notch(29, 2, 0, 'N'),
                          'end': Notch(37, *_END_SITE, 'E')}
-    return model, ins, _BANK_SITES | {'carry': _CARRY, 'count': Notch(8, 17, 0, 'S'), 'end': Notch(2, *_END_SITE, 'W')}
+    count = Notch(10, 2, 1, 'N') if shared else Notch(8, 17, 0, 'S')
+    return model, ins, _BANK_SITES | {'carry': _CARRY, 'count': count, 'end': Notch(2, *_END_SITE, 'W')}
 
 
-def _terminal():
+def _terminal(shared=False):
     c = Circuit()
     p = _inputs(c, (*_BANK, 'carry', 'a_end', 'b_end'))
     out, feedback = {}, {}
-    _bank(c, p, out, feedback, 'end', Literal(0), _gate(c, 'Or', p['a_end'], p['carry']))
+    _bank(c, p, out, feedback, 'end', Literal(0), _gate(c, 'Or', p['a_end'], p['carry']), restore=shared)
     out['exhausted'] = out['held_end']
     return (_Netlist.from_circuit(c, p, out, feedback=feedback), _BANK_SITES | {'carry': _CARRY},
             {'exhausted': Notch(2, *_END_SITE, 'W')})
 
 
-def _control():
+def _control(shared=False):
     c = Circuit()
     p = _inputs(c, (*_BANK, 'initial', 'end', 'next_mode', 'next_ack', 'a_mode', 'b_mode', 'a_ack', 'b_ack'))
     n = CornerProgram(c)
@@ -102,19 +108,24 @@ def _control():
     out = {'ready': n.and_(_eq(c, mode, _READY), n.not_(exhausted)),
            'exhausted': exhausted, 'step': _eq(c, mode, _STEP)}
     feedback = {}
-    _bank(c, p, out, feedback, 'mode', p['initial'], p['next_mode'])
+    _bank(c, p, out, feedback, 'mode', p['initial'], p['next_mode'], restore=shared)
     _bank(c, p, out, feedback, 'ack', Literal(1), p['next_ack'])
     out.update(mode=out['held_mode'], ack=out['held_ack'])
+    if shared:
+        out['request_exhausted'] = exhausted
     model = _Netlist.from_circuit(c, p, out, feedback=feedback)
     model.feedback_nets = frozenset(model.live)
     ins = {name: _vertical(name, 'N') for name in (*_BANK, 'end')} | {
-        'initial': Notch(17, 8, 0, 'E'), 'next_mode': _HANDSHAKE['next_mode'], 'next_ack': _HANDSHAKE['next_ack']}
+        'initial': Notch(17, 8, 0, 'E'),
+        'next_mode': _HANDSHAKE['next_mode'], 'next_ack': _HANDSHAKE['next_ack']}
     out = {'ready': Notch(9, 17, 0, 'S'), 'exhausted': Notch(10, 17, 0, 'S'), 'step': _vertical('step', 'N'),
            **{name: Notch(2, *_HANDSHAKE[name], 'W') for name in ('mode', 'ack')}}
+    if shared:
+        out['request_exhausted'] = Notch(2, 10, 0, 'W')
     return model, ins, out
 
 
-def _choices(filtered):
+def _choices(filtered, shared):
     def decide(c, p):
         n = CornerProgram(c)
         new = _eq(c, p['mode'], _NEW)
@@ -123,15 +134,31 @@ def _choices(filtered):
         confirmed = n.and_(ready, n.and_(p['ack'], p['advance']))
         hold = _choose(c, confirmed, _STEP, p['mode'])
         inspect = _choose(c, n.and_(p['addition'], p['support']), _READY, _STEP) if filtered else _READY
+        if shared:
+            inspect = _choose(c, p['support_ready'], inspect, _NEW)
         settle = _choose(c, new, inspect, _choose(c, step, _NEW, hold))
         rearm = n.or_(n.not_(p['advance']), n.and_(p['ack'], n.not_(confirmed)))
-        return {'next_mode': settle, 'next_ack': rearm}
-    model = _model(('mode', 'ack', 'advance') + (('addition', 'support') if filtered else ()), decide)
+        out = {'next_mode': settle, 'next_ack': rearm}
+        if shared:
+            active = n.and_(p['enable'], p['armed'])
+            available = n.not_(p['exhausted'])
+            out['s_req'] = n.and_(active, available, new)
+        return out
+
+    names = ('mode', 'ack', 'advance') + (('addition', 'support') if filtered else ())
+    model = _model(names + (('support_ready', 'enable', 'armed', 'exhausted') if shared else ()), decide)
     model.feedback_nets = frozenset(model.live)
-    ins = {name: Notch(17, *_HANDSHAKE[name], 'E') for name in ('mode', 'ack')} | {'advance': (8, 0)}
+    east = 37 if shared else 17
+    ins = {name: Notch(east, *_HANDSHAKE[name], 'E') for name in ('mode', 'ack')} | {'advance': (8, 0)}
     if filtered:
         ins.update(addition=Notch(8, 17, 0, 'S'), support=Notch(9, 17, 0, 'S'))
-    return model, ins, {name: _HANDSHAKE[name] for name in ('next_mode', 'next_ack')}
+    outs: dict[str, tuple[int, int] | Notch] = {name: _HANDSHAKE[name] for name in ('next_mode', 'next_ack')}
+    if shared:
+        ins['support_ready'] = Notch(28, 17, 0, 'S')
+        ins.update({name: Notch(8 + i, 2, 0, 'N') for i, name in enumerate(('enable', 'armed'))})
+        ins['exhausted'] = Notch(east, 10, 0, 'E')
+        outs['s_req'] = Notch(11, 2, 0, 'N')
+    return model, ins, outs
 
 
 def _place(spec, width, lanes, stride, front, aligned):
@@ -143,16 +170,24 @@ def _place(spec, width, lanes, stride, front, aligned):
                            align_columns=aligned, route_budget=950))
 
 
-def build_counter(filtered=False):
+def build_counter(filtered=False, *, shared=False):
     """两组寄存器交替装载，依次提交 q3 到 q0 的进位。"""
-    digit = _place(_digit(), 2, _LANES[1], 1, 2, False)
+    digit = _place(_digit(shared), 2, _LANES[3 if shared else 1], 1, 2, False)
     clock = _place(_clock(), 2, _LANES[2], 4, 0, False)
-    final = _place(_terminal(), 1, _LANES[1], 1, 2, False)
-    control = _place(_control(), 1, (*_LANES[1], (14, 2)), 3, 4, True)
-    choice = _place(_choices(filtered), 1, _LANES[0 if filtered else 1], 2 if filtered else 1,
-                    3 if filtered else 2, False)
+    final = _place(_terminal(shared), 1, _LANES[1], 1, 0 if shared else 2, False)
+    control = _place(_control(shared), 1, (*_LANES[1], (14, 2)), 3, 4, True)
+    width, lanes, stride, front = (2, _LANES[2], 1, 0) if shared else (
+        (1, _LANES[0], 2, 3) if filtered else (1, _LANES[1], 1, 2)
+    )
+    choice = _place(_choices(filtered, shared), width, lanes, stride, front, False)
+    if shared:
+        control[1]['observe'] = {
+            'next_mode': control[1]['inputs']['next_mode'],
+            'register_exhausted': control[1]['outputs']['request_exhausted'],
+            **{f'register_{name}': control[1]['outputs'][name] for name in ('mode', 'ack')},
+        }
     parts = {'clock': (*clock, (1, 0)), 'end': (*final, (11, 0)),
-             'state': (*control, (1, 1)), 'choice': (*choice, (0, 1))}
+             'state': (*control, (1, 1)), 'choice': (*choice, (-1 if shared else 0, 1))}
     parts.update({f'digit{q}': (*digit, (3 + 2 * (3 - q), 0)) for q in range(4)})
     chain = ('clock', 'digit3', 'digit2', 'digit1', 'digit0', 'end')
     links = []
@@ -163,14 +198,22 @@ def build_counter(filtered=False):
     links.extend(('clock', f'south_{name}', 'state', name) for name in _BANK)
     links.extend((('clock', 'end', 'state', 'end'), ('state', 'step', 'clock', 'step')))
     links.extend(('state', n, 'choice', n) for n in ('mode', 'ack'))
+    if shared:
+        links.append(('state', 'request_exhausted', 'choice', 'exhausted'))
     links.extend(('choice', n, 'state', n) for n in ('next_mode', 'next_ack'))
     bp, report = join_components(parts, links)
-    report['inputs'] = {n.removeprefix('clock_').removeprefix('choice_').removeprefix('state_'): port
-                        for n, port in report['inputs'].items()}
+    request_inputs = {'choice_enable': 'request_enable', 'choice_armed': 'request_armed'}
+    report['inputs'] = {
+        request_inputs.get(name, name.removeprefix('clock_').removeprefix('choice_').removeprefix('state_')): port
+        for name, port in report['inputs'].items()
+    }
     outputs = report['outputs']
     report['outputs'] = {n: outputs[f'state_{n}'] for n in ('ready', 'exhausted')} | {
         f'count{q}': outputs[f'digit{q}_count'] for q in range(4)}
-    report['observe'] = {f'register{q}': report['outputs'][f'count{q}'] for q in range(4)}
+    report['observe'].update({f'register{q}': report['outputs'][f'count{q}'] for q in range(4)})
     if filtered:
         report['observe'].update({f'sampled_{name}': report['inputs'][name] for name in ('addition', 'support')})
+    if shared:
+        report['outputs']['s_req'] = outputs['choice_s_req']
+        report['observe']['sampled_support_ready'] = report['inputs']['support_ready']
     return bp, report
