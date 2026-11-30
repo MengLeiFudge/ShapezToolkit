@@ -13,24 +13,33 @@ import typst
 
 ROOT = Path(__file__).resolve().parent
 THEORY_DIR = ROOT.parent / "theory"
-PAPER_TITLES = (
-    ("01-model-and-stability", "I", "一", "模型、不变量与稳定性分界", "Model-Invariants-and-Stability"),
-    ("02-four-quadrants", "II", "二", "四象限合成：四层、五层与任意高度", "Four-Quadrant-Synthesis"),
-    ("03-six-quadrants-4l", "III", "三", "六象限四层的无目录完整合成", "Six-Quadrant-Four-Layer-Synthesis"),
-    ("04-six-quadrants-5l", "IV", "四", "六象限五层的结构压缩与完整判定", "Six-Quadrant-Five-Layer-Synthesis"),
-    ("05-general-synthesis", "V", "五", "任意象限与任意高度的分层合成", "General-Quadrant-Height-Synthesis"),
-    ("06-cascades-and-forced-words", "VI", "六", "重复下落级联与全局强制工序", "Cascades-and-Forced-Words"),
-    ("07-alternating-reductions", "VII", "七", "交替重排、正规形与多窗口参数族", "Alternating-Reductions-and-Windows"),
-    ("08-landing-and-capacity-bounds", "VIII", "八", "落地记录与空间容量下界", "Landing-Records-and-Capacity-Bounds"),
+ZH_PAPER_TITLES = (
+    ("01-model-and-stability", "I", "一", "游戏物理规则与求解器底座"),
+    ("02-four-quadrants", "II", "二", "方形全图形：4分4层、4分5层与任意层"),
+    ("03-six-quadrants-4l", "III", "三", "六边形普通模式（6分4层）：三列释放与无目录求解"),
+    ("04-six-quadrants-5l", "IV", "四", "六边形五层（6分5层）：悬空无针环与完整判定"),
+    ("05-general-synthesis", "V", "五", "任意象限与任意层总纲：全景地图与通用框架"),
+    ("06-wide-frontiers", "VI", "六", "任意宽度的深水区：四层条带、五层绕环与六层外柱"),
+    ("07-cascades-and-bounds", "VII", "七", "极限机制与操作下界奇观"),
+)
+EN_PAPER_TITLES = (
+    ("01-model-and-stability", "I", "一", "Model-Invariants-and-Stability"),
+    ("02-four-quadrants", "II", "二", "Four-Quadrant-Synthesis"),
+    ("03-six-quadrants-4l", "III", "三", "Six-Quadrant-Four-Layer-Synthesis"),
+    ("04-six-quadrants-5l", "IV", "四", "Six-Quadrant-Five-Layer-Synthesis"),
+    ("05-general-synthesis", "V", "五", "General-Quadrant-Height-Synthesis"),
+    ("06-cascades-and-forced-words", "VI", "六", "Cascades-and-Forced-Words"),
+    ("07-alternating-reductions", "VII", "七", "Alternating-Reductions-and-Windows"),
+    ("08-landing-and-capacity-bounds", "VIII", "八", "Landing-Records-and-Capacity-Bounds"),
 )
 PAPERS = {
     "zh": {
-        f"{stem}.md": (f"TMAM理论{roman}-{zh}.pdf", f"Shapez 2 TMAM 形式化理论系列 · 第{number}篇")
-        for stem, roman, number, zh, _ in PAPER_TITLES
+        f"{stem}.md": (f"TMAM理论{roman}-{zh}.pdf", f"Shapez 2 TMAM 图解与算法系列 · 第{number}篇")
+        for stem, roman, number, zh in ZH_PAPER_TITLES
     },
     "en": {
         f"{stem}.md": (f"TMAM-Theory-{roman}-{en}.pdf", f"Shapez 2 TMAM Formal Theory Series · Paper {roman}")
-        for stem, roman, _, _, en in PAPER_TITLES
+        for stem, roman, _, en in EN_PAPER_TITLES
     },
 }
 
@@ -678,17 +687,340 @@ def _render_table(rows: list[list[str]], lang: str) -> str:
     return "\n".join(lines)
 
 
-def _render_code_block(code_lines: list[str], lang: str) -> str:
-    """将网格示意或伪代码框渲染为等宽居中/缩进学术代码框。"""
-    body = "\n".join(code_lines).rstrip()
+def _shapegrid_cell_style(token: str) -> tuple[str, str, str, str, bool]:
+    """返回 (fill, stroke, text_color, display_label, used_key) 描述单元格颜色样式。"""
+    alert = False
+    raw = token.strip()
+    if raw.endswith("!") and len(raw) > 1:
+        alert = True
+        raw = raw[:-1]
+    elif raw.startswith("!") and len(raw) > 1:
+        alert = True
+        raw = raw[1:]
+
+    if raw in (".", "--", "_"):
+        return ('rgb("#F8FAFC")', '0.45pt + rgb("#CBD5E1")', 'rgb("#94A3B8")', "·", "empty")
+    if raw in ("X", "x", "Cx", "cx", "×"):
+        return (
+            'rgb("#FEE2E2")',
+            '(paint: rgb("#DC2626"), thickness: 0.85pt, dash: "dashed")',
+            'rgb("#991B1B")',
+            "×",
+            "shatter",
+        )
+    if raw in ("?", "??"):
+        return (
+            'rgb("#F1F5F9")',
+            '(paint: rgb("#64748B"), thickness: 0.75pt, dash: "dotted")',
+            'rgb("#475569")',
+            "?",
+            "unknown",
+        )
+    if raw in ("*", "A"):
+        stroke = '1.15pt + rgb("#DC2626")' if alert else '0.85pt + rgb("#DB2777")'
+        return ('rgb("#FCE7F3")', stroke, 'rgb("#831843")', raw, "anchor")
+    if raw in ("M", "N*", "N'"):
+        stroke = '1.15pt + rgb("#DC2626")' if alert else '0.85pt + rgb("#0D9488")'
+        return ('rgb("#CCFBF1")', stroke, 'rgb("#115E59")', raw, "normal_alt")
+    if raw.startswith("C") or raw.startswith("c"):
+        stroke = '1.15pt + rgb("#DC2626")' if alert else '0.85pt + rgb("#D97706")'
+        return ('rgb("#FEF3C7")', stroke, 'rgb("#92400E")', raw, "crystal")
+    if raw.startswith("P") or raw.startswith("p"):
+        stroke = '1.15pt + rgb("#DC2626")' if alert else '0.85pt + rgb("#9333EA")'
+        return ('rgb("#F3E8FF")', stroke, 'rgb("#581C87")', raw, "pin")
+    stroke = '1.15pt + rgb("#DC2626")' if alert else '0.8pt + rgb("#2563EB")'
+    return ('rgb("#DBEAFE")', stroke, 'rgb("#1E3A8A")', raw, "normal")
+
+
+def _parse_shapegrid_panel(panel_lines: list[str]) -> dict[str, object]:
+    """解析单个 shapegrid 面板定义（title/cols/rows/note）。"""
+    title: str | None = None
+    note: str | None = None
+    cols_spec: list[str] | None = None
+    rows: list[tuple[str, list[str]]] = []
+    for raw_line in panel_lines:
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("title:"):
+            title = stripped.split(":", 1)[1].strip()
+        elif stripped.startswith("note:"):
+            note = stripped.split(":", 1)[1].strip()
+        elif stripped.startswith("cols:"):
+            cval = stripped.split(":", 1)[1].strip()
+            cols_spec = [] if cval.lower() == "none" else cval.split()
+        elif ":" in stripped:
+            label_part, cells_part = stripped.split(":", 1)
+            rows.append((label_part.strip(), cells_part.split()))
+        else:
+            rows.append(("", stripped.split()))
+    return {"title": title, "note": note, "cols": cols_spec, "rows": rows}
+
+
+def _render_shapegrid(code_lines: list[str], lang: str) -> str:
+    """将 ```shapegrid 块渲染为彩色向量格网与多步流程图。"""
+    caption: str | None = None
+    show_legend = True
+    items: list[tuple[str, object]] = []
+    buf: list[str] = []
+
+    def _flush_panel() -> None:
+        nonlocal buf
+        if any(line.strip() for line in buf):
+            items.append(("panel", _parse_shapegrid_panel(buf)))
+        buf = []
+
+    for raw_line in code_lines:
+        stripped = raw_line.strip()
+        if not buf and stripped.startswith("caption:"):
+            caption = stripped.split(":", 1)[1].strip()
+            continue
+        if not buf and stripped.startswith("legend:"):
+            show_legend = stripped.split(":", 1)[1].strip().lower() not in ("off", "false", "no", "none")
+            continue
+        if stripped == "---":
+            _flush_panel()
+            continue
+        if stripped.startswith("===>"):
+            _flush_panel()
+            items.append(("arrow", stripped[4:].strip()))
+            continue
+        buf.append(raw_line)
+    _flush_panel()
+
+    if not items:
+        return ""
+
+    inline = partial(render_inline, lang=lang)
+    used_keys: set[str] = set()
+    used_seam = False
+    rendered_tokens: list[tuple[str, float, str]] = []
+
+    for kind, payload in items:
+        if kind == "arrow":
+            alabel = str(payload)
+            est_w = max(34.0, 14.0 + len(alabel) * 7.2)
+            label_part = f"#text(size: 7.8pt, fill: rgb(\"#475569\"))[{inline(alabel)}]\n    #v(-0.25em)\n" if alabel else ""
+            arrow_typst = (
+                f"box(width: {est_w:.1f}pt)[#align(center)[\n"
+                f"  #set par(first-line-indent: 0em, leading: 0.4em)\n"
+                f"  {label_part}"
+                f"  #text(size: 11pt, fill: rgb(\"#2563EB\"), weight: \"bold\")[→]\n"
+                f"]]"
+            )
+            rendered_tokens.append(("arrow", est_w, arrow_typst))
+            continue
+
+        panel = payload  # type: ignore[assignment]
+        rows: list[tuple[str, list[str]]] = panel["rows"]  # type: ignore[index]
+        cols_spec: list[str] | None = panel["cols"]  # type: ignore[index]
+        if not rows:
+            continue
+
+        # 确定最长列模式（含切缝 |）
+        template_tokens = cols_spec if cols_spec else rows[0][1]
+        if not template_tokens:
+            template_tokens = rows[0][1]
+        max_cell_len = max(
+            (len(tok.strip("!")) for _, rtoks in rows for tok in rtoks if tok != "|"),
+            default=1,
+        )
+        cell_w = 18.0 if max_cell_len <= 2 else 23.0
+        cell_h = 16.5
+        seam_w = 6.0
+        has_row_label = any(lbl for lbl, _ in rows)
+        lbl_w = 17.5 if has_row_label else 0.0
+
+        # 根据行与 cols 计算标准列宽度列表
+        col_widths: list[str] = []
+        est_grid_w = 0.0
+        if has_row_label:
+            col_widths.append(f"{lbl_w}pt")
+            est_grid_w += lbl_w
+        for tok in template_tokens:
+            if tok == "|":
+                col_widths.append(f"{seam_w}pt")
+                est_grid_w += seam_w
+                used_seam = True
+            else:
+                col_widths.append(f"{cell_w}pt")
+                est_grid_w += cell_w
+
+        grid_cells: list[str] = []
+        # 列头标签
+        if cols_spec:
+            if has_row_label:
+                grid_cells.append("[]")
+            for ctok in cols_spec:
+                if ctok == "|":
+                    grid_cells.append(
+                        f'[#box(width: {seam_w}pt, height: 11pt)[#align(center)[#line(angle: 90deg, length: 11pt, stroke: (paint: rgb("#DC2626"), thickness: 0.9pt, dash: "dashed"))]]]'
+                    )
+                else:
+                    grid_cells.append(
+                        f'[#align(center + bottom)[#text(size: 7.2pt, fill: rgb("#64748B"))[{escape_typst_text(ctok)}]]]'
+                    )
+
+        # 数据行
+        for rlabel, rtoks in rows:
+            if has_row_label:
+                grid_cells.append(
+                    f'[#box(height: {cell_h}pt)[#align(right + horizon)[#text(size: 7.4pt, fill: rgb("#64748B"), weight: "bold")[{escape_typst_text(rlabel)}]]]]'
+                )
+            for idx_tok, rtok in enumerate(rtoks):
+                if rtok == "|":
+                    used_seam = True
+                    grid_cells.append(
+                        f'[#box(width: {seam_w}pt, height: {cell_h}pt)[#align(center)[#line(angle: 90deg, length: {cell_h}pt, stroke: (paint: rgb("#DC2626"), thickness: 1pt, dash: "dashed"))]]]'
+                    )
+                    continue
+                fill, stroke, fg, disp, key = _shapegrid_cell_style(rtok)
+                used_keys.add(key)
+                grid_cells.append(
+                    f'[#box(width: {cell_w}pt, height: {cell_h}pt, fill: {fill}, stroke: {stroke}, radius: 2pt)[#align(center + horizon)[#text(size: 7.8pt, fill: {fg}, weight: "bold")[{escape_typst_text(disp)}]]]]'
+                )
+            # 若该行比模板少格，补空格以免 Typst 错列
+            if len(rtoks) < len(template_tokens):
+                for _ in range(len(template_tokens) - len(rtoks)):
+                    grid_cells.append("[]")
+
+        title_part = (
+            f'  #text(size: 8.4pt, weight: "bold", fill: rgb("#1E293B"))[{inline(str(panel["title"]))}]\n  #v(0.25em)\n'
+            if panel["title"]
+            else ""
+        )
+        note_part = (
+            f'\n  #v(0.25em)\n  #text(size: 7.8pt, fill: rgb("#475569"))[{inline(str(panel["note"]))}]'
+            if panel["note"]
+            else ""
+        )
+        panel_typst = (
+            f'box(inset: (x: 6pt, y: 5pt), fill: white, stroke: 0.5pt + rgb("#E2E8F0"), radius: 3pt)[#align(center)[\n'
+            f'  #set par(first-line-indent: 0em, leading: 0.45em)\n'
+            f'{title_part}'
+            f'  #grid(columns: ({", ".join(col_widths)}), row-gutter: 1.5pt, column-gutter: 1.5pt,\n'
+            f'    {", ".join(grid_cells)}\n'
+            f'  ){note_part}\n'
+            f']]'
+        )
+        est_panel_w = est_grid_w + 18.0 + max(len(template_tokens) - 1, 0) * 1.5
+        rendered_tokens.append(("panel", est_panel_w, panel_typst))
+
+    # 按 425pt 行宽预算自动换行排列多步面板
+    max_row_w = 425.0
+    rows_of_items: list[list[str]] = []
+    curr_row: list[str] = []
+    curr_w = 0.0
+    for tk_kind, tk_w, tk_typst in rendered_tokens:
+        gap = 6.0 if curr_row else 0.0
+        if curr_row and tk_kind == "panel" and curr_w + gap + tk_w > max_row_w:
+            rows_of_items.append(curr_row)
+            curr_row = [tk_typst]
+            curr_w = tk_w
+        else:
+            curr_row.append(tk_typst)
+            curr_w += gap + tk_w
+    if curr_row:
+        rows_of_items.append(curr_row)
+
+    body_rows = [
+        f'  #align(center)[#grid(columns: ({", ".join(["auto"] * len(r))}), align: horizon, column-gutter: 5pt, {", ".join(f"[#{item}]" for item in r)})]'
+        for r in rows_of_items
+    ]
+
+    legend_parts: list[str] = []
+    if show_legend:
+        if "normal" in used_keys:
+            legend_parts.append("N Normal" if lang == "en" else "N 普通角")
+        if "normal_alt" in used_keys:
+            legend_parts.append("M Group 2" if lang == "en" else "M 异组角")
+        if "crystal" in used_keys:
+            legend_parts.append("C Crystal" if lang == "en" else "C 晶体")
+        if "shatter" in used_keys:
+            legend_parts.append("× Shattered" if lang == "en" else "× 碎晶")
+        if "pin" in used_keys:
+            legend_parts.append("P Pin" if lang == "en" else "P 针")
+        if "anchor" in used_keys:
+            legend_parts.append("* Anchor" if lang == "en" else "* 目标锚点")
+        if "unknown" in used_keys:
+            legend_parts.append("? Open" if lang == "en" else "? 待定")
+        if "empty" in used_keys:
+            legend_parts.append("· Empty" if lang == "en" else "· 空格")
+        if used_seam:
+            legend_parts.append("┆ Seam" if lang == "en" else "┆ 切缝")
+
+    legend_head = "Legend: " if lang == "en" else "图例："
+    legend_typst = (
+        f'\n  #v(0.3em)\n  #align(center)[#text(size: 7.8pt, fill: rgb("#64748B"))[{legend_head}{" · ".join(legend_parts)}]]'
+        if legend_parts
+        else ""
+    )
+    caption_typst = (
+        f'\n  #v(0.25em)\n  #align(center)[#text(size: 8.6pt, weight: "bold", fill: rgb("#334155"))[{inline(caption)}]]'
+        if caption
+        else ""
+    )
+
+    return (
+        '#block(breakable: false, width: 100%, inset: (x: 8pt, y: 7pt), fill: rgb("#F8FAFC"), '
+        'stroke: 0.6pt + rgb("#CBD5E1"), radius: 4pt, above: 0.9em, below: 0.9em)[\n'
+        '  #set par(first-line-indent: 0em)\n'
+        + "\n  #v(0.45em)\n".join(body_rows)
+        + legend_typst
+        + caption_typst
+        + "\n]"
+    )
+
+
+def _render_code_block(code_lines: list[str], lang: str, doc_lang: str = "zh") -> str:
+    """将 Python 片段渲染为语法高亮卡片，或将普通代码块渲染为等宽框。"""
+    norm_lang = lang.strip().lower()
+    if norm_lang == "shapegrid":
+        return _render_shapegrid(code_lines, doc_lang)
+
+    header_label: str | None = None
+    content_lines = list(code_lines)
+    if norm_lang in ("python", "py") and content_lines:
+        first = content_lines[0].strip()
+        for prefix in ("# 文件：", "# 文件:", "# File:", "# file:"):
+            if first.startswith(prefix):
+                header_label = first[len(prefix) :].strip()
+                content_lines = content_lines[1:]
+                break
+
+    body = "\n".join(content_lines).rstrip()
     escaped = body.replace("\\", "\\\\").replace('"', '\\"')
-    breakable = "false" if len(code_lines) <= 22 else "true"
+    if norm_lang in ("python", "py"):
+        breakable = "false" if len(content_lines) <= 38 else "true"
+        header_typst = (
+            f'  #block(width: 100%, fill: rgb("#E2E8F0"), inset: (x: 8pt, y: 3.5pt), radius: (top-right: 3pt))[\n'
+            f'    #set par(first-line-indent: 0em)\n'
+            f'    #text(font: ("Consolas", "DejaVu Sans Mono", "SimSun"), size: 7.8pt, fill: rgb("#334155"), weight: "bold")[{escape_typst_text(header_label)}]\n'
+            f'  ]\n'
+            if header_label
+            else ""
+        )
+        return (
+            f'#block(breakable: {breakable}, width: 100%, clip: true, radius: 3pt, '
+            f'stroke: (left: 2.5pt + rgb("#2563EB"), top: 0.45pt + rgb("#CBD5E1"), right: 0.45pt + rgb("#CBD5E1"), bottom: 0.45pt + rgb("#CBD5E1")), '
+            f'fill: rgb("#F8FAFC"), above: 0.85em, below: 0.9em)[\n'
+            f'{header_typst}'
+            f'  #pad(x: 9pt, y: 6.5pt)[\n'
+            f'    #set par(first-line-indent: 0em, leading: 0.52em)\n'
+            f'    #set text(size: 8.5pt)\n'
+            f'    #raw(lang: "python", block: true, "{escaped}")\n'
+            f'  ]\n'
+            f']'
+        )
+
+    breakable = "false" if len(content_lines) <= 22 else "true"
+    lang_arg = f'lang: "{norm_lang}", ' if norm_lang else ""
     return (
         f"#block(breakable: {breakable}, width: 100%, inset: (x: 10pt, y: 7pt), "
         f"stroke: (left: 1.4pt + luma(150), top: 0.35pt + luma(210), bottom: 0.35pt + luma(210), right: 0.35pt + luma(210)), "
         f"fill: luma(250), above: 0.85em, below: 0.85em)[\n"
         f"  #set par(first-line-indent: 0em, leading: 0.58em)\n"
-        f'  #raw(block: true, "{escaped}")\n'
+        f'  #raw({lang_arg}block: true, "{escaped}")\n'
         f"]"
     )
 
@@ -883,7 +1215,7 @@ def markdown_to_typst(source_text: str, series_label: str, *, lang: str = "zh") 
             continue
         if btype == "code":
             c_lines, c_lang = bval  # type: ignore[misc]
-            body_out.append(_render_code_block(c_lines, c_lang) + "\n")
+            body_out.append(_render_code_block(c_lines, c_lang, lang) + "\n")
             b_idx += 1
             continue
         if btype == "table":
@@ -981,7 +1313,7 @@ def markdown_to_typst(source_text: str, series_label: str, *, lang: str = "zh") 
                     b_idx += 1
                 elif nt == "code":
                     cl, clang = nv  # type: ignore[misc]
-                    proof_parts.append("\n" + _render_code_block(cl, clang) + "\n")
+                    proof_parts.append("\n" + _render_code_block(cl, clang, lang) + "\n")
                     ended_in_list = False
                     b_idx += 1
                 else:
@@ -1126,21 +1458,31 @@ def markdown_to_typst(source_text: str, series_label: str, *, lang: str = "zh") 
   #strong[#head.]#h(0.45em)#body
 ]
 
-#let proof-env(head, body) = block(breakable: true, width: 100%, above: 0.7em, below: 0.95em)[
-  #set par(first-line-indent: (amount: {indent}, all: false))
-  #text(font: {proof_font}, weight: "bold")[#head.]#h(0.45em)#body
+#let proof-env(head, body) = block(
+  breakable: true,
+  width: 100%,
+  inset: (left: 0.85em, y: 0.15em),
+  stroke: (left: 1.2pt + luma(200)),
+  above: 0.65em,
+  below: 0.85em,
+)[
+  #set par(first-line-indent: (amount: {indent}, all: false), leading: 0.78em)
+  #set text(size: 9.4pt, fill: luma(50))
+  #text(font: {proof_font}, weight: "bold", fill: luma(30))[#head.]#h(0.45em)#body
 ]
 
 #let quote-env(body) = block(
   breakable: true,
   width: 100%,
-  inset: (left: 1em, right: 0.6em, y: 0.45em),
-  stroke: (left: 1.5pt + luma(120)),
-  above: 0.8em,
-  below: 0.8em,
+  inset: (x: 11pt, y: 7.5pt),
+  radius: 3pt,
+  fill: rgb("#EFF6FF"),
+  stroke: (left: 2.6pt + rgb("#2563EB"), top: 0.35pt + rgb("#BFDBFE"), right: 0.35pt + rgb("#BFDBFE"), bottom: 0.35pt + rgb("#BFDBFE")),
+  above: 0.85em,
+  below: 0.85em,
 )[
-  #set par(first-line-indent: 0em)
-  #set text(font: {accent_font}, size: 9.8pt)
+  #set par(first-line-indent: 0em, leading: 0.78em)
+  #set text(font: {body_font}, size: 9.8pt, fill: rgb("#1E293B"))
   #body
 ]
 

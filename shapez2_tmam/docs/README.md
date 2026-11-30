@@ -16,7 +16,7 @@
 
 | 子目录 | 内容 |
 |---|---|
-| [papers/](papers/README.md) | 八篇中英双语论文、16 份 A4 PDF 与编译器 |
+| [papers/](papers/README.md) | 中文七篇融合版（及待对齐英文八篇）A4 PDF 与编译器 |
 | [theory/](theory/README.md) | 中英文 Markdown 源码、篇章索引与排版规范 |
 | [proofs/](proofs/README.md) | 按主题收拢的九卷完整参考证明（含电路与外部资料卷）及 134 篇原专题映射 [sources.json](proofs/sources.json) |
 | `assets/` | 证明与示例引用的示意图（SVG / PNG）及长短代码文本 |

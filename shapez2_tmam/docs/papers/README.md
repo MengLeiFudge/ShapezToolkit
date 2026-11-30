@@ -2,29 +2,43 @@
 
 按规格查找判定和实现见[范围导览](../README.md#按范围阅读)。
 
-## 双语论文
+## 中文七篇融合版（图解与算法系列）
 
-| 篇 | 中文 PDF | English PDF | 主要结果 |
-|---|---|---|---|
-| I | [模型、不变量与稳定性分界](zh/TMAM理论I-模型、不变量与稳定性分界.pdf) | [Model, Invariants, and Stability Boundaries](en/TMAM-Theory-I-Model-Invariants-and-Stability.pdf) | 列内不变量、单次结算、宽高支撑闭包和真实半切稳定性 |
-| II | [四象限合成：四层、五层与任意高度](zh/TMAM理论II-四象限合成：四层、五层与任意高度.pdf) | [Four-Quadrant Synthesis](en/TMAM-Theory-II-Four-Quadrant-Synthesis.pdf) | 四层与五层的局部半形、一次与两次尾针紧确界、任意高度逆推 |
-| III | [六象限四层的无目录完整合成](zh/TMAM理论III-六象限四层的无目录完整合成.pdf) | [Six-Quadrant Four-Layer Synthesis](en/TMAM-Theory-III-Six-Quadrant-Four-Layer-Synthesis.pdf) | 三列半形的三个构造与两类禁形、一次尾针紧确界、四列障碍 |
-| IV | [六象限五层的结构压缩与完整判定](zh/TMAM理论IV-六象限五层的结构压缩与完整判定.pdf) | [Six-Quadrant Five-Layer Synthesis](en/TMAM-Theory-IV-Six-Quadrant-Five-Layer-Synthesis.pdf) | 192 个非 $\mathcal{K}$ 骨架、堆叠约化、69,744 个归一半形零残余与两针界 |
-| V | [任意象限与任意高度的分层合成](zh/TMAM理论V-任意象限与任意高度的分层合成.pdf) | [Synthesis at Arbitrary Width and Height](en/TMAM-Theory-V-General-Quadrant-Height-Synthesis.pdf) | 奇数不等分、四层分段低带与最小不动点、五层尾部约化、换层晶路及双缝外柱下界 |
-| VI | [重复下落级联与全局强制工序](zh/TMAM理论VI-重复下落级联与全局强制工序.pdf) | [Cascades and Forced Operation Words](en/TMAM-Theory-VI-Cascades-and-Forced-Words.pdf) | 六象限的任意轮级联及最小偶数宽度，强制词 $PS^k$、$PS^kP$、$PPP$ |
-| VII | [交替重排、正规形与多窗口参数族](zh/TMAM理论VII-交替重排、正规形与多窗口参数族.pdf) | [Alternating Reductions and Multiwindow Families](en/TMAM-Theory-VII-Alternating-Reductions-and-Windows.pdf) | 等长改写、完全交替八针上界、窗口谱与并行供料 |
-| VIII | [落地记录与空间容量下界](zh/TMAM理论VIII-落地记录与空间容量下界.pdf) | [Landing Records and Capacity Bounds](en/TMAM-Theory-VIII-Landing-Records-and-Capacity-Bounds.pdf) | 最浅来源的 $4m$ 界、底针切向、逐层独立集及错层宽度界 |
+中文版按玩家认知顺序重组为 **7 篇融合版**，集成 `shapegrid` 彩色向量图解、精简核心 Python 源码对照与游戏直觉导读；英文版暂维持原 8 篇结构，待中文审定后统一对齐。
+
+| 篇 | 中文 PDF | 核心主题与主要结果 |
+|---|---|---|
+| I | [游戏物理规则与求解器底座](zh/TMAM理论I-游戏物理规则与求解器底座.pdf) | 四类网格编码、`collapse` 单次结算、三类支撑拓扑、四条列规则 A 与四象限 $\mathcal{K}$ 类闭包 |
+| II | [方形全图形：4分4层、4分5层与任意层](zh/TMAM理论II-方形全图形：4分4层、4分5层与任意层.pdf) | `4q4l` 一次尾针、`4q5l` 两次尾针紧确界，以及无目录逆推全算法 `Solver4` |
+| III | [六边形普通模式（6分4层）：三列释放与无目录求解](zh/TMAM理论III-六边形普通模式（6分4层）：三列释放与无目录求解.pdf) | 三列单向剥离、双向失败三条构造与两类禁形、一次尾针紧确界与四列宽度盲区 |
+| IV | [六边形五层（6分5层）：悬空无针环与完整判定](zh/TMAM理论IV-六边形五层（6分5层）：悬空无针环与完整判定.pdf) | `6q5l` 首次悬空无针环 $H_3$ / $V_3$、192 个非 $\mathcal{K}$ 骨架、69,744 归一键全闭环与 `FiveLayerHalf` |
+| V | [任意象限与任意层总纲：全景地图与通用框架](zh/TMAM理论V-任意象限与任意层总纲：全景地图与通用框架.pdf) | $(n,H)$ 相变表、`10q6l` 半切失稳、奇数不等分、$O(n H)$ 尾部界、`HalfCatalog` 与联合不动点 |
+| VI | [任意宽度的深水区：四层条带、五层绕环与六层外柱](zh/TMAM理论VI-任意宽度的深水区：四层条带、五层绕环与六层外柱.pdf) | 四层条带/多轮共支点重切、五层 `12q5l` 绕环与一/两晶预算及三晶界、六层悬浮融合岛与外柱下界 |
+| VII | [极限机制与操作下界奇观](zh/TMAM理论VII-极限机制与操作下界奇观.pdf) | 任意轮级联（`18q17l` 算例）、全局强制词 $PS^k$ / $PS^kP$ / $PPP$、四象限交替 8 针界、$4m$ 宽度与 $\alpha$ 容量界 |
+
+### 既有英文八篇基线
+
+| Paper | English PDF | Scope |
+|---|---|---|
+| I | [Model, Invariants, and Stability Boundaries](en/TMAM-Theory-I-Model-Invariants-and-Stability.pdf) | `01-model-and-stability.md` |
+| II | [Four-Quadrant Synthesis](en/TMAM-Theory-II-Four-Quadrant-Synthesis.pdf) | `02-four-quadrants.md` |
+| III | [Six-Quadrant Four-Layer Synthesis](en/TMAM-Theory-III-Six-Quadrant-Four-Layer-Synthesis.pdf) | `03-six-quadrants-4l.md` |
+| IV | [Six-Quadrant Five-Layer Synthesis](en/TMAM-Theory-IV-Six-Quadrant-Five-Layer-Synthesis.pdf) | `04-six-quadrants-5l.md` |
+| V | [Synthesis at Arbitrary Width and Height](en/TMAM-Theory-V-General-Quadrant-Height-Synthesis.pdf) | `05-general-synthesis.md` |
+| VI | [Cascades and Forced Operation Words](en/TMAM-Theory-VI-Cascades-and-Forced-Words.pdf) | `06-cascades-and-forced-words.md` |
+| VII | [Alternating Reductions and Multiwindow Families](en/TMAM-Theory-VII-Alternating-Reductions-and-Windows.pdf) | `07-alternating-reductions.md` |
+| VIII | [Landing Records and Capacity Bounds](en/TMAM-Theory-VIII-Landing-Records-and-Capacity-Bounds.pdf) | `08-landing-and-capacity-bounds.md` |
 
 ## 编译 PDF
 
 先安装 `pip install -e ".[docs]"`，再从仓库根运行。
 
 ```bash
-python main.py tmam2 paper --all --lang all
-python main.py tmam2 paper --source shapez2_tmam/docs/theory/en/02-four-quadrants.md
+python main.py tmam2 paper --all --lang zh
+python main.py tmam2 paper --source shapez2_tmam/docs/theory/zh/01-model-and-stability.md
 ```
 
-[编译器](build_paper_pdf.py) 将 `theory/zh/`、`theory/en/` 分别编译到 `papers/zh/`、`papers/en/`。全量编译生成 16 份 PDF。用 `--all --lang zh` 或 `--all --lang en` 可单独编译一组。单篇可用 `--output` 指定 PDF。双语源码、Markdown 语法和版式检查见[论文编写规范](../theory/README.md)。
+[编译器](build_paper_pdf.py) 将 `theory/zh/`、`theory/en/` 分别编译到 `papers/zh/`、`papers/en/`。全量中文编译生成 7 份 PDF（用 `--all --lang en` 编译既有 8 份英文 PDF）。单篇可用 `--output` 指定 PDF。双语源码、Markdown 语法、`shapegrid` 图解和版式检查见[论文编写规范](../theory/README.md)。
 
 ## 九卷参考证明
 
