@@ -6,6 +6,7 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
@@ -732,9 +733,18 @@ def _shapegrid_cell_style(token: str) -> tuple[str, str, str, str, bool]:
     return ('rgb("#DBEAFE")', stroke, 'rgb("#1E3A8A")', raw, "normal")
 
 
+_BADGE_STYLES = {
+    "ok": ('rgb("#DCFCE7")', '0.65pt + rgb("#16A34A")', 'rgb("#166534")'),
+    "fail": ('rgb("#FEE2E2")', '0.65pt + rgb("#DC2626")', 'rgb("#991B1B")'),
+    "warn": ('rgb("#FEF3C7")', '0.65pt + rgb("#D97706")', 'rgb("#92400E")'),
+    "info": ('rgb("#DBEAFE")', '0.65pt + rgb("#2563EB")', 'rgb("#1E40AF")'),
+}
+
+
 def _parse_shapegrid_panel(panel_lines: list[str]) -> dict[str, object]:
-    """解析单个 shapegrid 面板定义（title/cols/rows/note）。"""
+    """解析单个 shapegrid 面板定义（title/badge/cols/rows/note）。"""
     title: str | None = None
+    badge: tuple[str, str] | None = None
     note: str | None = None
     cols_spec: list[str] | None = None
     rows: list[tuple[str, list[str]]] = []
@@ -744,6 +754,12 @@ def _parse_shapegrid_panel(panel_lines: list[str]) -> dict[str, object]:
             continue
         if stripped.startswith("title:"):
             title = stripped.split(":", 1)[1].strip()
+        elif stripped.startswith("badge:"):
+            bval = stripped.split(":", 1)[1].strip()
+            parts = bval.split(None, 1)
+            bkind = parts[0].lower() if parts and parts[0].lower() in _BADGE_STYLES else "info"
+            blabel = parts[1] if len(parts) == 2 else bval
+            badge = (bkind, blabel)
         elif stripped.startswith("note:"):
             note = stripped.split(":", 1)[1].strip()
         elif stripped.startswith("cols:"):
@@ -754,7 +770,7 @@ def _parse_shapegrid_panel(panel_lines: list[str]) -> dict[str, object]:
             rows.append((label_part.strip(), cells_part.split()))
         else:
             rows.append(("", stripped.split()))
-    return {"title": title, "note": note, "cols": cols_spec, "rows": rows}
+    return {"title": title, "badge": badge, "note": note, "cols": cols_spec, "rows": rows}
 
 
 def _render_shapegrid(code_lines: list[str], lang: str) -> str:
@@ -884,6 +900,15 @@ def _render_shapegrid(code_lines: list[str], lang: str) -> str:
                 for _ in range(len(template_tokens) - len(rtoks)):
                     grid_cells.append("[]")
 
+        badge_info = panel["badge"]  # type: ignore[index]
+        badge_part = ""
+        if badge_info is not None:
+            bkind, blabel = badge_info  # type: ignore[misc]
+            bfill, bstroke, bfg = _BADGE_STYLES[str(bkind)]
+            badge_part = (
+                f'  #box(inset: (x: 5pt, y: 1.5pt), radius: 2pt, fill: {bfill}, stroke: {bstroke})['
+                f'#text(size: 7pt, weight: "bold", fill: {bfg})[{inline(str(blabel))}]]\n  #v(0.2em)\n'
+            )
         title_part = (
             f'  #text(size: 8.4pt, weight: "bold", fill: rgb("#1E293B"))[{inline(str(panel["title"]))}]\n  #v(0.25em)\n'
             if panel["title"]
@@ -897,6 +922,7 @@ def _render_shapegrid(code_lines: list[str], lang: str) -> str:
         panel_typst = (
             f'box(inset: (x: 6pt, y: 5pt), fill: white, stroke: 0.5pt + rgb("#E2E8F0"), radius: 3pt)[#align(center)[\n'
             f'  #set par(first-line-indent: 0em, leading: 0.45em)\n'
+            f'{badge_part}'
             f'{title_part}'
             f'  #grid(columns: ({", ".join(col_widths)}), row-gutter: 1.5pt, column-gutter: 1.5pt,\n'
             f'    {", ".join(grid_cells)}\n'
@@ -972,11 +998,127 @@ def _render_shapegrid(code_lines: list[str], lang: str) -> str:
     )
 
 
+_FLOW_STYLES = {
+    "start": ('rgb("#EFF6FF")', '0.9pt + rgb("#2563EB")', 'rgb("#1E3A8A")'),
+    "step": ("white", '0.75pt + rgb("#94A3B8")', 'rgb("#0F172A")'),
+    "check": ('rgb("#FFFBEB")', '0.85pt + rgb("#D97706")', 'rgb("#92400E")'),
+    "ok": ('rgb("#F0FDF4")', '0.85pt + rgb("#16A34A")', 'rgb("#166534")'),
+    "fail": ('rgb("#FEF2F2")', '0.85pt + rgb("#DC2626")', 'rgb("#991B1B")'),
+}
+
+
+def _render_flow_box(kind: str, raw_payload: str, inline: Callable[[str], str], *, full_width: bool = False) -> str:
+    """渲染单个 ```flow 节点圆角卡片。"""
+    fill, stroke, title_fg = _FLOW_STYLES[kind]
+    if "|" in raw_payload:
+        head, desc = (part.strip() for part in raw_payload.split("|", 1))
+    else:
+        head, desc = raw_payload.strip(), ""
+    desc_part = (
+        f'\n  #v(0.2em)\n  #text(size: 8.1pt, fill: rgb("#334155"))[{inline(desc)}]'
+        if desc
+        else ""
+    )
+    width_expr = "100%" if full_width else "88%"
+    return (
+        f'#block(width: {width_expr}, inset: (x: 9pt, y: 6pt), fill: {fill}, stroke: {stroke}, radius: 4pt)[#align(center)[\n'
+        f'  #set par(first-line-indent: 0em, leading: 0.52em)\n'
+        f'  #text(size: 8.8pt, weight: "bold", fill: {title_fg})[{inline(head)}]{desc_part}\n'
+        f']]'
+    )
+
+
+def _render_flow(code_lines: list[str], doc_lang: str) -> str:
+    """将 ```flow 块渲染为发现思路与算法分支流程图。"""
+    inline = partial(render_inline, lang=doc_lang)
+    caption: str | None = None
+    body_parts: list[str] = []
+    idx = 0
+    total = len(code_lines)
+
+    while idx < total:
+        raw = code_lines[idx]
+        stripped = raw.strip()
+        if not stripped:
+            idx += 1
+            continue
+        if stripped.startswith("caption:"):
+            caption = stripped.split(":", 1)[1].strip()
+            idx += 1
+            continue
+        if stripped.startswith("down:"):
+            lbl = stripped.split(":", 1)[1].strip()
+            if lbl:
+                body_parts.append(
+                    f'  #align(center)[#grid(columns: (auto, auto), align: horizon, column-gutter: 5pt, '
+                    f'[#text(size: 11.5pt, weight: "bold", fill: rgb("#2563EB"))[↓]], '
+                    f'[#box(inset: (x: 5pt, y: 1.5pt), radius: 2pt, fill: rgb("#E2E8F0"))[#text(size: 7.6pt, fill: rgb("#334155"))[{inline(lbl)}]]])]'
+                )
+            else:
+                body_parts.append('  #align(center)[#text(size: 11.5pt, weight: "bold", fill: rgb("#2563EB"))[↓]]')
+            idx += 1
+            continue
+        if stripped == "branch:":
+            idx += 1
+            branches: list[tuple[str, str]] = []
+            while idx < total:
+                bline = code_lines[idx]
+                bstripped = bline.strip()
+                if not bstripped:
+                    idx += 1
+                    continue
+                if bstripped == "endbranch":
+                    idx += 1
+                    break
+                if not bline.startswith((" ", "\t")) or ":" not in bstripped:
+                    break
+                bkind, bpay = (p.strip() for p in bstripped.split(":", 1))
+                if bkind not in _FLOW_STYLES:
+                    break
+                branches.append((bkind, bpay))
+                idx += 1
+            if branches:
+                cols = ", ".join(["1fr"] * len(branches))
+                cells = ", ".join(
+                    f"[{_render_flow_box(bk, bp, inline, full_width=True)}]"
+                    for bk, bp in branches
+                )
+                body_parts.append(
+                    f'  #grid(columns: ({cols}), column-gutter: 7pt, align: top, {cells})'
+                )
+            continue
+        if ":" in stripped:
+            nkind, npay = (p.strip() for p in stripped.split(":", 1))
+            if nkind in _FLOW_STYLES:
+                body_parts.append(
+                    f'  #align(center)[{_render_flow_box(nkind, npay, inline, full_width=False)}]'
+                )
+        idx += 1
+
+    if not body_parts:
+        return ""
+    caption_typst = (
+        f'\n  #v(0.35em)\n  #align(center)[#text(size: 8.6pt, weight: "bold", fill: rgb("#334155"))[{inline(caption)}]]'
+        if caption
+        else ""
+    )
+    return (
+        '#block(breakable: false, width: 100%, inset: (x: 10pt, y: 8pt), fill: rgb("#F8FAFC"), '
+        'stroke: 0.6pt + rgb("#CBD5E1"), radius: 4pt, above: 0.9em, below: 0.9em)[\n'
+        '  #set par(first-line-indent: 0em)\n'
+        + "\n  #v(0.35em)\n".join(body_parts)
+        + caption_typst
+        + "\n]"
+    )
+
+
 def _render_code_block(code_lines: list[str], lang: str, doc_lang: str = "zh") -> str:
     """将 Python 片段渲染为语法高亮卡片，或将普通代码块渲染为等宽框。"""
     norm_lang = lang.strip().lower()
     if norm_lang == "shapegrid":
         return _render_shapegrid(code_lines, doc_lang)
+    if norm_lang == "flow":
+        return _render_flow(code_lines, doc_lang)
 
     header_label: str | None = None
     content_lines = list(code_lines)
@@ -991,7 +1133,7 @@ def _render_code_block(code_lines: list[str], lang: str, doc_lang: str = "zh") -
     body = "\n".join(content_lines).rstrip()
     escaped = body.replace("\\", "\\\\").replace('"', '\\"')
     if norm_lang in ("python", "py"):
-        breakable = "false" if len(content_lines) <= 38 else "true"
+        breakable = "false" if len(content_lines) <= 32 else "true"
         header_typst = (
             f'  #block(width: 100%, fill: rgb("#E2E8F0"), inset: (x: 8pt, y: 3.5pt), radius: (top-right: 3pt))[\n'
             f'    #set par(first-line-indent: 0em)\n'
@@ -1006,7 +1148,7 @@ def _render_code_block(code_lines: list[str], lang: str, doc_lang: str = "zh") -
             f'fill: rgb("#F8FAFC"), above: 0.85em, below: 0.9em)[\n'
             f'{header_typst}'
             f'  #pad(x: 9pt, y: 6.5pt)[\n'
-            f'    #set par(first-line-indent: 0em, leading: 0.52em)\n'
+            f'    #set par(first-line-indent: 0em, leading: 0.58em)\n'
             f'    #set text(size: 8.5pt)\n'
             f'    #raw(lang: "python", block: true, "{escaped}")\n'
             f'  ]\n'
@@ -1415,7 +1557,9 @@ def markdown_to_typst(source_text: str, series_label: str, *, lang: str = "zh") 
 
 #set heading(numbering: (..nums) => {{
   let n = nums.pos()
-  if n.len() <= 3 {{
+  if n.len() == 1 {{
+    numbering("1.", ..n)
+  }} else if n.len() <= 3 {{
     numbering("1.1", ..n)
   }}
 }})
