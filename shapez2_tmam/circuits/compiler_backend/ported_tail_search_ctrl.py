@@ -19,7 +19,8 @@ from .ported_s_counter import _bank
 from .ported_tail_frame_store import _qualify_public
 
 
-_DEPTHS = range(4)
+_DEPTHS = range(3)
+_MAX_DEPTH = _DEPTHS[-1]
 _ROWS = range(5)
 _BANK_CLOCKS = ('a_keep', 'a_load', 'b_keep', 'b_load')
 _ROW_CONTROLS = (*_BANK_CLOCKS, 'take_child', 'take_parent', 'nested')
@@ -123,9 +124,23 @@ def _faults():
                                          n.and_(p['pin_proof'], n.not_(_is(c, p['pin_kind'], 2)))))
         invalid = n.or_(p['support_fault'], p['pin_fault'], n.and_(p['s_ready'], p['s_exhausted']),
                         n.and_(p['pin_proof'], p['pin_exhausted']), lost)
-        return {'fault': n.and_(running, invalid)}
+        return {'fault': n.or_(p['invalid_state'], n.and_(running, invalid))}
     return _model(('phase', 'resuming', 'support_fault', 's_ready', 's_exhausted', 'pin_proof',
-                   'pin_exhausted', 'pin_fault', 'pin_kind'), check)
+                   'pin_exhausted', 'pin_fault', 'pin_kind', 'invalid_state'), check)
+
+
+def _limits():
+    def check(c, p):
+        n = CornerProgram(c)
+        phase, depth = p['phase'], p['depth']
+        bad_phase = n.or_(_lt(c, phase, _ZERO), _lt(c, Literal(tail.FAULT), phase))
+        no_slot = n.and_(_is(c, depth, _MAX_DEPTH),
+                         n.or_(_is(c, phase, tail.SOLVED),
+                               n.and_(_lt(c, Literal(tail.S_WAIT - 1), phase),
+                                      _lt(c, phase, Literal(tail.LOAD_PARENT)))))
+        no_parent = n.and_(_is(c, depth, 0), n.or_(_is(c, phase, tail.LOAD_PARENT), _is(c, phase, tail.RESTORE)))
+        return {'invalid_state': n.or_(p['bad_bounds'], bad_phase, no_slot, no_parent)}
+    return _model(('phase', 'depth', 'bad_bounds'), check)
 
 
 def _next():
@@ -171,7 +186,7 @@ def _depth_update():
         depth = p['depth']
         down, up = p['take_child'], p['take_parent']
         choices = [(depth, n.not_(n.or_(down, up)))]
-        for d in range(1, 4):
+        for d in _DEPTHS[1:]:
             raise_depth = n.and_(_is(c, depth, d - 1), down)
             lower_depth = n.and_(_is(c, depth, d), up)
             choices.append((Literal(d), raise_depth))
@@ -222,14 +237,12 @@ def _budget():
         n = CornerProgram(c)
         depth, budget = p['depth'], p['budget']
         nested = _lt(c, _ZERO, depth)
-        available = _lt(c, depth, budget)
-        root = n.not_(nested)
-        three = _is(c, budget, 3)
-        two_left = n.and_(root, three)
-        one_left = n.or_(n.and_(root, _is(c, budget, 2)), n.and_(_is(c, depth, 1), three))
-        remaining = _choose(c, two_left, Literal(2), _choose(c, one_left, _ONE, _ZERO))
+        in_range = tuple(n.or_(*(_is(c, value, d) for d in _DEPTHS)) for value in (depth, budget))
+        valid = n.and_(*in_range, n.not_(_lt(c, budget, depth)))
+        available = n.and_(valid, _lt(c, depth, budget))
+        one_left = n.and_(_is(c, depth, 0), _is(c, budget, _MAX_DEPTH))
         return {'nested': nested, 'can_pin': n.and_(available, p['node_eligible']),
-                'remaining_pins': remaining}
+                'remaining_pins': one_left, 'bad_bounds': n.not_(valid)}
     return _model(('depth', 'budget', 'node_eligible'), decode)
 
 
@@ -265,7 +278,7 @@ def _frame_flags(*, terminal=False):
 def _frame_addresses():
     def address(c, p):
         depth = p['depth']
-        previous = _choice(c, tuple((Literal(d - 1), _is(c, depth, d)) for d in range(1, 4)))
+        previous = _choice(c, tuple((Literal(d - 1), _is(c, depth, d)) for d in _DEPTHS[1:]))
         cursor = _choose(c, p['resuming'], depth, _NONE)
         read = _choose(c, p['read_parent'], previous, cursor)
         return {'read_depth': _choose(c, p['solved'], p['replay_read'], read)}
@@ -276,9 +289,11 @@ def _frame_outputs():
     def controls(c, p):
         n = CornerProgram(c)
         depth, solved = p['depth'], p['solved']
-        count = tuple((Literal(d + 1), n.and_(solved, _is(c, depth, d))) for d in _DEPTHS)
-        return {'write_depth': depth, 'capture': p['save'], 'frame_enable': n.and_(p['enable'], p['frame_hold']),
-                'frame_count': _choice(c, (*count, (_ZERO, n.not_(solved))))}
+        active = n.and_(solved, _lt(c, depth, Literal(_MAX_DEPTH)))
+        count = tuple((Literal(d + 1), n.and_(active, _is(c, depth, d))) for d in _DEPTHS[:-1])
+        return {'write_depth': depth, 'capture': n.and_(p['save'], _lt(c, depth, Literal(_MAX_DEPTH))),
+                'frame_enable': n.and_(p['enable'], p['frame_hold']),
+                'frame_count': _choice(c, (*count, (_ZERO, n.not_(active))))}
     return _model(('depth', 'solved', 'save', 'enable', 'frame_hold'), controls)
 
 
@@ -297,6 +312,7 @@ def _components():
         ('entry', _entry(), (0, 0), 1), ('stack', _stack(), (1, 0), 2), ('pin', _pin(), (3, 0), 1),
         ('offer', _pin_offer(), (4, 0), 2),
         ('faults', _faults(), (6, 0), 2), ('frames', _frames(), (8, 0), 2),
+        ('limits', _limits(), (6, 1), 2),
         ('actions', _actions(), (9, 3), 1), ('depth_update', _depth_update(), (4, 3), 2),
         ('budget', _budget(), (0, 2), 2), ('calls', _start_flags(), (0, 5), 2),
         ('flags', _frame_flags(), (2, 5), 2), ('terminal', _frame_flags(terminal=True), (8, 5), 1),
@@ -343,9 +359,12 @@ def _components():
             if name == 'offer':
                 profile['outputs'] = {'offer': Notch(2, 11, 2, 'W')}
             if name == 'faults':
-                inputs.update(pin_fault=Notch(8, 17, 1, 'S'), support_fault=Notch(28, 2, 2, 'N'))
+                inputs.update(pin_fault=Notch(29, 2, 1, 'N'), support_fault=Notch(28, 2, 2, 'N'))
+                inputs['invalid_state'] = Notch(9, 17, 1, 'S')
                 profile['outputs'] = {'fault': Notch(28, 17, 1, 'S')}
             profile['inputs'] = inputs
+        if name == 'limits':
+            profile['outputs'] = {'invalid_state': Notch(9, 2, 1, 'N')}
         if name == 'calls':
             profile['outputs'] = {key: Notch(28+i%4, 17, i//4, 'S')
                                   for i, key in enumerate(model.outputs)}
@@ -398,7 +417,7 @@ def _connections(parts):
     for name in ('enable', *_BITS, 's_ready', 's_exhausted', 'pin_proof', 'pin_exhausted', 'pin_kind'):
         connect((None, name), receivers(name))
     for name in ('phase', 'depth', 'resuming', 'take_parent', 'take_child', 'clear_resume', 'can_pin', 'nested',
-                 'next', 'next_depth', 'read_parent', 'solved', 'save', 'offer'):
+                 'next', 'next_depth', 'read_parent', 'solved', 'save', 'offer', 'bad_bounds', 'invalid_state'):
         sources = [part for part, (_, report, _) in parts.items() if name in report['outputs']]
         part, = sources
         public = name if name in ('phase', 'depth', 'read_parent', 'solved', 'save') else None
@@ -441,8 +460,8 @@ def build():
             if name.startswith(f'{part}_'):
                 report['outputs'][name.removeprefix(f'{part}_')] = report['outputs'].pop(name)
     bp, report = trim_unused_wires(bp, report)
-    report.update(component='tail-search-ctrl-wired', phases=_PHASES, clock=_timing(bp, report),
-                  feedback_cuts=tuple(report['observe']))
+    report.update(component='tail-search-ctrl-wired', phases=_PHASES, max_depth=_MAX_DEPTH,
+                  max_pin_budget=_MAX_DEPTH, clock=_timing(bp, report), feedback_cuts=tuple(report['observe']))
     return bp, report
 
 

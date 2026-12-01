@@ -18,13 +18,18 @@ from .ported_tail_frame_store import _qualify_public
 
 _PHASES = dict(idle=0, order=1, closure=2, snapshot=3, unknown=4, invalid=5, tail=6, fault=7, replay=8)
 _CU = Literal(Rules().parse('cu------'))
-_FACTS = {'nonempty': (8, 0), 'unknown': (9, 0), 'budget': (10, 0)}
+_FACTS = {'nonempty': (8, 0), 'unknown': (9, 0), 'high_crystal': (10, 0),
+          'bottom_crystal': (11, 0), 'low_crystal': (11, 1)}
 _STROBES = ('a_load', 'a_keep', 'b_load', 'b_keep')
 
 
 def _order_row(z, *, first):
-    facts = tuple(key for key in _FACTS if z and (key != 'budget' or z > 2))
-    shared = ('left_unknown',) + (('left_crystal',) if z >= 2 else ())
+    facts = () if z == 0 else ('nonempty', 'unknown', 'bottom_crystal')
+    if z >= 2:
+        facts += ('low_crystal',)
+    if z >= 3:
+        facts += ('high_crystal',)
+    shared = ('left_unknown', 'left_crystal')
     names = ('row', *facts) if first else ('row', *facts, *shared)
 
     def classify(c, p):
@@ -39,15 +44,24 @@ def _order_row(z, *, first):
             unknown.append(n.and_(crystal, _eq(c, Ref(part.node, 1), Literal('color:u'))))
         if first:
             out = {name: p[name] for name in facts}
-            out.update(row=c.add('VirtualRotatorCCW', next_view), left_unknown=n.or_(*unknown))
-            if z >= 2:
-                out['left_crystal'] = n.or_(*crystals)
+            out.update(row=c.add('VirtualRotatorCCW', next_view), left_unknown=n.or_(*unknown),
+                       left_crystal=n.or_(*crystals))
             return out
         occupied = n.not_(_eq(c, row, _NONE))
         unknown.extend(p[name] for name in ('left_unknown', 'unknown') if name in p)
         out = {'nonempty': n.or_(p['nonempty'], occupied) if z else occupied, 'unknown': n.or_(*unknown)}
-        if z >= 2:
-            out['budget'] = _choose(c, n.or_(p['left_crystal'], *crystals), Literal(z-1), p.get('budget', _ZERO))
+        crystal = n.or_(p['left_crystal'], *crystals)
+        if z == 4:
+            # e051f0b 的两针界只在顶层有晶且最低晶层至少为 2 时取到。
+            high = n.or_(crystal, p['high_crystal'])
+            two = n.and_(crystal, n.not_(p['low_crystal']))
+            out['budget'] = _choose(c, p['bottom_crystal'], _ZERO, _choose(c, two, Literal(2), high))
+        else:
+            out['bottom_crystal'] = p['bottom_crystal'] if z else crystal
+            if z >= 1:
+                out['low_crystal'] = crystal if z == 1 else p['low_crystal']
+            if z >= 2:
+                out['high_crystal'] = n.or_(crystal, p['high_crystal']) if z == 3 else crystal
         return out
     return _model(names, classify)
 
@@ -149,7 +163,7 @@ def _status():
 
 def _components():
     parts = {}
-    positions = _FACTS | {'row': (8, 1), 'left_unknown': (9, 1), 'left_crystal': (10, 1)}
+    positions = _FACTS | {'row': (8, 1), 'left_unknown': (9, 1), 'left_crystal': (10, 1), 'budget': (10, 0)}
     for z in range(5):
         for first in (True, False):
             model = _order_row(z, first=first)
@@ -163,12 +177,13 @@ def _components():
                     outs[f'entry_{flag}'] = Notch(8+i, 17, 0, 'S')
             name = f'row{z}' if first else f'facts{z}'
             width = 2 if z >= 3 and not first else 1
-            parts[name] = (*_place(model, width=width, inputs=ins, outputs=outs, aligned=True, stride=2, front=3,
-                                   separate=False), (2*z + int(not first) + int(z == 4), 0))
+            stride, front = (1, 4) if name == 'facts1' else (2, 3)
+            parts[name] = (*_place(model, width=width, inputs=ins, outputs=outs, aligned=True, stride=stride,
+                                   front=front, separate=False), (2*z + int(not first) + int(z == 4), 0))
     specs = (
         ('clock', _strobes(), (3, 1), 2),
         ('state', _state(), (5, 1), 1), ('entry', _entry_jump(), (10, 1), 1),
-        ('reply', _reply_jump(), (8, 3), 2), ('step', _next(), (9, 1), 1),
+        ('reply', _reply_jump(), (8, 3), 1), ('step', _next(), (9, 1), 1),
         ('commands', _phase_flags(terminal=False), (4, 3), 2),
         ('terminal', _phase_flags(terminal=True), (2, 3), 1),
         ('closure', _closure(), (0, 3), 1), ('replay', _replay(), (6, 3), 2), ('status', _status(), (0, 1), 2),
@@ -253,8 +268,8 @@ def build():
                 report[side][signal] = report[side].pop(name)
     bp, report = trim_unused_wires(bp, report)
     register = {'state_register': report['observe']['state_register']}
-    report.update(component='order-root-ctrl-wired', phases=_PHASES, clock=_timing(bp, report | {'observe': register}),
-                  feedback_cuts=tuple(register))
+    report.update(component='order-root-ctrl-wired', phases=_PHASES, max_pin_budget=2,
+                  clock=_timing(bp, report | {'observe': register}), feedback_cuts=tuple(register))
     return bp, report
 
 

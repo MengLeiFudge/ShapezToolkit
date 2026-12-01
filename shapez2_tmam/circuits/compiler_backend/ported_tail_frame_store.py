@@ -1,4 +1,4 @@
-"""将原色行和游标保存到共用的三层有线父帧。"""
+"""将原色行和游标保存到共用的两槽有线父帧。"""
 
 import argparse
 from pathlib import Path
@@ -17,7 +17,8 @@ from .ported_pin_enum import _NONE, _ONE, _ZERO, _choice, _overlap_controls, _pl
 from .ported_s_counter import _bank
 
 
-_DEPTHS = range(3)
+_DEPTHS = range(2)
+_LAST_DEPTH = _DEPTHS[-1]
 _ROWS = range(5)
 TARGET_ROWS = tuple(f'target_row{z}' for z in _ROWS)
 PUSHED_ROWS = tuple(f'pushed_row{z}' for z in _ROWS)
@@ -39,7 +40,7 @@ def _write_address():
         n = CornerProgram(c)
 
         def valid(addr):
-            return n.and_(n.not_(_lt(c, addr, Literal(0))), _lt(c, addr, Literal(3)), n.not_(_eq(c, addr, _NONE)))
+            return n.or_(*(_eq(c, addr, Literal(d)) for d in _DEPTHS))
 
         write, read = p['write_depth'], p['read_depth']
         capture = n.and_(_eq(c, p['capture'], _ONE), valid(write))
@@ -62,11 +63,11 @@ def _valid_slot(depth):
     selected = n.and_(valid, _eq(c, p['read_depth'], address))
     selection = _choose(c, selected, address, p['earlier']) if depth else _gate(c, 'If', address, selected)
     out.update(valid=valid, select=selection)
-    if depth == 2:
+    if depth == _LAST_DEPTH:
         out['frame_valid'] = n.not_(_eq(c, selection, _NONE))
     model = _Netlist.from_circuit(c, p, out, feedback=feedback)
     model.outputs.update({f'forward_{name}': model.inputs[name] for name in _VALID_BUS
-                          if depth < 2 or name != 'read_depth'})
+                          if depth != _LAST_DEPTH or name != 'read_depth'})
     return model
 
 
@@ -88,10 +89,10 @@ def _field(depth, compare):
     select = _eq(c, p['select'], addr)
     value = _choose(c, select, memory, p['earlier']) if depth else _gate(c, 'If', memory, select)
     out = {'selected': value, 'memory': memory, 'pending': pending}
-    if depth < 2:
+    if depth != _LAST_DEPTH:
         out['incoming'] = p['incoming']
     if compare:
-        out['match'] = n.and_(p['prior'], _eq(c, value, p['incoming'])) if depth == 2 else p['prior']
+        out['match'] = n.and_(p['prior'], _eq(c, value, p['incoming'])) if depth == _LAST_DEPTH else p['prior']
     model = _Netlist.from_circuit(c, p, out, feedback={'memory': 'memory', 'pending': 'pending'})
     model.outputs.update({f'forward_{name}': model.inputs[name] for name in _BUS})
     return model
@@ -100,10 +101,10 @@ def _field(depth, compare):
 def _field_board(depth, compare, *, terminal=False):
     ins = _BUS | {'incoming': (10, 1) if depth else Notch(8, 2, 1, 'N')}
     outs: dict[str, tuple[int, int] | Notch] = {f'forward_{name}': site for name, site in _BUS.items()}
-    outs['selected'] = (11, 1) if depth < 2 else Notch(9, 2, 1, 'N')
+    outs['selected'] = Notch(9, 2, 1, 'N') if depth == _LAST_DEPTH else (11, 1)
     if depth:
         ins['earlier'] = (11, 1)
-    if depth < 2:
+    if depth != _LAST_DEPTH:
         outs['incoming'] = (10, 1)
     if compare:
         ins['prior'] = (8, 2)
@@ -118,15 +119,15 @@ def _slot(field, depth):
 
 def _components():
     kinds = ((False, False), (True, False), (True, True))
-    boards = {(d, compare, end): _field_board(d, compare, terminal=end and d == 2)
+    boards = {(d, compare, end): _field_board(d, compare, terminal=end and d == _LAST_DEPTH)
               for compare, end in kinds for d in _DEPTHS}
     last = {fields[-1] for fields in CURSORS.values()}
     rows = (TARGET_ROWS, PUSHED_ROWS, CURSORS['s_match'] + CURSORS['slots_match'][:2],
             CURSORS['slots_match'][2:] + CURSORS['cap_match'])
     parts = {
         'clock': (*_place(_model((*_BITS, 'enable'), _overlap_controls), width=2, control=True, separate=False,
-                          outputs={name: _BUS[name] for name in _CLOCKS}), (-5, 0)),
-        'write': (*_place(_write_address(), control=True), (-5, 2)),
+                          outputs={name: _BUS[name] for name in _CLOCKS}), (-4, 0)),
+        'write': (*_place(_write_address(), control=True), (-4, 2)),
     }
     for d in _DEPTHS:
         ins: dict[str, tuple[int, int] | Notch] = dict(_VALID_BUS)
@@ -135,15 +136,15 @@ def _components():
         else:
             ins['earlier'] = (10, 1)
         outs: dict[str, tuple[int, int] | Notch] = {
-            'select': (9 if d == 2 else 10, 1), 'valid': Notch(10, 2, 1, 'N')}
+            'select': (9 if d == _LAST_DEPTH else 10, 1), 'valid': Notch(10, 2, 1, 'N')}
 
-        if d == 2:
+        if d == _LAST_DEPTH:
             outs['frame_valid'] = Notch(8, 17, 2, 'S')
         outs.update({f'forward_{name}': site for name, site in _VALID_BUS.items()
-                     if d < 2 or name != 'read_depth'})
+                     if d != _LAST_DEPTH or name != 'read_depth'})
         bp, report = _place(_valid_slot(d), inputs=ins, outputs=outs, control=True, separate=False, aligned=True)
-        parts[f'valid{d}'] = bp, report, (-3 + d, 0)
-    for fields, x0, y, rotation in zip(rows, (0, 0, 0, -3), (0, 1, 3, 4), (0, 2, 0, 2), strict=True):
+        parts[f'valid{d}'] = bp, report, (-2 + d, 0)
+    for fields, x0, y, rotation in zip(rows, (0, 0, 0, -2), (0, 1, 3, 4), (0, 2, 0, 2), strict=True):
         names = tuple((field, d) for field in fields for d in _DEPTHS)
         for x, (field, d) in enumerate(names):
             board = boards[d, field not in TARGET_ROWS + PUSHED_ROWS, field in last]
@@ -173,7 +174,7 @@ def _connections(cols):
             nets[before, f'forward_{name}'] = [(after, name)]
     for row in cols:
         for field in row:
-            for d in range(2):
+            for d in _DEPTHS[:-1]:
                 before, after = _slot(field, d), _slot(field, d+1)
                 nets[before, 'selected'] = [(after, 'earlier')]
                 nets[before, 'incoming'] = [(after, 'incoming')]
@@ -181,7 +182,7 @@ def _connections(cols):
                     nets[before, 'match'] = [(after, 'prior')]
     for fields in CURSORS.values():
         for field, after in zip(fields, fields[1:]):
-            nets[_slot(field, 2), 'match'] = [(_slot(after, 0), 'prior')]
+            nets[_slot(field, _LAST_DEPTH), 'match'] = [(_slot(after, 0), 'prior')]
     return nets, published
 
 
@@ -218,40 +219,43 @@ def _hide_observed_ports(bp, report, names):
 
 
 def build():
-    """导出三帧读写、有效位和游标直接比对的蓝图。"""
+    """导出两槽读写、有效位和游标直接比对的蓝图。"""
     parts, cols = _components()
     nets, published = _connections(cols)
     _qualify_public(parts, nets)
-    fold = _slot(PUSHED_ROWS[-1], 2)
+    fold = _slot(PUSHED_ROWS[-1], _LAST_DEPTH)
     first = (*((fold, f'forward_{name}') for name in _BUS),
-             ('write', 'write'), ('write', 'read'), ('valid2', 'frame_valid'))
-    bp, report = wire_in_place(parts, nets, published, (-6, 0, 21, 6), blank_cost=1, route_attempts=96,
+             ('write', 'write'), ('write', 'read'), (f'valid{_LAST_DEPTH}', 'frame_valid'))
+    bp, report = wire_in_place(parts, nets, published, (-5, 0, 13, 6), blank_cost=1, route_attempts=96,
                                route_first=first, check_single_input=True)
     for z in _ROWS:
         for field in ('target', 'pushed'):
             name = f'{field}_row{z}'
-            report['outputs'][f'parent_{field}{z}'] = report['outputs'].pop(f'{_slot(name, 2)}_selected')
+            report['outputs'][f'parent_{field}{z}'] = report['outputs'].pop(f'{_slot(name, _LAST_DEPTH)}_selected')
     for names in cols:
         for name in names:
             report['inputs'][name] = report['inputs'].pop(f'{_slot(name, 0)}_incoming')
     for bus in _BUS:
-        report['outputs'].pop(f'{_slot(cols[-1][-1], 2)}_forward_{bus}')
+        report['outputs'].pop(f'{_slot(cols[-1][-1], _LAST_DEPTH)}_forward_{bus}')
     for name, fields in CURSORS.items():
-        report['outputs'][name] = report['outputs'].pop(f'{_slot(fields[-1], 2)}_match')
-    observations = {f'{_slot(field, 2)}_selected': f'{field}_stored' for fields in CURSORS.values() for field in fields}
-    observations.update({f'valid{d}_valid': f'valid{d}_valid' for d in _DEPTHS})
+        report['outputs'][name] = report['outputs'].pop(f'{_slot(fields[-1], _LAST_DEPTH)}_match')
+    for d in _DEPTHS:
+        name = f'valid{d}'
+        report['outputs'][name] = report['outputs'].pop(f'{name}_valid')
+    observations = {f'{_slot(field, _LAST_DEPTH)}_selected': f'{field}_stored'
+                    for fields in CURSORS.values() for field in fields}
     _hide_observed_ports(bp, report, observations)
     for part, names in (('clock', (*_BITS, 'enable')), ('write', ('capture', 'write_depth', 'read_depth'))):
         for name in names:
             report['inputs'][name] = report['inputs'].pop(f'{part}_{name}')
     bp, report = trim_unused_wires(bp, report)
-    report.update(component='tail-frame-store-wired', frames=3,
+    report.update(component='tail-frame-store-wired', frames=len(_DEPTHS),
                   clock=_timing(bp, report | {'observe': {}}))
     return bp, report
 
 
 def main():
-    parser = argparse.ArgumentParser(description='导出有线三层父帧及游标存储')
+    parser = argparse.ArgumentParser(description='导出有线两槽父帧及游标存储')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     try:

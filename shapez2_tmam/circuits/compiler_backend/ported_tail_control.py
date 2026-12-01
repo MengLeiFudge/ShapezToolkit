@@ -11,13 +11,14 @@ from .ported_pin_enum import _timing
 
 
 def build():
-    """合装共用八相位接口的调度器与三层帧存储。"""
+    """合装共用八相位接口的调度器与两槽帧存储。"""
     control = orient(ported_tail_search_ctrl.build())
     frames = orient(ported_tail_frame_store.build())
-    parts = {'control': (*control, (0, 0)), 'frames': (*frames, (0, 10))}
+    parts = {'control': (*control, (0, 0)), 'frames': (*frames, (0, 11))}
     frames[1]['observe'].update({name: frames[1]['inputs'][name] for name in (*_BITS, 'enable', 'capture',
                                                                              'write_depth', 'read_depth')})
-    nets = {(None, name): [('control', name), ('frames', name)] for name in _BITS}
+    nets: dict[tuple[str | None, str], list[tuple[str, str]]] = {
+        (None, name): [('control', name), ('frames', name)] for name in _BITS}
     for source, sink in (('frame_enable', 'enable'), ('capture', 'capture'), ('write_depth', 'write_depth'),
                          ('read_depth', 'read_depth')):
         nets['control', source] = [('frames', sink)]
@@ -33,7 +34,8 @@ def build():
     bp, report = trim_unused_wires(bp, report)
     cuts = tuple(f'control_{name}' for name in control[1]['feedback_cuts'])
     report.update(component='tail-search-control-linked', phases=control[1]['phases'], feedback_cuts=cuts,
-                  feedback_cut_min_nodes=32,
+                  frames=frames[1]['frames'], max_depth=control[1]['max_depth'],
+                  max_pin_budget=control[1]['max_pin_budget'], feedback_cut_min_nodes=32,
                   clock=_timing(bp, report | {'observe': {name: report['observe'][name] for name in cuts}}))
     return bp, report
 

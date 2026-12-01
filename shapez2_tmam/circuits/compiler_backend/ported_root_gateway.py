@@ -35,7 +35,8 @@ def build(divisor=DEFAULT_DIVISOR):
     if any(channels[side].keys() != reference[side].keys() for side in reference):
         raise ValueError('整件无线接口不一致')
     report.update(component='root-gateway-linked', timing=gateway[1]['timing'], root_clock=root[1]['clock'],
-                  channels=gateway[1]['channels'], feedback_cuts=('root_state_register',))
+                  channels=gateway[1]['channels'], max_pin_budget=root[1]['max_pin_budget'],
+                  feedback_cuts=('root_state_register',))
     return bp, report
 
 
