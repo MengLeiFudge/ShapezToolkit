@@ -2,7 +2,7 @@
 
 import argparse
 import json
-from collections import defaultdict
+from collections import defaultdict, deque
 from functools import lru_cache
 from pathlib import Path
 
@@ -12,7 +12,7 @@ from ._leaf_layout import _size
 from ._parallel import compute_scope
 from .ported_assembly import _wire_corridor
 from .ported_floor_overlay import wire_in_place
-from .ported_floor_wires import _end, _notch, _shift, orient
+from .ported_floor_wires import _end, _notch, _shift, footprint, orient
 from .ported_join import join_components
 from .ported_kg_support import _board
 from .ported_leaf_snapshot import FIELDS
@@ -56,17 +56,52 @@ def _clock_board(in_side, exits, control):
             port = f'{name}_{direction}'
             outputs[port] = _notch(direction, axis, 0)
             wires[port] = name
-    if control:
-        name, receive, send, axis, layer = control
+    for name, receive, send, axis, layer in control:
         inputs[name] = _notch(receive, 8, 1)
         outputs[f'{name}_joined'] = _notch(send, axis, layer)
         wires[f'{name}_joined'] = name
     return _board(*_wire_corridor('Foundation_1x1', wires, inputs, outputs))
 
 
-def _clock_tree(components):
+def _extend_clock_tree(target, parents, children, occupied):
+    if target in occupied:
+        raise ValueError('时钟输入的对向岛格已占用')
+    if target in parents:
+        return
+    tiles = occupied | parents.keys() | {target}
+    xs, ys = zip(*tiles, strict=True)
+    left, right, top, bottom = min(xs) - 1, max(xs) + 1, min(ys) - 1, max(ys) + 1
+    queue, toward = deque([target]), {target: None}
+    while queue:
+        tile = queue.popleft()
+        for side in range(4):
+            other = _shift(tile, side)
+            x, y = other
+            if not (left <= x <= right and top <= y <= bottom) or other in toward or other in occupied:
+                continue
+            reverse = (side + 2) % 4
+            if other in parents:
+                if parents[other] == reverse:
+                    continue
+                root, direction, link = other, reverse, tile
+                while link is not None:
+                    parents[link] = (direction + 2) % 4
+                    children[root][direction] = _CLOCK_AXES, link
+                    root = link
+                    link = toward[link]
+                    if link is not None:
+                        direction = next(d for d in range(4) if _shift(root, d) == link)
+                return
+            toward[other] = tile
+            queue.append(other)
+    raise ValueError('新增时钟支路被围住')
+
+
+def _clock_tree(components, extra_controls=None):
     ends = {}
     for name, component in components.items():
+        if not set(_CLOCKS).intersection(component[1]['inputs']):
+            continue
         ports = [_end(component, 'inputs', signal) for signal in _CLOCKS]
         if len({p[:2] for p in ports}) != 1 or any(p[3] != 0 for p in ports):
             raise ValueError(f'{name} 的四线时钟凹口须位于同一岛格的建筑层 0')
@@ -88,29 +123,37 @@ def _clock_tree(components):
             parents[following] = (side + 2) % 4
             children[tile][side] = _CLOCK_AXES, following
     parents[root] = 2
+    if len(ends) > 3:
+        occupied = {tile for bp, _, offset in components.values() for platform in bp['BP']['Entries']
+                    for tile in footprint(platform, offset)}
+        for name, (tile, _, _) in ends.items():
+            if name not in ('gen', 'snapshot', 'verify'):
+                _extend_clock_tree(tile, parents, children, occupied)
     names = {tile: f'clock{i}' for i, tile in enumerate(parents)}
     external: dict[str, str] = {signal: names[root] for signal in _CLOCKS}
-    controls = {'snapshot': ('hold', 3), 'verify': ('start', 1)}
+    controls = {'snapshot': (('hold', 'hold', 3),), 'verify': (('start', 'start', 1),)}
+    controls.update(extra_controls or {})
     tile, side, _, _ = _end(components['gen'], 'inputs', 'run')
     if _shift(tile, side) == gen:
-        controls['gen'] = 'run', 0
+        controls['gen'] = (('run', 'run', 0),)
     for name, (tile, side, axes) in ends.items():
         children[tile][side] = axes, name
     boards = dict(components)
+    control_links = []
     for tile, side in parents.items():
         exits = children[tile]
-        control = None
+        control = []
         for _, target in exits.values():
-            if target in controls:
-                signal, outside = controls[target]
+            for signal, alias, outside in controls.get(target, ()):
                 _, _, axis, layer = _end(components[target], 'inputs', signal)
-                control = signal, outside, ends[target][1], axis, layer
-                external[signal] = names[tile]
-        boards[names[tile]] = (*_clock_board(side, tuple((d, axes) for d, (axes, _) in exits.items()), control), tile)
+                control.append((alias, outside, ends[target][1], axis, layer))
+                external[alias] = names[tile]
+                control_links.append((names[tile], f'{alias}_joined', target, signal))
+        boards[names[tile]] = (*_clock_board(side, tuple((d, axes) for d, (axes, _) in exits.items()), tuple(control)), tile)
     links = [(names[tile], f'{signal}_{side}', names.get(target, target), signal)
              for tile, exits in children.items() for side, (_, target) in exits.items() for signal in _CLOCKS]
-    links.extend((external[signal], f'{signal}_joined', part, signal) for part, (signal, _) in controls.items())
-    return join_components(boards, links), external
+    links.extend(control_links)
+    return join_components(boards, links, check_public=extra_controls is None), external
 
 
 @compute_scope()

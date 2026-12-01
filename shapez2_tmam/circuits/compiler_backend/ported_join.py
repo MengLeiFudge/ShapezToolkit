@@ -5,7 +5,7 @@ from ..foundations import foundation_origin, foundation_tiles
 from .ported_assembly import _index, require_public_access
 
 
-def join_components(components, links):
+def join_components(components, links, *, check_public=True):
     """组件为 (蓝图, 接口表, 岛格偏移)。连接为 (源组件, 输出, 目标组件, 输入)。"""
     if not components:
         raise ValueError('至少需要一个有线组件')
@@ -43,6 +43,7 @@ def join_components(components, links):
         raise ValueError(f'实体板缝失配，缺 {len(expected - actual)}，多 {len(actual - expected)}')
     report: dict = {side: {f'{module}_{port}': entry for (module, port), entry in values.items()}
               for side, values in ports.items()}
-    report.update(public_access=require_public_access(wiring), cross_flywires=len(actual),
-                  island_tiles=len(occupied), building_entries=len(wiring.entries))
+    if check_public:
+        report['public_access'] = require_public_access(wiring)
+    report.update(cross_flywires=len(actual), island_tiles=len(occupied), building_entries=len(wiring.entries))
     return {'V': 1137, 'BP': island}, report
