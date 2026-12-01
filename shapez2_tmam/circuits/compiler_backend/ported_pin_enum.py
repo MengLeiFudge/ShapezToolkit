@@ -145,6 +145,18 @@ def _overlap_controls(c, p):
             'a_keep': n.and_(active, n.not_(a_write)), 'b_keep': n.and_(active, n.not_(b_write))}
 
 
+def _synchronous_overlap(c, p):
+    """保持相位由 armed 驱动，停用只在 B 组装载相清空。"""
+    n = CornerProgram(c)
+    p0, p1, p2, armed = (p[name] for name in _BITS)
+    a_write = n.and_(p2, n.not_(p1), p0)
+    b_write = n.and_(n.not_(p2), p1, n.not_(p0))
+    return {'a_load': n.and_(armed, p2, _gate(c, 'XOr', p0, p1)),
+            'b_load': n.and_(armed, n.not_(p2), p1, p['enable']),
+            'a_keep': n.and_(armed, n.not_(a_write)),
+            'b_keep': n.and_(armed, n.not_(b_write))}
+
+
 def _components():
     parts = {'table': (*build_table(), (2, 1)), 'unpack': (*build_unpack(), (7, 5))}
     peel_ports = {'page': (8, 0), 'rank': (9, 0), 'selected': (10, 0), 'next': (11, 1)}

@@ -39,11 +39,13 @@ _PARAMETERS = ('mask', *(f'member{q}' for q in range(4)))
 _BUS = {'phase': (8, 1), 'jump': (9, 1), 'template': (10, 1), 'frozen': (11, 1), 'clear': (8, 2)}
 
 
-def _state():
+def _state(*, resume=False):
     c = Circuit()
     p = _inputs(c, (*_BITS, 'enable', 'data_phase', 'a_phase', 'b_phase'))
     out, feedback = {}, {}
-    _bank(c, p | _overlap_controls(c, p) | {'reset': _ZERO}, out, feedback, 'phase', _NONE, p['data_phase'])
+    clock = p | {'enable': p['armed']} if resume else p
+    update = c.add('LogicGateIf', p['data_phase'], p['enable']) if resume else p['data_phase']
+    _bank(c, p | _overlap_controls(c, clock) | {'reset': _ZERO}, out, feedback, 'phase', _NONE, update)
     out.update(phase=out['held_phase'], publish=out['held_phase'])
     return _Netlist.from_circuit(c, p, out, feedback=feedback)
 
@@ -109,14 +111,20 @@ def _closure():
     return _model(('phase', 'jump', 'template', 'frozen', 'clear', 'closure_chosen', 'closure_exhausted'), choose)
 
 
-def _finish():
+def _finish(*, resume=False):
     def choose(c, p):
         n = CornerProgram(c)
         state = p['phase']
         protected = n.and_(_lt(c, _ZERO, state), _lt(c, state, Literal(int(_P.ADVANCE))))
         lost = n.and_(protected, n.not_(p['frozen']))
-        return {'next': _choose(c, lost, Literal(int(_P.FAULT)), _hold(c, state, p['jump']))}
-    return _model(('phase', 'jump', 'frozen'), choose)
+        jump = p['jump']
+        if resume:
+            retry = n.and_(_is(c, state, _P.ACCEPTED), _is(c, p['kind'], 2), p['proof_missed'])
+            # 已冻结的成员走与普通证书穷尽相同的 reject=2 握手。
+            jump = _choose(c, retry, Literal(int(_P.MEMBER_MISSED)), jump)
+        return {'next': _choose(c, lost, Literal(int(_P.FAULT)), _hold(c, state, jump))}
+    fields = ('phase', 'jump', 'frozen')
+    return _model((*fields, 'kind', 'proof_missed') if resume else fields, choose)
 
 
 def _publish(calls):
@@ -145,14 +153,14 @@ def _edge(names, side, *, offset=0):
             for i, name in enumerate(names)}
 
 
-def _components():
+def _components(*, resume=False):
     def place(model, coords, width, inputs, outputs=None, **profile):
         return (*_place(model, width=width, control=True, inputs=inputs, outputs=outputs, **profile), coords)
 
     inputs = dict(zip((*_BITS, 'enable'), ((8, 0), (9, 0), (10, 0), (11, 0), (8, 1)), strict=True))
     inputs |= _edge(('data_phase',), 'S', offset=12)
     outputs = {'phase': _BUS['phase']} | _edge(('publish',), 'S', offset=13)
-    parts = {'state': place(_state(), (0, 0), 2, inputs, outputs, separate=False, stride=3, front=5)}
+    parts = {'state': place(_state(resume=resume), (0, 0), 2, inputs, outputs, separate=False, stride=3, front=5)}
     tuples = _tuple()
     tuples.outputs['mode_kind'] = tuples.inputs['kind']
     parts['tuple'] = place(tuples, (2, 0), 2, {'phase': _BUS['phase']} | _edge(
@@ -166,23 +174,26 @@ def _components():
     body = _closure()
     parts['closure'] = place(body, (8, 0), 2, _BUS | _edge(('closure_chosen', 'closure_exhausted'), 'N'),
                              {name: _BUS[name] for name in body.outputs}, separate=False, front=5)
-    parts['finish'] = place(_finish(), (10, 0), 1, {n: _BUS[n] for n in ('phase', 'jump', 'frozen')},
-                             _edge(('next',), 'S'))
+    finish_inputs = {n: _BUS[n] for n in ('phase', 'jump', 'frozen')}
+    if resume:
+        finish_inputs |= _edge(('kind', 'proof_missed'), 'N')
+    parts['finish'] = place(_finish(resume=resume), (10, 0), 1, finish_inputs, _edge(('next',), 'S'))
     emit = _publish(True)
     outputs = _edge(tuple(emit.outputs)[:6], 'S') | {'phase': (8, 0)}
-    parts['publish'] = place(emit, (2, 1), 2, {'phase': (8, 0), **_edge(('mode_kind',), 'N')}, outputs,
+    publish_y = 2 if resume else 1
+    parts['publish'] = place(emit, (2, publish_y), 2, {'phase': (8, 0), **_edge(('mode_kind',), 'N')}, outputs,
                              separate=False, front=5)
     status = _publish(False)
-    parts['status'] = place(status, (4, 1), 1, {'phase': (8, 0)}, _edge(tuple(status.outputs), 'S'))
+    parts['status'] = place(status, (4, publish_y), 1, {'phase': (8, 0)}, _edge(tuple(status.outputs), 'S'))
     pins_in = _edge(_PARAMETERS, 'S')
     pins_out = {name: Notch(17, 8 + i % 4, i // 4, 'E') for i, name in enumerate(_PARAMETERS)}
     parts['parameters'] = (*_board(*_wire_corridor('Foundation_1x1', {n: n for n in _PARAMETERS}, pins_in, pins_out)), (5, 1))
     return parts
 
 
-def build():
-    """生成单次顶针层原生控制器，不内置闭包、证书或回放计算。"""
-    parts = _components()
+def build(*, resume=False):
+    """生成单次顶针层控制器。整厂版可拒绝已接收的成员并续查。"""
+    parts = _components(resume=resume)
     parts['state'][1]['observe'] = {'phase': parts['state'][1]['outputs']['phase']}
     nets = {}
     for a, b in (('state', 'tuple'), ('tuple', 'proof'), ('proof', 'replay'), ('replay', 'closure'), ('closure', 'finish')):
@@ -192,7 +203,11 @@ def build():
     nets.update({('finish', 'next'): [('state', 'data_phase')],
                  ('state', 'publish'): [('publish', 'phase')], ('tuple', 'mode_kind'): [('publish', 'mode_kind')],
                  ('publish', 'phase'): [('status', 'phase')]})
-    bp, report = wire_in_place(parts, nets, {}, (-1, -1, 12, 3), blank_cost=3)
+    if resume:
+        nets['tuple', 'mode_kind'].append(('finish', 'kind'))
+    bounds = (-2, -2, 13, 5) if resume else (-1, -1, 12, 3)
+    priority = (('finish', 'next'),) if resume else ()
+    bp, report = wire_in_place(parts, nets, {}, bounds, blank_cost=3, route_first=priority)
     report.update(component='pin-layer-ctrl-wired', clock=_timing(bp, report))
     return bp, report
 
@@ -200,9 +215,10 @@ def build():
 def main():
     parser = argparse.ArgumentParser(description='生成有线单次顶针层搜索控制器')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--resume', action='store_true', help='接入整厂 proof_missed 回溯口')
     args = parser.parse_args()
     try:
-        _write_blueprint(*build(), args.output)
+        _write_blueprint(*build(resume=args.resume), args.output)
     except (OSError, ValueError) as error:
         parser.error(str(error))
 

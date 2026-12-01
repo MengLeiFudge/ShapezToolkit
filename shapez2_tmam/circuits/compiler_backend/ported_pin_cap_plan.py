@@ -216,13 +216,17 @@ def _publish():
     return _model(('phase', 'ask'), emit)
 
 
-def _components():
+def _components(*, synchronous=False):
     def place(model, point, width, inputs, outputs, **profile):
         return (*_place(model, width=width, control=True, inputs=inputs, outputs=outputs, **profile), point)
 
     def clock(c, p):
         n = CornerProgram(c)
-        phases = _overlap_controls(c, p | {'enable': n.and_(p['enable'], p['tuple_ready'])})
+        active = n.and_(p['enable'], p['tuple_ready'])
+        phases = _overlap_controls(c, p | {'enable': p['armed'] if synchronous else active})
+        if synchronous:
+            # 失去当前四列候选时，只在 B 组装载相清空寄存器。
+            phases['b_load'] = n.and_(phases['b_load'], active)
         return phases | {f'{prefix}_{key}': value for prefix in ('mask', 'digit') for key, value in phases.items()}
 
     parts = {}
@@ -291,9 +295,9 @@ def _components():
     return parts
 
 
-def build():
-    """生成独立有线的顶盖过滤请求和模板／成员参数枚举。"""
-    parts = _components()
+def build(*, synchronous=False):
+    """生成顶盖过滤请求和模板／成员参数枚举。"""
+    parts = _components(synchronous=synchronous)
     for q in range(4):
         report = parts[f'digit{q}'][1]
         report['outputs'][f'member{q}'] = report['outputs'].pop('member')

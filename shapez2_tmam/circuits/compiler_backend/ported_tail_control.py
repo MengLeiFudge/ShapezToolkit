@@ -10,10 +10,10 @@ from .ported_floor_wires import orient
 from .ported_pin_enum import _timing
 
 
-def build():
+def build(*, publish_rows=False):
     """合装共用八相位接口的调度器与两槽帧存储。"""
-    control = orient(ported_tail_search_ctrl.build())
-    frames = orient(ported_tail_frame_store.build())
+    control = orient(ported_tail_search_ctrl.build(synchronous=publish_rows))
+    frames = orient(ported_tail_frame_store.build(synchronous=publish_rows))
     parts = {'control': (*control, (0, 0)), 'frames': (*frames, (0, 11))}
     frames[1]['observe'].update({name: frames[1]['inputs'][name] for name in (*_BITS, 'enable', 'capture',
                                                                              'write_depth', 'read_depth')})
@@ -29,6 +29,9 @@ def build():
         nets['frames', f'parent_target{z}'] = [('control', f'parent_target{z}')]
     published = {('frames', name): name for name in ('frame_valid', *ported_tail_frame_store.CURSORS,
                                                      *(f'parent_target{z}' for z in range(5)))}
+    if publish_rows:
+        # 帧保存与尾部预检共用调度器选择后的原层五行。
+        published.update({('control', f'node_row{z}'): f'node_row{z}' for z in range(5)})
     bp, report = wire_in_place(parts, nets, published, (-2, -2, 26, 18), blank_cost=2,
                                route_attempts=96, check_single_input=True)
     bp, report = trim_unused_wires(bp, report)
@@ -43,9 +46,10 @@ def build():
 def main():
     parser = argparse.ArgumentParser(description='导出已接父帧存储的有线尾部搜索控制')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--publish-rows', action='store_true', help='引出尾部运算区共用的当前节点五行')
     args = parser.parse_args()
     try:
-        _write_blueprint(*build(), args.output)
+        _write_blueprint(*build(publish_rows=args.publish_rows), args.output)
     except (OSError, ValueError) as error:
         parser.error(str(error))
 

@@ -13,7 +13,7 @@ from .ported_direct_root import _inputs
 from .ported_floor_overlay import trim_unused_wires, wire_in_place
 from .ported_floor_wires import orient
 from .ported_layout import Notch, _Netlist
-from .ported_pin_enum import _NONE, _ONE, _ZERO, _choice, _overlap_controls, _place, _timing
+from .ported_pin_enum import _NONE, _ONE, _ZERO, _choice, _overlap_controls, _place, _synchronous_overlap, _timing
 from .ported_s_counter import _bank
 
 
@@ -117,15 +117,19 @@ def _slot(field, depth):
     return f'{field}_{depth}'
 
 
-def _components():
+def _components(*, synchronous=False):
+    clock = _synchronous_overlap if synchronous else _overlap_controls
     kinds = ((False, False), (True, False), (True, True))
     boards = {(d, compare, end): _field_board(d, compare, terminal=end and d == _LAST_DEPTH)
               for compare, end in kinds for d in _DEPTHS}
     last = {fields[-1] for fields in CURSORS.values()}
     rows = (TARGET_ROWS, PUSHED_ROWS, CURSORS['s_match'] + CURSORS['slots_match'][:2],
             CURSORS['slots_match'][2:] + CURSORS['cap_match'])
+    clock_inputs = ({name: (8 + i, 0) for i, name in enumerate(_BITS)} |
+                    {'enable': Notch(8, 2, 0, 'N')}) if synchronous else None
     parts = {
-        'clock': (*_place(_model((*_BITS, 'enable'), _overlap_controls), width=2, control=True, separate=False,
+        'clock': (*_place(_model((*_BITS, 'enable'), clock), width=2, control=not synchronous,
+                          separate=synchronous, inputs=clock_inputs,
                           outputs={name: _BUS[name] for name in _CLOCKS}), (-4, 0)),
         'write': (*_place(_write_address(), control=True), (-4, 2)),
     }
@@ -218,9 +222,9 @@ def _hide_observed_ports(bp, report, names):
         part.remove(wiring.entries[pad][1])
 
 
-def build():
+def build(*, synchronous=False):
     """导出两槽读写、有效位和游标直接比对的蓝图。"""
-    parts, cols = _components()
+    parts, cols = _components(synchronous=synchronous)
     nets, published = _connections(cols)
     _qualify_public(parts, nets)
     fold = _slot(PUSHED_ROWS[-1], _LAST_DEPTH)

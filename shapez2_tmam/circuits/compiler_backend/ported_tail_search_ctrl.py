@@ -14,7 +14,7 @@ from .ported_direct_root import _inputs
 from .ported_floor_overlay import trim_unused_wires, wire_in_place
 from .ported_floor_wires import orient
 from .ported_layout import Notch, _Netlist
-from .ported_pin_enum import _NONE, _ONE, _ZERO, _choice, _overlap_controls, _place, _timing
+from .ported_pin_enum import _NONE, _ONE, _ZERO, _choice, _overlap_controls, _place, _synchronous_overlap, _timing
 from .ported_s_counter import _bank
 from .ported_tail_frame_store import _qualify_public
 
@@ -302,9 +302,10 @@ def _forward(model, names):
     return model
 
 
-def _components():
+def _components(*, synchronous=False):
+    clock = _synchronous_overlap if synchronous else _overlap_controls
     specs = (
-        ('phases', _model((*_BITS, 'enable'), _overlap_controls), (0, 7), 2),
+        ('phases', _model((*_BITS, 'enable'), clock), (0, 7), 2),
         ('phase', _forward(_phase_register(), _BANK_CLOCKS), (2, 7), 1),
         ('depth', _forward(_depth_register(), _BANK_CLOCKS), (3, 7), 1),
         ('resume', _forward(_resume_register(), _BANK_CLOCKS), (4, 7), 1),
@@ -324,6 +325,10 @@ def _components():
         bank_ports: dict[str, tuple[int, int] | Notch] = {key: (8+i, 0) for i, key in enumerate(_BANK_CLOCKS)}
         if name == 'phases':
             profile['outputs'] = bank_ports
+            if synchronous:
+                profile['inputs'] = {name: (8 + i, 0) for i, name in enumerate(_BITS)} | {
+                    'enable': Notch(8, 2, 0, 'N')}
+                profile.update(stride=2, front=2)
         if name in ('phase', 'depth', 'resume'):
             extra = tuple(key for key in model.inputs if key not in bank_ports)
             value = next(iter(model.outputs))
@@ -381,7 +386,8 @@ def _components():
             profile.update(stride=1, aligned=True, lanes=((3, 0), (6, 0), (9, 1), (13, 2)))
             profile['inputs'] = {'phase': Notch(8, 2, 0, 'N'), 'leaf_ready': Notch(28, 2, 0, 'N'),
                                  'frame_valid': Notch(28, 17, 0, 'S'), 'depth': (8, 0)}
-        parts[name] = (*_place(model, width=width, control=True, separate=False, **profile), pos)
+        split_clock = synchronous and name == 'phases'
+        parts[name] = (*_place(model, width=width, control=not split_clock, separate=split_clock, **profile), pos)
     names = ('root', 'child')
     ins: dict[str, tuple[int, int] | Notch] = dict(zip(_ROW_CONTROLS, ((8, 0), (9, 0), (10, 0), (11, 0),
                (8, 1), (9, 1), (10, 1)), strict=True))
@@ -437,9 +443,9 @@ def _connections(parts):
     return nets, published
 
 
-def build():
+def build(*, synchronous=False):
     """生成尾部调度、帧地址与当前节点的有线控制。"""
-    parts = _components()
+    parts = _components(synchronous=synchronous)
     nets, published = _connections(parts)
     _qualify_public(parts, nets)
     bp, report = wire_in_place(parts, nets, published, (-7, -3, 13, 11), blank_cost=1, route_attempts=96,
