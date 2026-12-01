@@ -38,6 +38,8 @@ def _board(template):
         turn = entry.get('R', 0)
         mirrored = entry['T'].endswith('Mirrored')
         a, b, c = _site(entry)
+        if name in board.short_sites:
+            board.short_sites[name].add((a - board.origin_x, b - board.origin_y, c, turn))
         for ports in PORTS[name]:
             for direction, x, y, z in ports:
                 side = (turn + (-direction if mirrored else direction)) % 4
@@ -167,6 +169,7 @@ class _Floor:
         for _, _, _, _, chunk, side, a, level, mate, adjacent in sorted(candidates):
             trial = {}
             board = self.router(index, trial)
+            board.short_sites[kind].discard((old[0] - board.origin_x, old[1] - board.origin_y, old[2], turn))
             seed = inner[0] - board.origin_x, inner[1] - board.origin_y, inner[2]
             board.occupied.discard(seed)
             for direction in sorted(directions):

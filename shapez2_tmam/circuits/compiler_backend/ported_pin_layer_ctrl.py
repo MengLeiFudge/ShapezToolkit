@@ -195,6 +195,8 @@ def build(*, resume=False):
     """生成单次顶针层控制器。整厂版可拒绝已接收的成员并续查。"""
     parts = _components(resume=resume)
     parts['state'][1]['observe'] = {'phase': parts['state'][1]['outputs']['phase']}
+    if resume:
+        parts['state'][1]['observe']['publish'] = parts['state'][1]['outputs']['publish']
     nets = {}
     for a, b in (('state', 'tuple'), ('tuple', 'proof'), ('proof', 'replay'), ('replay', 'closure'), ('closure', 'finish')):
         for n in parts[b][1]['inputs']:

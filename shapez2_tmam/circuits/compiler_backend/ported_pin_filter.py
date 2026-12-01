@@ -167,8 +167,14 @@ def link(hub, filters, *, source_offset=0):
     for (module, name) in nets:
         parts[module][1]['observe'][name] = parts[module][1]['outputs'][name]
     first = tuple((None, f's_row{z}') for z in _ROWS)
-    bp, report = wire_in_place(parts, nets, {}, (-3, -3, 44 + source_offset, 32), blank_cost=0.5, route_attempts=96, route_first=first)
+    cuts = tuple(f'hub_{name}' for name in hub[1].get('feedback_cuts', ()))
+    right = 50 if cuts else 44
+    bp, report = wire_in_place(parts, nets, {}, (-3, -3, right + source_offset, 32), blank_cost=0.5,
+                               route_attempts=96, route_first=first)
     report['component'] = 'pin-filter-hub-linked'
+    if cuts:
+        report['feedback_cuts'] = cuts
+        return bp, report
     pin_inputs = tuple(name for name in report['inputs'] if name.startswith(('source', 'target', 'mask', 'filter_')))
     pin_outputs = ('filter_ready', 'filter_ok')
     routes = {

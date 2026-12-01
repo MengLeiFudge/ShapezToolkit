@@ -5,13 +5,15 @@ from pathlib import Path
 
 from ..circuit import Literal
 from ..corner_program import CornerProgram
-from . import _write_blueprint
+from . import _write_blueprint, ported_pin_sample
+from ._leaf_floor import LeafFloor
+from ._leaf_layout import _wire
 from .ported_closure_logic import _eq, _gate, _model
 from .ported_floor_overlay import wire_in_place
 from .ported_floor_wires import orient
 from .ported_kg_support import build as build_support
 from .ported_layout import Notch
-from .ported_pin_enum import _place
+from .ported_pin_enum import _place, _timing
 from .ported_replay import BatchReplay
 
 _ROUTES = ('preflight', 's', 'pin_img', 'pin_desc')
@@ -41,18 +43,26 @@ def _arbitration():
     return _place(model, width=2, inputs=ins, outputs=outs, front=5, separate=False)
 
 
-def _select_row(last):
+def _select_row(last, *, sampled=False):
     names = tuple(f'{name}_data' for name in _ROUTES)
+    owners = ('live_owner', 'sampled_owner') if sampled else ()
 
     def choose(c, p):
         branches = tuple(_gate(c, 'If', p[src], p[name]) for src, name in zip(names, _ROUTES, strict=True))
         c.aliases.append(branches)
-        return {'row': branches[0]} | ({} if last else {name: p[name] for name in _ROUTES})
+        out = {'row': branches[0]} | ({} if last else {name: p[name] for name in _ROUTES})
+        if sampled:
+            same = _eq(c, p['live_owner'], p['sampled_owner'])
+            out['owner'] = _gate(c, 'If', p['sampled_owner'], same)
+        return out
 
-    model = _model((*names, *_ROUTES), choose)
+    model = _model((*names, *_ROUTES, *owners), choose)
     ins = _FLAGS | {name: Notch(8 + i, 17, 0, 'S') for i, name in enumerate(names)}
     ins.update({name: Notch(8 + i, 17, i + 1, 'S') for i, name in enumerate(names[:2])})
     outs = ({} if last else _FLAGS) | {'row': Notch(8, 2, 0, 'N')}
+    if sampled:
+        ins.update(live_owner=Notch(8, 2, 1, 'N'), sampled_owner=Notch(9, 2, 1, 'N'))
+        outs['owner'] = Notch(10, 2, 1, 'N')
     return _place(model, inputs=ins, outputs=outs, separate=False)
 
 
@@ -98,38 +108,62 @@ def _report(blueprint, report, routes=None):
     return blueprint, report
 
 
-def build(support=None):
-    """汇合四路原色行，互斥选择 K/G 参数，并按调用方发布结果。"""
+def build(support=None, *, sampled=False):
+    """汇合四路原色行。采样模式在 B 相接收请求，在下一轮 B 相前稳定结果。"""
+    mux_y = 16 if sampled else 12
+    mode = ('grounded', 'optional_top')
     parts = {'scan': (*orient(support or build_support()), (0, 0)),
-             'select': (*_arbitration(), (0, 12)),
+             'select': (*_arbitration(), (0, mux_y)),
              'accepted': (*_acceptance(), (0, 0)), 'marks': (*_reached(), (10, 0))}
-    nets = {('select', name): [('scan', name)] for name in ('grounded', 'optional_top')}
+    source = 'sample' if sampled else 'select'
+    nets = {(source, name): [('scan', name)] for name in mode}
     nets['scan', 'accepted'] = [('accepted', 'accepted')]
     nets.update({('scan', name): [('marks', name)] for name in _REACHED})
-    nets['select', 'owner'] = [('accepted', 'owner'), ('marks', 'owner')]
-    muxes = _select_row(False), _select_row(True)
+    nets['mux4' if sampled else 'select', 'owner'] = [('accepted', 'owner'), ('marks', 'owner')]
+    if sampled:
+        parts['sample'] = (*orient(ported_pin_sample.build(('owner', *mode, *_ROWS)), 2), (0, 13))
+        nets.update({('select', name): [('sample', name)] for name in mode})
+        # 撤销或换路后先收回旧结果，采样归属追上当前请求才重新发布。
+        nets['select', 'owner'] = [('sample', 'owner'), ('mux4', 'live_owner')]
+        nets['sample', 'owner'] = [('mux4', 'sampled_owner')]
+    muxes = _select_row(False), _select_row(True, sampled=sampled)
     previous = 'select'
     for z, signal in enumerate(_ROWS):
         part = f'mux{z}'
         bp, report = muxes[z == 4]
         ins = {f'{name}_{signal}': report['inputs'][f'{name}_data'] for name in _ROUTES}
-        ins.update({name: report['inputs'][name] for name in _ROUTES})
-        parts[part] = bp, dict(report, inputs=ins), (z + 2, 12)
-        nets[part, 'row'] = [('scan', signal)]
+        ins.update({name: pin for name, pin in report['inputs'].items()
+                    if name in (*_ROUTES, 'live_owner', 'sampled_owner')})
+        parts[part] = bp, dict(report, inputs=ins), (z + 2, mux_y)
+        nets[part, 'row'] = [('sample' if sampled else 'scan', signal)]
+        if sampled:
+            nets['sample', signal] = [('scan', signal)]
         for name in _ROUTES:
             nets[previous, name] = [(part, name)]
         previous = part
-    blueprint, report = wire_in_place(parts, nets, {}, (0, 0, 11, 13), blank_cost=3)
+    bounds = (-4, -2, 14, 20) if sampled else (0, 0, 11, 13)
+    if sampled:
+        priority = tuple((source, name) for name in (*mode, *_ROWS))
+        blueprint, report = _wire(parts, nets, {}, bounds, LeafFloor, blank_cost=2,
+                                  route_attempts=64, retries=6, priority=priority)
+    else:
+        blueprint, report = wire_in_place(parts, nets, {}, bounds, blank_cost=3)
     report.update(component='shared-support-hub-wired', request_order=list(_ROUTES), ready_requires_settled_inputs=True)
-    return _report(blueprint, report)
+    if not sampled:
+        return _report(blueprint, report)
+    cuts = {name: pin for name, pin in report['observe'].items() if name.startswith('sample_')}
+    report.update(component='shared-support-sample-wired', clock=_timing(blueprint, report | {'observe': cuts}),
+                  feedback_cuts=list(cuts))
+    return blueprint, report
 
 
 def main():
     parser = argparse.ArgumentParser(description='生成四路共享的有线 K/G 支撑扫描枢纽')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--sampled', action='store_true', help='在支撑扫描入口接八相位采样寄存器')
     args = parser.parse_args()
     try:
-        _write_blueprint(*build(), args.output)
+        _write_blueprint(*build(sampled=args.sampled), args.output)
     except (OSError, ValueError) as error:
         parser.error(str(error))
 
