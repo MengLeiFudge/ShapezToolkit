@@ -21,6 +21,8 @@
 | [ColorLift](TMAM/ColorLift.lean) | 紧实多色图形可制造。先逐层制出带普通支架的目标列，再旋转并交换两份紧实半形。结合制造树反向赋标签，得到带标签与空间制造的双向等价。 |
 | [RuleA](TMAM/RuleA.lean) | 定理 4.1 的四条逐列性质、与单列扫描器的等价，以及带标签和空间制造树的必要条件，适用于任意 $n,H\ge1$。`cpc_not_make` 由 A2 的触地针前缀排除。 |
 | [FourClosure](TMAM/FourClosure.lean) | 引理 5.1 的四列融合屏障和定理 5.1 的四象限制造闭包。`four_closure_K`、`make_four_K` 分别覆盖空间格位和带标签图形，适用于任意正高度。 |
+| [StackInverse](TMAM/StackInverse.lean) | 理论 II 定理 2.1。可控下料上的单层追加与保晶列前缀及新增组落点条件等价，适用于任意正宽度和高度。 |
+| [TailNormal](TMAM/TailNormal.lean) | 四象限尾部标准形、接地前缀与三项针数深度界，例 2.1 及四层和五层尾针见证。 |
 | [Audit](TMAM/Audit.lean) | 已有定理的独立公理检查入口 |
 
 L1a 已完成。理论 I 的无晶制造充要条件为 `crystal_free_spatialMake_iff`，适用于任意 $n,H\ge1$ 的无晶图形，右侧要求稳定且非空。`tight_constructible` 独立构造紧实带标签图形，`make_iff_spatialMake` 据此推出任意合法标签目标的可制造性等价。
@@ -30,6 +32,16 @@ L1 已完成，覆盖理论 I 的全部主定理。L1b 以 `spatialMake_implies_
 四象限闭包沿制造树提取四类起点及堆叠、顶针、旋转尾部。切割和交换起点从相邻两列半形提取截顶站点证书，结晶起点沿单列取证，基础料不含待追踪的晶体。存活双晶屏障保护起点证书沿尾部传递。若屏障层及以上每层至多一颗晶体，则沿当前屏障晶体向上找到连续晶柱顶端，直接构造该高度以下的支撑证书。两种证书均能接回顶针结算前的静止组，从而排除首次离开 $\mathcal{K}$。参见[卷 01 的制造史证明](../docs/proofs/01-foundations.md#s01-06)。
 
 `four_pin_K_counterexample` 给出仅凭 $\mathcal{K}$ 假设时的 `4q7l` 顶针反例。该输入靠一条独立晶脊通向支撑针，顶针抬升后删去晶脊，原有悬空环仍保留。`four_pin_counterexample_not_make` 用 A3 排除该输入的可制造性。
+
+[理论 II](../docs/theory/zh/02-four-quadrants.md) 的 `stackAppend_iff_appendable` 将堆叠逆推化为逐列前缀和新增组下挡条件。充分性从地面向上构造单层上料，每个新增组至少有一个落脚点，且同列旧格均低于新增格。追加关系保持可制造性和可控性，并在可控下料上对旋转等变。
+
+`tailForm_pin_le_crystal` 逐次回溯保留晶体，给出尾针数不超过该晶体层号。例 2.1 的 `ex21_grounded` 与 `ex21_in_K_and_A` 覆盖所有 $H\ge3$。
+
+`RootFamily` 用 `swap spatial h1 (rotate h2 2) .front` 拼接互补半形。`four_swap_rootFamily` 覆盖两个出口和仅一侧非空的情形。`collapse_rotate` 按材料的来源层归纳，对应静止组、同层移动组及其阻挡格。`rotate_pin` 另用融合组触顶的旋转等变性。`spatialMake_four_tailForm` 据此得到双向标准形。
+
+`tailForm_pin_le_column_cap` 追踪保留晶体下方的普通格来源。计数达到上限时，低部由普通格和顶针填满。`pin_clock_prefix_grounded` 给出第 0 层至尾针计数层的无晶接地前缀。若尾针数达到最高晶体层，`four_tailForm_bound_top` 用互补半形重建保留晶柱，再逐层追加其余格位，得到零尾针路线。`four_tailForm_depth_bound` 汇总理论 II 定理 3.2 的三项深度界 $b(T)$。参见[卷 01 的计数前缀证明](../docs/proofs/01-foundations.md#s01-08)。
+
+`spatialMake_four_last_append` 分离末次顶针与之后的追加段。它只合并末次顶针之后的旋转。`ex21_strict_gap` 由此证明例 2.1 在任意 $H\ge3$ 下属于 $\mathcal{K}\cap\mathcal{A}$ 且不可制造。`witness4l_make`、`witness5l_make` 分别在内核重放一针与两针制造树。两个零针排除定理逐列枚举保晶前缀，检查新增组下挡与两半可控性。
 
 ## 合作研究笔记
 
@@ -67,6 +79,7 @@ everain 的 `8q8l` 目标稳定可制造，但每棵合法制造树都有某个�
 |---|---|
 | L1a（完成） | 结算与机器不变量、支撑定理、紧实多色构造和标签提升。物理入口采用任意 $n,H\ge1$。 |
 | L1b（完成） | 规则 A 的制造树归纳、`C–P–C` 排除、融合屏障与四象限闭包。 |
+| L2a（完成） | 逆堆叠充要条件、四象限尾部标准形、接地前缀和深度界 $b(T)$，例 2.1 与四层、五层见证的制造及零针排除。 |
 | L2 | 第 II 篇 `4q4l`、`4q5l` 及任意高度 `Solver4`。形式化强制保晶前缀闭包和逆推的可靠性、完备性与终止性。 |
 | L3 | 第 III、IV 篇 `6q4l`、`6q5l`。以三列释放、双向失败域的证书或严格排除、稳定与失稳两类起点及紧确尾针界为接口。 |
 | L4 | 第 V–VII 篇的任意象限与任意高度结果。包括单象限、奇数 $n=2k+1$ 不等分、精确上料商、半切及联合闭包，保留宽图失稳前驱。 |

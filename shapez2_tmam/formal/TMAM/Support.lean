@@ -713,9 +713,11 @@ def layerColumns (m : Materials α) (feed : Fin n → α) : List (Fin n) :=
 def layerAdhesion (m : Materials α) (feed : Fin n → α) (a b : Fin n) : Bool :=
   (m.role (feed a) == .N) && (m.role (feed b) == .N) && ringAdjacent a b
 
-theorem stack_layer_on_grounded (m : Materials α) (emptyRole : ∀ a, m.role a = .empty ↔ a = m.empty)
-    (lower : Grid c α) (onGround : G (fun z q => m.role (lower z q)))
-    (target : Fin c.H) (feed : Fin c.n → α) (feedNoCrystal : ∀ q, m.role (feed q) ≠ .C)
+theorem stack_layer_on_fixed_lower (m : Materials α) (emptyRole : ∀ a, m.role a = .empty ↔ a = m.empty)
+    (lower : Grid c α) (target : Fin c.H) (feed : Fin c.n → α) (feedNoCrystal : ∀ q, m.role (feed q) ≠ .C)
+    (lowerFixed : let raw := m.role ∘ stackInput m lower (floorLayer c m.empty feed)
+      ∀ p ∈ occupied raw (2 * c.H + 1), p.z < c.H →
+        p ∈ (stationaryGroups (adhesionGroups raw (2 * c.H + 1))).flatten)
     (clearance : ∀ z q, target.val ≤ z.val → feed q ≠ m.empty → lower z q = m.empty)
     (contact : target.val = 0 ∨ ∀ q ∈ layerColumns m feed,
       Reaches (layerColumns m feed) (layerAdhesion m feed)
@@ -726,8 +728,6 @@ theorem stack_layer_on_grounded (m : Materials α) (emptyRole : ∀ a, m.role a 
   let height := 2 * c.H + 1
   let input := stackInput m lower (floorLayer c m.empty feed)
   let raw := m.role ∘ input
-  let lowerRole : Skeleton c := fun z q => m.role (lower z q)
-  let below := Grid.raw Role.empty lowerRole
   let groups := adhesionGroups raw height
   let fixed := (stationaryGroups groups).flatten
   have eRole : m.role m.empty = .empty := (emptyRole _).2 rfl
@@ -744,8 +744,6 @@ theorem stack_layer_on_grounded (m : Materials α) (emptyRole : ∀ a, m.role a 
       exact congrArg (fun w => Site.mk w q) h
     rw [equal]
     exact atSource p.q
-  have lowRole (p : Site c.n) (h : p.z < c.H) : raw p = below p := by
-    simp only [raw, Function.comp_apply, lowerAt p h, below, Grid.raw, h, dite_true, lowerRole]
   have levels {p : Site c.n} (present : p ∈ occupied raw height) : p.z < c.H ∨ p.z = source := by
     by_cases h : p.z < c.H
     · exact Or.inl h
@@ -786,16 +784,7 @@ theorem stack_layer_on_grounded (m : Materials α) (emptyRole : ∀ a, m.role a 
         have notGap := (occupied_iff _ _ _).mp existsV |>.2
         exact notGap (by cases v; cases equal; exact gap _)
     · intro ⟨present, notTop⟩
-      have low : p.z < c.H := (levels present).resolve_right notTop
-      have existsOld : p ∈ occupied below c.H := by
-        exact (occupied_iff _ _ _).mpr ⟨low, lowRole p low ▸ (occupied_iff _ _ _).mp present |>.2⟩
-      have path := grounded_walk_in lowerRole onGround raw height (fun s hs => by
-        obtain ⟨within, value⟩ := (occupied_iff _ _ _).mp hs
-        have under : s.z < height := by dsimp [height]; omega
-        exact ⟨(occupied_iff _ _ _).mpr ⟨under, (lowRole s within).symm ▸ value⟩, lowRole s within⟩) existsOld
-      obtain ⟨g, hg, hp⟩ := adhesionGroups_cover raw height present
-      have reaches := group_reaches_of_walk raw height (·.z == 0) path hg hp
-      exact List.mem_flatten.mpr ⟨g, supportReach_ground_stationary groups ((reach_iff _ _ _ _).mpr reaches), hp⟩
+      exact lowerFixed p present ((levels present).resolve_right notTop)
   have srcRow (p : Site c.n) : p ∈ occupiedRow raw height source ↔
       p.z = source ∧ feed p.q ≠ m.empty := by
     constructor
@@ -901,6 +890,37 @@ theorem stack_layer_on_grounded (m : Materials α) (emptyRole : ∀ a, m.role a 
         rw [col]
         exact mt (emptyRole _).mp material
       exact False.elim (inserted ⟨Fin.ext level, present⟩)
+
+theorem stack_layer_on_grounded (m : Materials α) (emptyRole : ∀ a, m.role a = .empty ↔ a = m.empty)
+    (lower : Grid c α) (onGround : G (fun z q => m.role (lower z q)))
+    (target : Fin c.H) (feed : Fin c.n → α) (feedNoCrystal : ∀ q, m.role (feed q) ≠ .C)
+    (clearance : ∀ z q, target.val ≤ z.val → feed q ≠ m.empty → lower z q = m.empty)
+    (contact : target.val = 0 ∨ ∀ q ∈ layerColumns m feed,
+      Reaches (layerColumns m feed) (layerAdhesion m feed)
+        (fun q => m.role (lower ⟨target.val - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) target.isLt⟩ q) != .empty) q) :
+    stack m lower (floorLayer c m.empty feed) =
+      fun z q => if z = target ∧ m.role (feed q) ≠ .empty then feed q else lower z q := by
+  let raw := m.role ∘ stackInput m lower (floorLayer c m.empty feed)
+  let below := Grid.raw Role.empty (fun z q => m.role (lower z q))
+  let height := 2 * c.H + 1
+  apply stack_layer_on_fixed_lower m emptyRole lower target feed feedNoCrystal _ clearance contact
+  dsimp only
+  intro p present low
+  have same (s : Site c.n) (h : s.z < c.H) : raw s = below s := by
+    have before : s.z < c.H + 1 := by omega
+    simp [raw, below, stackInput, Grid.raw, before, h]
+  have old : p ∈ occupied below c.H := by
+    have nonempty := ((occupied_iff _ _ _).mp present).2
+    change raw p ≠ .empty at nonempty
+    exact (occupied_iff _ _ _).mpr ⟨low, (same p low) ▸ nonempty⟩
+  have moves (s : Site c.n) (hs : s ∈ occupied below c.H) : s ∈ occupied raw height ∧ raw s = below s := by
+    obtain ⟨within, live⟩ := (occupied_iff _ _ _).mp hs
+    have h : s.z < height := by dsimp [height]; omega
+    exact ⟨(occupied_iff _ _ _).mpr ⟨h, (same s within).symm ▸ live⟩, same s within⟩
+  have path := grounded_walk_in (fun z q => m.role (lower z q)) onGround raw height moves old
+  obtain ⟨g, hg, hp⟩ := adhesionGroups_cover raw height present
+  have reaches := group_reaches_of_walk raw height (·.z == 0) path hg hp
+  exact List.mem_flatten.mpr ⟨g, supportReach_ground_stationary _ ((reach_iff _ _ _ _).mpr reaches), hp⟩
 
 theorem remove_top_group_grounded (x : Skeleton c) (onGround : G x)
     {g : Group c.n} (hg : g ∈ adhesionGroups (Grid.raw .empty x) c.H)

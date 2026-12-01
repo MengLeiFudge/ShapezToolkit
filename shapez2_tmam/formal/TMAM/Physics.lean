@@ -1203,11 +1203,14 @@ theorem spatialF_fixed_site (x : Skeleton c) {p : Site c.n} (fixed : p ∈ fixed
   obtain ⟨g, hg, hp⟩ := List.mem_flatten.mp fixed
   exact spatialF_read_origin x (settlement_keeps_fixed _ _ [] hg hp)
 
-theorem collapse_moved_support (c : Config) (raw : Raw c.n Role) (height : Nat) {d : Site c.n}
+theorem collapse_at_row_moved_support (c : Config) (raw : Raw c.n Role) (height : Nat)
+    (view : Raw c.n Role) {d : Site c.n}
     (live : d ∈ occupied (Grid.raw .empty (collapse c .empty id raw height)) c.H) (above : 0 < d.z)
-    (moving : d ∉ (stationaryGroups (adhesionGroups raw height)).flatten) :
-    ∃ u v, ConnectedIn (occupied (Grid.raw .empty (collapse c .empty id raw height)) c.H)
-      (connected (Grid.raw .empty (collapse c .empty id raw height))) d u ∧
+    (moving : d ∉ (stationaryGroups (adhesionGroups raw height)).flatten)
+    (keeps : ∀ a b : Site c.n, (a, b) ∈ settlement raw height [] → a.z = d.z →
+      b ∉ (stationaryGroups (adhesionGroups raw height)).flatten →
+      view a = Grid.raw .empty (collapse c .empty id raw height) a) :
+    ∃ u v, ConnectedIn (occupied view c.H) (connected view) d u ∧
       v ∈ occupied (Grid.raw .empty (collapse c .empty id raw height)) c.H ∧ lowerStep u v = true ∧ u.z = d.z := by
   let after := Grid.raw Role.empty (collapse c .empty id raw height)
   let fixed := (stationaryGroups (adhesionGroups raw height)).flatten
@@ -1223,21 +1226,30 @@ theorem collapse_moved_support (c : Config) (raw : Raw c.n Role) (height : Nat) 
     · simp at impossible
     obtain ⟨g, hg, hs, row, u, hu, v, same, level, blocker⟩ := supported
     let place := fun p : Site c.n => (⟨d.z, p.q⟩ : Site c.n)
-    have stays (p : Site c.n) (hp : p ∈ g) :=
-      collapse_read_origin c raw height (List.mem_append_right _ (row p hp)) within
+    have stays (p : Site c.n) (hp : p ∈ g) : place p ∈ occupied view c.H ∧ view (place p) = raw p := by
+      have pair : (place p, p) ∈ settlement raw height [] := List.mem_append_right _ (row p hp)
+      have ⟨occupiedAfter, valueAfter⟩ := collapse_read_origin c raw height pair within
+      obtain ⟨_, _, layer⟩ := movingLayers_member raw height fixed hg
+      have unfixed : p ∉ fixed := by
+        have test := (List.mem_filter.mp (layer p hp).2).2
+        have h := Bool.and_eq_true_iff.mp test
+        simpa using h.1
+      have value := keeps (place p) p pair rfl unfixed
+      exact ⟨(occupied_iff _ _ _).mpr ⟨within, fun empty =>
+        ((occupied_iff _ _ _).mp occupiedAfter).2 (value.symm.trans empty)⟩, value.trans valueAfter⟩
     have liftEdge (p : Site c.n) (hp : p ∈ g) (q : Site c.n) (hq : q ∈ g)
-        (edge : connected raw p q = true) : connected after (place p) (place q) = true := by
+        (edge : connected raw p q = true) : connected view (place p) (place q) = true := by
       obtain ⟨_, _, layer⟩ := movingLayers_member raw height fixed hg
       have sameLayer := (layer p hp).1.trans (layer q hq).1.symm
-      have pr : after (place p) = raw p := (stays p hp).2
-      have qr : after (place q) = raw q := (stays q hq).2
+      have pr : view (place p) = raw p := (stays p hp).2
+      have qr : view (place q) = raw q := (stays q hq).2
       simp only [connected] at edge ⊢
       rw [pr, qr]
       have noVertical : (p.z + 1 == q.z || q.z + 1 == p.z) = false := by simp [sameLayer]
       simpa [noVertical, sameLayer, place] using edge
     have path := movingLayers_path raw height fixed hg hs hu
-    have movedPath : ConnectedIn (occupied after c.H) (connected after) (place src) (place u) := by
-      apply reaches_map g (occupied after c.H) (connected raw) (connected after)
+    have movedPath : ConnectedIn (occupied view c.H) (connected view) (place src) (place u) := by
+      apply reaches_map g (occupied view c.H) (connected raw) (connected view)
         (fun p => decide (p = u)) (fun p => decide (p = place u)) place
         (fun p hp => (stays p hp).1) liftEdge _ path
       intro p hp finish
@@ -1255,6 +1267,26 @@ theorem collapse_moved_support (c : Config) (raw : Raw c.n Role) (height : Nat) 
         exact (collapse_read_origin c raw height (settlement_keeps_fixed _ _ [] hh hm) vWithin).1
       · exact (collapse_read_origin c raw height (List.mem_append_right _ placed) vWithin).1
     exact ⟨place u, v, atDest ▸ movedPath, vLive, by simp [lowerStep, place, same, level], rfl⟩
+
+theorem collapse_projected_moved_support (c : Config) (raw : Raw c.n Role) (height : Nat)
+    (view : Raw c.n Role) {d : Site c.n}
+    (live : d ∈ occupied (Grid.raw .empty (collapse c .empty id raw height)) c.H) (above : 0 < d.z)
+    (moving : d ∉ (stationaryGroups (adhesionGroups raw height)).flatten)
+    (keeps : ∀ a b : Site c.n, (a, b) ∈ settlement raw height [] → a.z < c.H →
+      b ∉ (stationaryGroups (adhesionGroups raw height)).flatten →
+      view a = Grid.raw .empty (collapse c .empty id raw height) a) :
+    ∃ u v, ConnectedIn (occupied view c.H) (connected view) d u ∧
+      v ∈ occupied (Grid.raw .empty (collapse c .empty id raw height)) c.H ∧ lowerStep u v = true ∧ u.z = d.z :=
+  collapse_at_row_moved_support c raw height view live above moving
+    (fun a b pair same active => keeps a b pair (same.symm ▸ ((occupied_iff _ _ _).mp live).1) active)
+
+theorem collapse_moved_support (c : Config) (raw : Raw c.n Role) (height : Nat) {d : Site c.n}
+    (live : d ∈ occupied (Grid.raw .empty (collapse c .empty id raw height)) c.H) (above : 0 < d.z)
+    (moving : d ∉ (stationaryGroups (adhesionGroups raw height)).flatten) :
+    ∃ u v, ConnectedIn (occupied (Grid.raw .empty (collapse c .empty id raw height)) c.H)
+      (connected (Grid.raw .empty (collapse c .empty id raw height))) d u ∧
+      v ∈ occupied (Grid.raw .empty (collapse c .empty id raw height)) c.H ∧ lowerStep u v = true ∧ u.z = d.z :=
+  collapse_projected_moved_support c raw height _ live above moving (fun _ _ _ _ _ => rfl)
 
 theorem spatialF_moved_support (x : Skeleton c) {d : Site c.n}
     (live : d ∈ occupied (Grid.raw .empty (spatialF x)) c.H) (above : 0 < d.z)
@@ -1753,5 +1785,365 @@ theorem fusionGroups_closed_at_edge (raw : Raw n Role) (height : Nat) {g : Group
   have path : Reaches domain (fused raw) (fun p => decide (p = seed)) a := (reach_iff _ _ _ _).mp starts
   have enters : b ∈ component domain (fused raw) seed := (reach_iff _ _ _ _).mpr (.step live bond path)
   exact eq.symm ▸ enters
+
+/-- A bijection of columns that preserves the adjacency used by adhesion and fusion. -/
+structure ColumnRelabel (n : Nat) where
+  forward : Fin n → Fin n
+  backward : Fin n → Fin n
+  left : ∀ q, backward (forward q) = q
+  right : ∀ q, forward (backward q) = q
+  adjacent : ∀ a b, ringAdjacent (forward a) (forward b) = ringAdjacent a b
+
+namespace ColumnRelabel
+
+def site (shift : ColumnRelabel n) (p : Site n) : Site n := ⟨p.z, shift.forward p.q⟩
+
+private def symm (shift : ColumnRelabel n) : ColumnRelabel n where
+  forward := shift.backward
+  backward := shift.forward
+  left := shift.right
+  right := shift.left
+  adjacent := fun a b => by
+    have eq := shift.adjacent (shift.backward a) (shift.backward b)
+    rw [shift.right, shift.right] at eq
+    exact eq.symm
+
+private theorem site_left (shift : ColumnRelabel n) (p : Site n) : shift.symm.site (shift.site p) = p := by
+  cases p
+  simp [site, symm, shift.left]
+
+private theorem site_right (shift : ColumnRelabel n) (p : Site n) : shift.site (shift.symm.site p) = p := by
+  cases p
+  simp [site, symm, shift.right]
+
+private theorem col_eq (shift : ColumnRelabel n) {a b : Fin n} :
+    shift.forward a = shift.forward b ↔ a = b := by
+  constructor
+  · intro eq
+    simpa only [shift.left] using congrArg shift.backward eq
+  · exact congrArg shift.forward
+
+private theorem connected_eq (shift : ColumnRelabel n) (a b : Raw n Role)
+    (roles : ∀ p, b (shift.site p) = a p) (p q : Site n) :
+    connected b (shift.site p) (shift.site q) = connected a p q := by
+  have cols : (shift.forward p.q == shift.forward q.q) = (p.q == q.q) := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [beq_iff_eq, shift.col_eq]
+  unfold connected
+  rw [roles p, roles q]
+  simp only [site, cols, shift.adjacent]
+
+private theorem occupied_eq (shift : ColumnRelabel n) (a b : Raw n Role) (H : Nat)
+    (roles : ∀ p, b (shift.site p) = a p) (p : Site n) :
+    shift.site p ∈ occupied b H ↔ p ∈ occupied a H := by
+  rw [occupied_iff, occupied_iff, roles]
+  rfl
+
+private theorem connectedIn_map (shift : ColumnRelabel n) {A B : Group n} {e₁ e₂ : Site n → Site n → Bool}
+    (domain : ∀ p, shift.site p ∈ B ↔ p ∈ A) (edges : ∀ p q, e₂ (shift.site p) (shift.site q) = e₁ p q)
+    {p q : Site n} (path : ConnectedIn A e₁ p q) : ConnectedIn B e₂ (shift.site p) (shift.site q) := by
+  apply reaches_map A B e₁ e₂ (fun v => decide (v = q)) (fun v => decide (v = shift.site q)) shift.site
+    (fun v hv => (domain v).mpr hv) (fun a _ b _ next => (edges a b).trans next) _ path
+  intro v hv same
+  have eq : v = q := of_decide_eq_true same
+  subst v
+  exact .seed ((domain _).mpr hv) (by simp)
+
+private theorem component_at {A : Group n} {e : Site n → Site n → Bool}
+    (symmetric : ∀ a b, e a b = true → e b a = true) {g : Group n}
+    (group : g ∈ components A e) {p : Site n} (inside : p ∈ g) : g = component A e p := by
+  obtain ⟨seed, _, shape⟩ := components_seed _ _ group
+  rw [shape]
+  exact component_eq_of_shared _ _ symmetric (shape ▸ inside)
+    (component_contains_seed A e (components_subset A e group inside))
+
+private theorem components_map (shift : ColumnRelabel n) {A B : Group n} {e₁ e₂ : Site n → Site n → Bool}
+    (domain : ∀ p, shift.site p ∈ B ↔ p ∈ A) (edges : ∀ p q, e₂ (shift.site p) (shift.site q) = e₁ p q)
+    (symB : ∀ a b, e₂ a b = true → e₂ b a = true)
+    {g : Group n} (group : g ∈ components A e₁) :
+    ∃ h ∈ components B e₂, ∀ p, shift.site p ∈ h ↔ p ∈ g := by
+  obtain ⟨seed, source, shape⟩ := components_seed A e₁ group
+  obtain ⟨h, hh, hit⟩ := components_cover B e₂ ((domain seed).mpr source)
+  refine ⟨h, hh, fun p => ?_⟩
+  have target := component_at symB hh hit
+  simp only [shape, target, component, reach_iff]
+  constructor
+  · intro path
+    have backDomain (q : Site n) : shift.symm.site q ∈ A ↔ q ∈ B := by
+      rw [← domain, shift.site_right]
+    have backEdges (q s : Site n) : e₁ (shift.symm.site q) (shift.symm.site s) = e₂ q s := by
+      rw [← edges, shift.site_right, shift.site_right]
+    have back := shift.symm.connectedIn_map backDomain backEdges path
+    simpa only [ConnectedIn, shift.site_left] using back
+  · intro path
+    exact shift.connectedIn_map domain edges (show ConnectedIn A e₁ p seed from path)
+
+private theorem adhesion_map (shift : ColumnRelabel n) (a b : Raw n Role) (H : Nat)
+    (roles : ∀ p, b (shift.site p) = a p) {g : Group n} (group : g ∈ adhesionGroups a H) :
+    ∃ h ∈ adhesionGroups b H, ∀ p, shift.site p ∈ h ↔ p ∈ g :=
+  shift.components_map (shift.occupied_eq a b H roles) (shift.connected_eq a b roles)
+    (fun x y h => connected_symmetric b x y ▸ h) group
+
+private theorem supports_map (shift : ColumnRelabel n) {g h u v : Group n}
+    (upper : ∀ p, shift.site p ∈ u ↔ p ∈ g) (lower : ∀ p, shift.site p ∈ v ↔ p ∈ h)
+    (edge : supports g h = true) : supports u v = true := by
+  obtain ⟨a, ha, rest⟩ := List.any_eq_true.mp edge
+  obtain ⟨b, hb, contact⟩ := List.any_eq_true.mp rest
+  have col := beq_iff_eq.mp (Bool.and_eq_true_iff.mp contact).1
+  have level := (Bool.and_eq_true_iff.mp contact).2
+  exact List.any_eq_true.mpr ⟨shift.site a, (upper a).mpr ha, List.any_eq_true.mpr
+    ⟨shift.site b, (lower b).mpr hb, Bool.and_eq_true_iff.mpr
+      ⟨beq_iff_eq.mpr (congrArg shift.forward col), level⟩⟩⟩
+
+private theorem fixed_forward (shift : ColumnRelabel n) (a b : Raw n Role) (H : Nat)
+    (roles : ∀ p, b (shift.site p) = a p) {p : Site n}
+    (fixed : p ∈ (stationaryGroups (adhesionGroups a H)).flatten) :
+    shift.site p ∈ (stationaryGroups (adhesionGroups b H)).flatten := by
+  let A := adhesionGroups a H
+  let B := adhesionGroups b H
+  classical
+  let image := B.filter fun h => decide (∃ g ∈ stationaryGroups A, ∀ v, shift.site v ∈ h ↔ v ∈ g)
+  have member (h : Group n) : h ∈ image ↔
+      h ∈ B ∧ ∃ g ∈ stationaryGroups A, ∀ v, shift.site v ∈ h ↔ v ∈ g := by
+    simp [image]
+  have closed (h : Group n) (inside : h ∈ image) : touchesGround h = true ∨
+      ∃ j ∈ image, h ≠ j ∧ supports h j = true := by
+    obtain ⟨hB, g, gFixed, maps⟩ := (member h).mp inside
+    rcases stationaryGroups_supported A gFixed with ground | ⟨w, wFixed, apart, holds⟩
+    · obtain ⟨v, hv, zero⟩ := List.any_eq_true.mp ground
+      exact Or.inl (List.any_eq_true.mpr ⟨_, (maps v).mpr hv, zero⟩)
+    · obtain ⟨j, jB, cross⟩ := shift.adhesion_map a b H roles (stationaryGroups_subset A wFixed)
+      have diff : h ≠ j := by
+        intro same
+        obtain ⟨v, hv, _⟩ := List.any_eq_true.mp holds
+        have inW := (cross v).mp (same ▸ (maps v).mpr hv)
+        exact apart (adhesionGroups_eq_of_shared a H (stationaryGroups_subset A gFixed)
+          (stationaryGroups_subset A wFixed) hv inW)
+      exact Or.inr ⟨j, (member j).mpr ⟨jB, w, wFixed, cross⟩, diff, shift.supports_map maps cross holds⟩
+  obtain ⟨g, hg, hp⟩ := List.mem_flatten.mp fixed
+  obtain ⟨h, hh, maps⟩ := shift.adhesion_map a b H roles (stationaryGroups_subset A hg)
+  exact List.mem_flatten.mpr ⟨h, stationaryGroups_greatest B image (fun x hx => ((member x).mp hx).1)
+    closed h ((member h).mpr ⟨hh, g, hg, maps⟩), (maps p).mpr hp⟩
+
+private theorem fixed_eq (shift : ColumnRelabel n) (a b : Raw n Role) (H : Nat)
+    (roles : ∀ p, b (shift.site p) = a p) (p : Site n) :
+    shift.site p ∈ (stationaryGroups (adhesionGroups b H)).flatten ↔
+      p ∈ (stationaryGroups (adhesionGroups a H)).flatten := by
+  constructor
+  · intro hit
+    have back (q : Site n) : a (shift.symm.site q) = b q := by rw [← roles, shift.site_right]
+    simpa only [shift.site_left] using shift.symm.fixed_forward b a H back hit
+  · exact shift.fixed_forward a b H roles
+
+private theorem moving_map (shift : ColumnRelabel n) (a b : Raw n Role) (H : Nat)
+    (roles : ∀ p, b (shift.site p) = a p) {g : Group n}
+    (group : g ∈ movingLayers a H (stationaryGroups (adhesionGroups a H)).flatten) :
+    ∃ h ∈ movingLayers b H (stationaryGroups (adhesionGroups b H)).flatten,
+      ∀ p, shift.site p ∈ h ↔ p ∈ g := by
+  obtain ⟨z, hz, row⟩ := List.mem_flatMap.mp group
+  let band (raw : Raw n Role) := (((occupied raw H).filter fun p =>
+    !(stationaryGroups (adhesionGroups raw H)).flatten.contains p && raw p != .C).filter (·.z == z))
+  change g ∈ components (band a) (connected a) at row
+  have domain (p : Site n) : shift.site p ∈ band b ↔ p ∈ band a := by
+    simp only [band, List.mem_filter, Bool.and_eq_true_iff, Bool.not_eq_true', List.contains_eq_mem,
+      decide_eq_false_iff_not, bne_iff_ne, shift.occupied_eq a b H roles, shift.fixed_eq a b H roles, roles]
+    rfl
+  obtain ⟨h, hh, mapped⟩ := shift.components_map domain (shift.connected_eq a b roles)
+    (fun x y h => connected_symmetric b x y ▸ h) row
+  exact ⟨h, List.mem_flatMap.mpr ⟨z, hz, hh⟩, mapped⟩
+
+private theorem landed_block (fixed : Group n) (blocks : List (Group n))
+    (placed : List (Site n × Site n)) {g : Group n} (group : g ∈ blocks) (nonempty : g ≠ []) :
+    ∃ z, ∀ p ∈ g, (⟨z, p.q⟩, p) ∈ blocks.foldl (land fixed) placed := by
+  induction blocks generalizing placed with
+  | nil => simp at group
+  | cons b rest ih =>
+    rcases List.mem_cons.mp group with rfl | later
+    · cases g with
+      | nil => exact False.elim (nonempty rfl)
+      | cons head tail =>
+        exact ⟨landingHeight (head :: tail) fixed placed head.z, fun p hp =>
+          lands_retains fixed rest _ (List.mem_append_right _ (List.mem_map.mpr ⟨p, hp, rfl⟩))⟩
+    · exact ih _ later
+
+private theorem fixed_pair (raw : Raw n Role) (H : Nat) {p : Site n}
+    (fixed : p ∈ (stationaryGroups (adhesionGroups raw H)).flatten) : (p, p) ∈ settlement raw H [] := by
+  obtain ⟨g, hg, hp⟩ := List.mem_flatten.mp fixed
+  exact settlement_keeps_fixed raw H [] hg hp
+
+private theorem moving_pair (raw : Raw n Role) (H : Nat) {d p : Site n}
+    (placed : (d, p) ∈ settlement raw H [])
+    (moving : p ∉ (stationaryGroups (adhesionGroups raw H)).flatten) :
+    (d, p) ∈ (movingLayers raw H (stationaryGroups (adhesionGroups raw H)).flatten).foldl
+      (land (stationaryGroups (adhesionGroups raw H)).flatten) [] := by
+  change (d, p) ∈ _ ++ _ at placed
+  rcases List.mem_append.mp placed with stationary | hit
+  · obtain ⟨v, hv, he⟩ := List.mem_map.mp stationary
+    cases he
+    exact False.elim (moving hv)
+  · exact hit
+
+private theorem landing_le (shift : ColumnRelabel n) (a b : Raw n Role) (H : Nat)
+    (roles : ∀ p, b (shift.site p) = a p) {d e p : Site n}
+    (first : (d, p) ∈ settlement a H []) (second : (e, shift.site p) ∈ settlement b H [])
+    (moving : p ∉ (stationaryGroups (adhesionGroups a H)).flatten)
+    (earlier : ∀ v w : Site n, w.z < p.z → (v, w) ∈ settlement a H [] →
+      (shift.site v, shift.site w) ∈ settlement b H []) : d.z ≤ e.z := by
+  by_cases positive : 0 < d.z
+  · let A := (stationaryGroups (adhesionGroups a H)).flatten
+    let B := (stationaryGroups (adhesionGroups b H)).flatten
+    let bs := movingLayers b H B
+    rcases lands_support A (movingLayers a H A) [] (moving_pair a H first moving) positive with none | witnessed
+    · simp at none
+    obtain ⟨g, hg, inG, aRows, u, hu, floor, aligned, level, blocker⟩ := witnessed
+    obtain ⟨h, hh, maps⟩ := shift.moving_map a b H roles hg
+    have hSource : shift.site p ∈ h := (maps p).mpr inG
+    have notEmpty : h ≠ [] := by intro gone; simp [gone] at hSource
+    obtain ⟨z, rows⟩ := landed_block B bs [] hh notEmpty
+    have pair : (⟨z, (shift.site p).q⟩, shift.site p) ∈ settlement b H [] := List.mem_append_right _ (rows _ hSource)
+    have sameDest := settlement_unique_destination b H [] pair second
+    have sameZ : z = e.z := congrArg Site.z sameDest
+    have uRow := rows (shift.site u) ((maps u).mpr hu)
+    obtain ⟨_, _, layer⟩ := movingLayers_member a H A hg
+    have sameSource : u.z = p.z := (layer u hu).1.trans (layer p inG).1.symm
+    have staysBelow : floor.z < z := by
+      rcases blocker with atFixed | ⟨w, landed⟩
+      · have floorLow : floor.z < (shift.site u).z := by
+          change floor.z < u.z
+          have descending := settlement_nonascending a H [] first
+          omega
+        exact lands_above_fixed B bs (p := shift.site floor) (fun g hg x hx y hy => by
+          obtain ⟨_, _, layer⟩ := movingLayers_member b H B hg
+          exact (layer x hx).1.trans (layer y hy).1.symm) uRow
+          ((shift.fixed_eq a b H roles floor).mpr atFixed) (congrArg shift.forward aligned.symm) floorLow
+      · have floorPair : (floor, w) ∈ settlement a H [] := List.mem_append_right _ landed
+        have uPair : (⟨d.z, u.q⟩, u) ∈ settlement a H [] := List.mem_append_right _ (aRows u hu)
+        have wLow : w.z < p.z := by
+          rw [← sameSource]
+          exact settlement_reflects_column_order a H [] floorPair uPair aligned.symm (by dsimp; omega)
+        have shiftedFloor := earlier floor w wLow floorPair
+        have uPlaced : (⟨z, (shift.site u).q⟩, shift.site u) ∈ settlement b H [] := List.mem_append_right _ uRow
+        have wCol := (settlement_column a H [] floorPair).symm.trans aligned.symm
+        exact settlement_ordered b H [] _ shiftedFloor _ uPlaced (congrArg shift.forward wCol)
+          (by change w.z < u.z; omega)
+    omega
+  · omega
+
+/-- Settlement depends on the lower blockers of each moving block, up to column relabeling. -/
+private theorem settlement_map (shift : ColumnRelabel n) (a b : Raw n Role) (H : Nat)
+    (roles : ∀ p, b (shift.site p) = a p) (dest src : Site n) :
+    (shift.site dest, shift.site src) ∈ settlement b H [] ↔ (dest, src) ∈ settlement a H [] := by
+  have back (p : Site n) : a (shift.symm.site p) = b p := by rw [← roles, shift.site_right]
+  have transfer (k : Nat) : ∀ d p : Site n, p.z = k →
+      ((shift.site d, shift.site p) ∈ settlement b H [] ↔ (d, p) ∈ settlement a H []) := by
+    induction k using Nat.strongRecOn with
+    | ind k ih =>
+      intro d p source
+      have earlier (v w : Site n) (low : w.z < p.z) := ih w.z (by omega) v w rfl
+      have backEarlier (v w : Site n) (low : w.z < (shift.site p).z)
+          (placed : (v, w) ∈ settlement b H []) : (shift.symm.site v, shift.symm.site w) ∈ settlement a H [] := by
+        apply (earlier (shift.symm.site v) (shift.symm.site w) low).mp
+        simpa only [shift.site_right] using placed
+      have compare (d e : Site n) (first : (d, p) ∈ settlement a H [])
+          (second : (e, shift.site p) ∈ settlement b H []) : shift.site d = e := by
+        have col1 := settlement_column a H [] first
+        have col2 := settlement_column b H [] second
+        by_cases fixed : p ∈ (stationaryGroups (adhesionGroups a H)).flatten
+        · have old := settlement_unique_destination a H [] first (fixed_pair a H fixed)
+          have new := settlement_unique_destination b H [] second
+            (fixed_pair b H ((shift.fixed_eq a b H roles p).mpr fixed))
+          rw [old, new]
+        · have moved := fun h => fixed ((shift.fixed_eq a b H roles p).mp h)
+          have le := shift.landing_le a b H roles first second fixed (fun v w h => (earlier v w h).mpr)
+          have old : (shift.symm.site (shift.site d), shift.symm.site (shift.site p)) ∈ settlement a H [] := by
+            simpa only [shift.site_left] using first
+          have ge := shift.symm.landing_le b a H back second old moved backEarlier
+          have vertical : d.z = e.z := Nat.le_antisymm le ge
+          have columns : (shift.site d).q = e.q := (congrArg shift.forward col1).trans col2.symm
+          cases d
+          cases e
+          simp only [site, Site.mk.injEq] at vertical columns ⊢
+          exact ⟨vertical, columns⟩
+      have existsMapped (x y : Raw n Role) (shift : ColumnRelabel n) (maps : ∀ v, y (shift.site v) = x v)
+          {e p : Site n} (pair : (e, p) ∈ settlement x H []) : ∃ v, (v, shift.site p) ∈ settlement y H [] := by
+        by_cases fixed : p ∈ (stationaryGroups (adhesionGroups x H)).flatten
+        · exact ⟨_, fixed_pair y H ((shift.fixed_eq x y H maps p).mpr fixed)⟩
+        · have alive := (shift.occupied_eq x y H maps p).mpr (settlement_preserves_occupied_source x H pair)
+          have notCrystal : y (shift.site p) ≠ .C := by
+            intro crystal
+            obtain ⟨g, hg, hp⟩ := settlement_crystal_group_fixed x H pair ((maps p).symm.trans crystal)
+            exact fixed (List.mem_flatten.mpr ⟨g, hg, hp⟩)
+          exact settlement_noncrystal_origin y H [] alive notCrystal (by simp)
+      constructor
+      · intro newest
+        obtain ⟨e, original⟩ := existsMapped b a shift.symm back newest
+        rw [shift.site_left] at original
+        have aligned := compare e (shift.site d) original newest
+        have equal := congrArg shift.symm.site aligned
+        simp only [shift.site_left] at equal
+        exact equal ▸ original
+      · intro original
+        obtain ⟨e, newest⟩ := existsMapped a b shift roles original
+        exact (compare d e original newest).symm ▸ newest
+  exact transfer src.z dest src rfl
+
+private theorem select_map (shift : ColumnRelabel n) (a b : Raw n Role) (H : Nat)
+    (roles : ∀ p, b (shift.site p) = a p) (dest : Site n) :
+    select .empty b (settlement b H []) (shift.site dest) = select .empty a (settlement a H []) dest := by
+  by_cases live : select .empty a (settlement a H []) dest ≠ .empty
+  · obtain ⟨src, pair, read⟩ := select_origin _ _ _ live
+    have mapped := (shift.settlement_map a b H roles dest src).mpr pair
+    exact (select_settlement_source .empty id b H [] mapped).trans ((roles src).trans read.symm)
+  · have vacant := Classical.not_not.mp live
+    by_cases hit : select .empty b (settlement b H []) (shift.site dest) ≠ .empty
+    · obtain ⟨src, pair, read⟩ := select_origin _ _ _ hit
+      have original := (shift.settlement_map a b H roles dest (shift.symm.site src)).mp
+        (by simpa only [shift.site_right] using pair)
+      have value := select_settlement_source .empty id a H [] original
+      have role := roles (shift.symm.site src)
+      rw [shift.site_right] at role
+      exact read.trans (role.trans value.symm)
+    · exact (Classical.not_not.mp hit).trans vacant.symm
+
+end ColumnRelabel
+
+/-- A column relabeling preserves collapse output at corresponding sites. -/
+theorem collapse_relabel (shift : ColumnRelabel c.n) (a b : Raw c.n Role) (height : Nat)
+    (roles : ∀ p, b (shift.site p) = a p) (z : Fin c.H) (q : Fin c.n) :
+    collapse c .empty id b height [] z (shift.forward q) = collapse c .empty id a height [] z q :=
+  shift.select_map a b height roles ⟨z.val, q⟩
+
+/-- Relabeling preserves whether the fusion component of a site meets a given layer. -/
+theorem fusion_touches_relabel (shift : ColumnRelabel n) (a b : Raw n Role) (H layer : Nat)
+    (roles : ∀ p, b (shift.site p) = a p) (p : Site n) :
+    ((fusionGroups b H).filter (fun g => g.any (·.z == layer))).any (·.contains (shift.site p)) =
+      ((fusionGroups a H).filter (fun g => g.any (·.z == layer))).any (·.contains p) := by
+  have forward (x y : Raw n Role) (shift : ColumnRelabel n) (maps : ∀ p, y (shift.site p) = x p)
+      (seed : Site n) (hit : ((fusionGroups x H).filter (fun g => g.any (·.z == layer))).any (·.contains seed) = true) :
+      ((fusionGroups y H).filter (fun g => g.any (·.z == layer))).any (·.contains (shift.site seed)) = true := by
+    obtain ⟨g, hg, inside⟩ := List.any_eq_true.mp hit
+    obtain ⟨inFusion, onLayer⟩ := List.mem_filter.mp hg
+    let crystals (raw : Raw n Role) := (sites n H).filter (fun p => raw p == .C)
+    have domain (v : Site n) : shift.site v ∈ crystals y ↔ v ∈ crystals x := by
+      have siteAt (p : Site n) : p ∈ sites n H ↔ p.z < H := by
+        have eq := occupied_iff (fun _ : Site n => Role.C) H p
+        simpa [occupied] using eq
+      simp only [crystals, List.mem_filter, siteAt, maps]
+      rfl
+    have edges (p q : Site n) : fused y (shift.site p) (shift.site q) = fused x p q := by
+      simp only [fused, maps, shift.connected_eq x y maps]
+    have symmetric (raw : Raw n Role) (p q : Site n) (h : fused raw p q = true) : fused raw q p = true := by
+      simp only [fused, Bool.and_eq_true_iff] at h ⊢
+      exact ⟨⟨h.1.2, h.1.1⟩, connected_symmetric raw p q ▸ h.2⟩
+    obtain ⟨v, hv, related⟩ := shift.components_map domain edges (symmetric y) inFusion
+    obtain ⟨s, hs, level⟩ := List.any_eq_true.mp onLayer
+    exact List.any_eq_true.mpr ⟨v, List.mem_filter.mpr ⟨hv, List.any_eq_true.mpr
+      ⟨shift.site s, (related s).mpr hs, level⟩⟩, by simpa using (related seed).mpr (by simpa using inside)⟩
+  apply Bool.eq_iff_iff.mpr
+  constructor
+  · intro seen
+    have back (p : Site n) : a (shift.symm.site p) = b p := by rw [← roles, shift.site_right]
+    simpa only [shift.site_left] using forward b a shift.symm back (shift.site p) seen
+  · exact forward a b shift roles p
 
 end TMAM

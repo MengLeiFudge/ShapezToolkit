@@ -574,4 +574,54 @@ theorem rotate_separates_columns {a b : Fin c.n} (distinct : a ≠ b) :
       apply decide_eq_true
       dsimp [extra]; omega
 
+private def rotationColumns (c : Config) (turns : Nat) : ColumnRelabel c.n where
+  forward := fun q => turnCol q turns
+  backward := fun q => unturnCol q turns
+  left := fun q => unturn_turn q turns
+  right := fun q => turn_unturn q turns
+  adjacent := fun a b => rotate_adjacency a b turns
+
+/-- Corresponding raw sites settle to corresponding output columns. -/
+theorem collapse_rotate (a b : Raw c.n Role) (height turns : Nat)
+    (roles : ∀ p, b {p with q := turnCol p.q turns} = a p) :
+    rotate (collapse c .empty id a height []) turns = collapse c .empty id b height [] := by
+  let shift := rotationColumns c turns
+  funext z q
+  have placed := collapse_relabel shift a b height (fun p => by cases p; exact roles _) z (unturnCol q turns)
+  change collapse c .empty id b height [] z (turnCol (unturnCol q turns) turns) =
+    collapse c .empty id a height [] z (unturnCol q turns) at placed
+  rw [turn_unturn] at placed
+  exact placed.symm
+
+theorem rotate_pin (x : Skeleton c) (turns : Nat) :
+    rotate (pin spatial x) turns = pin spatial (rotate x turns) := by
+  let shift := rotationColumns c turns
+  let a := Grid.raw Role.empty x
+  let b := Grid.raw Role.empty (rotate x turns)
+  have roles (p : Site c.n) : b (shift.site p) = a p := by
+    rcases p with ⟨z, q⟩
+    by_cases within : z < c.H
+    · simp only [a, b, ColumnRelabel.site, Grid.raw, within, dite_true]
+      change x ⟨z, within⟩ (unturnCol (turnCol q turns) turns) = x ⟨z, within⟩ q
+      rw [unturn_turn]
+    · simp [a, b, ColumnRelabel.site, Grid.raw, within]
+  have broken (p : Site c.n) :
+      (pinBroken c b).any (·.contains (shift.site p)) = (pinBroken c a).any (·.contains p) :=
+    fusion_touches_relabel shift a b c.H (c.H - 1) roles p
+  change rotate (collapse c .empty id (pinInput spatial x) c.H []) turns =
+    collapse c .empty id (pinInput spatial (rotate x turns)) c.H []
+  apply collapse_rotate
+  intro p
+  rcases p with ⟨z, q⟩
+  cases z with
+  | zero =>
+    change (if b (shift.site ⟨0, q⟩) != .empty then Role.P else .empty) =
+      (if a ⟨0, q⟩ != .empty then Role.P else .empty)
+    rw [roles]
+  | succ z =>
+    change (if z < c.H - 1 && !(pinBroken c b).any (·.contains (shift.site ⟨z, q⟩)) then
+        b (shift.site ⟨z, q⟩) else Role.empty) =
+      (if z < c.H - 1 && !(pinBroken c a).any (·.contains ⟨z, q⟩) then a ⟨z, q⟩ else Role.empty)
+    rw [broken, roles]
+
 end TMAM
