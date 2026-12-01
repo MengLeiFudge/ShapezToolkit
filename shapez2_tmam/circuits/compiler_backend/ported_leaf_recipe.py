@@ -38,7 +38,10 @@ _PASSTHROUGH = {('dense', 'a'): 'dense_slot', ('dense', 'b'): 'dense_scratch',
 def _clock(c, p):
     n = CornerProgram(c)
     active = n.and_(_eq(c, p['run'], _ONE), n.not_(_eq(c, p['reset'], _ONE)), p['armed'])
-    return _overlap_controls(c, p | {'enable': active}) | {'active': active}
+    clocks = _overlap_controls(c, p | {'enable': p['armed']})
+    # B 清除在相位 2 发生，随后由 A 在相位 5 提交。运行握手只控制新值的装载。
+    clocks['b_load'] = n.and_(clocks['b_load'], active)
+    return clocks | {'active': active}
 
 
 def _registers(names):

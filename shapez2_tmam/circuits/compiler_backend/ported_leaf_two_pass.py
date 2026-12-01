@@ -56,9 +56,9 @@ def _clock_board(in_side, exits, control):
             outputs[port] = _notch(direction, axis, 0)
             wires[port] = name
     if control:
-        name, receive, send = control
+        name, receive, send, axis, layer = control
         inputs[name] = _notch(receive, 8, 1)
-        outputs[f'{name}_joined'] = _notch(send, 8, 1)
+        outputs[f'{name}_joined'] = _notch(send, axis, layer)
         wires[f'{name}_joined'] = name
     return _board(*_wire_corridor('Foundation_1x1', wires, inputs, outputs))
 
@@ -90,6 +90,9 @@ def _clock_tree(components):
     names = {tile: f'clock{i}' for i, tile in enumerate(parents)}
     external: dict[str, str] = {signal: names[root] for signal in _CLOCKS}
     controls = {'snapshot': ('hold', 3), 'verify': ('start', 1)}
+    tile, side, _, _ = _end(components['gen'], 'inputs', 'run')
+    if _shift(tile, side) == gen:
+        controls['gen'] = 'run', 0
     for name, (tile, side, axes) in ends.items():
         children[tile][side] = axes, name
     boards = dict(components)
@@ -99,7 +102,8 @@ def _clock_tree(components):
         for _, target in exits.values():
             if target in controls:
                 signal, outside = controls[target]
-                control = signal, outside, ends[target][1]
+                _, _, axis, layer = _end(components[target], 'inputs', signal)
+                control = signal, outside, ends[target][1], axis, layer
                 external[signal] = names[tile]
         boards[names[tile]] = (*_clock_board(side, tuple((d, axes) for d, (axes, _) in exits.items()), control), tile)
     links = [(names[tile], f'{signal}_{side}', names.get(target, target), signal)
@@ -115,7 +119,8 @@ def build(snapshot, recipe, verifier):
     vw, vh = _size(verify)
     parts = {'gen': (*gen, (0, 0)), 'verify': (*verify, (4, height + 5)), 'snapshot': (*snap, (9, -4))}
     (bp, report), external = _clock_tree(parts)
-    nets = {('core', f'verify_{source}'): [('core', f'gen_{target}')] for target, source in _HANDSHAKE}
+    nets = {('core', f'verify_{source}'): [('core', f'{external.get(target, "gen")}_{target}')]
+            for target, source in _HANDSHAKE}
     for name in gen[1]['outputs']:
         sink = 'method_done' if name == 'leaf_done' else name
         nets['core', f'gen_{name}'] = [('core', f'verify_{sink}')]
