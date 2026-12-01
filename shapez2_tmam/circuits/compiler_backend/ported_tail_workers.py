@@ -199,8 +199,8 @@ def build_s_work():
     return bp, report
 
 
-def link_s_scan(pin, s_work):
-    """将 S 与节点预检接在 Pin 闭环的同一份扫描器上。"""
+def link_s_scan(pin, s_work, *, feed_pin_target=False):
+    """将 S 与节点预检接在 Pin 的共享扫描器上，可从同一候选驱动 Pin。"""
     pin = orient(pin)
     parts = {'pin': (*pin, (0, 0)), 's': (*orient(s_work, 2), (40, 3))}
     nets: dict[tuple[str | None, str], list[tuple[str, str]]] = {
@@ -211,6 +211,8 @@ def link_s_scan(pin, s_work):
     for z in _ROWS:
         candidate, row = f's_candidate{z}', f'node_row{z}'
         nets['s', candidate] = [('pin', f's_row{z}')]
+        if feed_pin_target:
+            nets['s', candidate].insert(0, ('pin', f'target{z}'))
         nets[None, row] = [('s', row), ('pin', f'preflight_row{z}')]
         published['s', candidate] = candidate
     nets.update({(None, name): [('pin', name), ('s', name)] for name in _BITS})

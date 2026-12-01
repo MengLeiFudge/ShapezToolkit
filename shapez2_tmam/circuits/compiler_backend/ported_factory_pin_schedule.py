@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+from typing import cast
 
 from . import _write_blueprint, ported_factory_closure, ported_factory_pin
 from . import ported_pin_filter, ported_pin_sample, ported_pin_source, ported_support_hub
@@ -15,6 +16,7 @@ from .ported_floor_overlay import trim_unused_wires
 from .ported_floor_wires import orient
 from .ported_leaf_recipe import _build_part
 from .ported_pin_enum import _BANK, _place, _timing
+from .ported_tail_workers import build_s_work, link_s_scan
 
 _PARAMETERS = ('mode', 'mask', *(f'member{q}' for q in range(4)))
 _SOURCE = ('cap4', 'cap_valid', *(f'source{z}' for z in range(4)))
@@ -26,12 +28,13 @@ _VERDICTS = ('chosen', 'exhausted')
 
 def _clock(bp, report, cuts):
     clock = _timing(bp, report | {'observe': {name: report['observe'][name] for name in cuts}})
-    if clock['phase_ticks'] > 3072:
-        raise ValueError(f"Pin 调度需 {clock['phase_ticks']} 刻/相，超过整厂主时钟")
+    ticks = cast(int, clock['phase_ticks'])
+    if ticks > 3072:
+        raise ValueError(f'Pin 调度需 {ticks} 刻/相，超过整厂主时钟')
     return clock
 
 
-def wire(scan, control):
+def wire(scan, control, *, target_entry=False):
     """以共享支撑扫描真实回报推进顶盖枚举和正向复查。"""
     scan = orient(scan)
     control = orient(control, 1)
@@ -63,6 +66,13 @@ def wire(scan, control):
     published.update({('scan', n): n for n in _SOURCE})
     placed = {name: (*part, _POSITION[name]) for name, part in parts.items()}
     first = tuple(sorted(nets, key=lambda src: src[0] is not None))
+    if target_entry:
+        # 外部五行从同一面进板，避免闭包合装后留下孤立的输入凹口。
+        names = tuple(f'target{z}' for z in range(5))
+        placed['target'] = (*orient(ported_pin_filter._side_lines(names), 2), (28, 1))
+        for name in names:
+            nets['target', name] = nets.pop((None, name), [('scan', name)])
+        first = tuple(('target', name) for name in names) + tuple(src for src in first if src[1] not in names)
     bp, report = trim_unused_wires(*_wire(placed, nets, published, (-26, -22, 64, 40), LeafFloor,
                                           blank_cost=1.5, route_attempts=96, retries=4, priority=first))
     cuts = tuple(f'{part}_{name}' for part, item in (('control', control), ('scan', scan))
@@ -106,10 +116,16 @@ def _close(pin, closure):
 
 
 @compute_scope()
-def build():
+def build(*, with_s_work=False):
     filters = ported_pin_filter.build_with_source(ported_pin_source.build())
     scan = ported_pin_filter.link(ported_support_hub.build(sampled=True), filters, source_offset=7)
-    return _close(wire(scan, ported_factory_pin.build()), ported_factory_closure.build())
+    dispatch = wire(scan, ported_factory_pin.build(), target_entry=with_s_work)
+    if with_s_work:
+        dispatch = link_s_scan(dispatch, build_s_work(), feed_pin_target=True)
+    bp, report = _close(dispatch, ported_factory_closure.build())
+    if with_s_work:
+        report.update(component='factory-pin-s-linked', support_scan_copies=1)
+    return bp, report
 
 
 def main():
