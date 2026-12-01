@@ -1,4 +1,4 @@
-"""定位可选的单线程本地库。"""
+"""定位可选的原生布线和回放库。"""
 
 import sys
 from ctypes import PyDLL

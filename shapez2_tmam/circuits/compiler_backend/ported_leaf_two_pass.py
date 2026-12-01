@@ -9,6 +9,7 @@ from pathlib import Path
 from . import _write_blueprint
 from ._leaf_floor import LeafFloor
 from ._leaf_layout import _size
+from ._parallel import compute_scope
 from .ported_assembly import _wire_corridor
 from .ported_floor_overlay import wire_in_place
 from .ported_floor_wires import _end, _notch, _shift, orient
@@ -112,6 +113,7 @@ def _clock_tree(components):
     return join_components(boards, links), external
 
 
+@compute_scope()
 def build(snapshot, recipe, verifier):
     """合装已导出的三件蓝图与同名接口表，验证原生板缝和相位窗口。"""
     snap, gen, verify = map(_load, (snapshot, recipe, verifier))

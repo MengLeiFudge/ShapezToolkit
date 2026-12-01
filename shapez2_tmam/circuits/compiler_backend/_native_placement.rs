@@ -1,5 +1,6 @@
 //! 对有线布局的候选原点批量验位并按原有规则打分。
 
+use crate::parallel::ordered_chunks;
 use std::slice;
 
 #[repr(C)]
@@ -18,6 +19,9 @@ pub struct Request {
     layer_zero: [bool; 4],
     tracks_count: usize,
 }
+
+// 调用期间指针均指向调用方持有的只读缓冲区。评分线程只读请求和这些切片。
+unsafe impl Sync for Request {}
 
 type Position = [i32; 3];
 type Candidate = (i32, i32, bool, [i32; 4]);
@@ -49,7 +53,26 @@ pub unsafe extern "C" fn shapez_rank_placements(
     let grid = unsafe { slice::from_raw_parts(grid, req.width * req.height * 3) };
     let footprint = unsafe { slice::from_raw_parts(footprint, req.turns[4]) };
     let tracks = unsafe { slice::from_raw_parts(tracks, req.tracks_count) };
-    let mut candidates: Vec<Candidate> = Vec::new();
+    let score = |xs: &[i32]| score_candidates(req, xs, ys, grid, footprint, tracks);
+    // 引脚距离评分随候选数和已布线点数增加。小批次留在调用线程。
+    let distance_work = xs.len() * ys.len() * tracks.len();
+    let mut candidates = if distance_work >= 12_000 {
+        ordered_chunks(xs, score).into_iter().flatten().collect()
+    } else {
+        score(xs)
+    };
+    finish(req, &mut candidates, output, kept)
+}
+
+fn score_candidates(
+    req: &Request,
+    xs: &[i32],
+    ys: &[i32],
+    grid: &[i32],
+    footprint: &[[i32; 6]],
+    tracks: &[Position],
+) -> Vec<Candidate> {
+    let mut candidates = Vec::new();
     let [tx, ty, tz] = req.ideal;
     for &x in xs {
         for &y in ys {
@@ -92,6 +115,16 @@ pub unsafe extern "C" fn shapez_rank_placements(
             }
         }
     }
+    candidates
+}
+
+fn finish(
+    req: &Request,
+    candidates: &mut [Candidate],
+    output: *mut [i32; 7],
+    kept: *mut usize,
+) -> usize {
+    let tz = req.ideal[2];
     candidates.sort_unstable();
     // 保留前 24 项，并在后续项中优先留出最多 12 个其他建筑层的候选。
     let first = candidates.len().min(24);

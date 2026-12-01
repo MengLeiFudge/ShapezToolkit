@@ -8,12 +8,13 @@ from math import exp, sqrt
 from random import Random
 
 from ._leaf_floor import LeafFloor
+from ._parallel import ordered_map
 from .ported_floor_overlay import trim_unused_wires, wire_in_place
 from .ported_floor_wires import _end, _shift, footprint, orient
 
 _ROWS = (('pair', 'column', 'material'), ('state', 'packet', 'release'))
 _POSITIONS = {name: (x, y) for y, row in enumerate(_ROWS) for x, name in enumerate(row)}
-_MACROS = ('state', 'pair', 'column', 'material', 'release', 'packet')
+_MACROS: tuple[str, ...] = ('state', 'pair', 'column', 'material', 'release', 'packet')
 _SEEDS = {'state': 43, 'pair': 38, 'column': 37, 'material': 37, 'release': 37, 'packet': 37}
 _FACES = {('column', 'selector'): 1, ('column', 'dense_role'): 0, ('state', 'busy'): 0,
           ('packet', 'selector'): 3, ('material', 'dense_role'): 2, ('packet', 'busy'): 2}
@@ -161,7 +162,8 @@ def _wire(parts, nets, published, bounds, floor_factory, *, blank_cost, route_at
     raise ValueError('叶端板缝未通')
 
 
-def _macro(parts, nets, name, inputs, outputs):
+def _macro(task):
+    parts, nets, name, inputs, outputs = task
     selected = {part: value for part, value in parts.items() if _group(part) == name}
     inner, published = defaultdict(list), {}
     for origin, targets in nets.items():
@@ -191,8 +193,9 @@ def assemble(parts, clock_strip, inputs, outputs):
     state_parts = {name: value for name, value in parts.items() if name != 'clock' and not name.startswith('store_')}
     state_parts['clock_strip'] = clock_strip
     _, state_nets = _graph(state_parts, inputs)
-    macros = {name: _macro(state_parts, state_nets, name, inputs, outputs) if name == 'state'
-              else _macro(parts, nets, name, inputs, outputs) for name in _MACROS}
+    tasks = ((state_parts, state_nets, name, inputs, outputs) if name == 'state'
+             else (parts, nets, name, inputs, outputs) for name in _MACROS)
+    macros = dict(zip(_MACROS, ordered_map(_macro, tasks), strict=True))
     origins, nets = _graph(macros, inputs)
     placed, y = {}, 0
     for row in _ROWS:

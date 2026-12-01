@@ -1,5 +1,7 @@
-//! 原生有线编译与回放共用的单线程本地库。
+//! 原生有线编译与回放共用的本地库。
 
+#[path = "_native_parallel.rs"]
+mod parallel;
 #[path = "_native_placement.rs"]
 mod placement;
 #[path = "_native_replay.rs"]

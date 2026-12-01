@@ -16,6 +16,7 @@ from .ported_closure_logic import _choose, _eq, _gate, _lt
 from .ported_direct_root import _inputs
 from ._leaf_clock import build_clock_strip
 from ._leaf_layout import assemble
+from ._parallel import compute_scope, ordered_map
 from .ported_floor_wires import orient
 from .ported_join import join_components
 from .ported_kg_support import _board
@@ -376,10 +377,9 @@ def _place_square(model, size):
                            front=3, align_columns=True, route_budget=1800))
 
 
-def _build_parts():
-    parts = {name: _lookup(key, name, values) for key, name, values in _tables()}
-    parts['release_rom'] = release.build()
-    pending = list(_specifications())
+def _build_part(task):
+    parts = {}
+    pending = [task]
     while pending:
         name, model = pending.pop(0)
         control = name.startswith('store_')
@@ -435,6 +435,15 @@ def _build_parts():
     return parts
 
 
+def _build_parts():
+    parts = {name: _lookup(key, name, values) for key, name, values in _tables()}
+    parts['release_rom'] = release.build()
+    for result in ordered_map(_build_part, _specifications()):
+        parts.update(result)
+    return parts
+
+
+@compute_scope()
 def build():
     """导出六个宏块组成的有线叶端配方发生器。"""
     parts = {name: orient(bp) for name, (bp, _) in _build_parts().items()}

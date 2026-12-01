@@ -28,7 +28,7 @@ python -m shapez2_tmam.circuits.compiler_backend append_five --channel-base 1700
 
 飞线把两端纳入本地信号图。用飞线替换前馈中转时须按最终接线重算保持期。固定折叠的状态和计算模块依赖各方向 12 个信号刻的无线延迟，替换它们的往返链路需要重新设计状态推进与采样时序。[本地更新顺序与无线延迟](../../docs/proofs/08-circuits.md#s08-05)
 
-## 单线程 Rust 布线与回放
+## Rust 布线与回放
 
 在仓库根目录编译一次即可启用。`rustc` 须支持 Rust 2024，库只依赖 Rust 标准库。Windows PowerShell 命令如下。
 
@@ -40,6 +40,12 @@ rustc --edition=2024 --crate-type cdylib -C opt-level=3 -C codegen-units=1 -C pa
 新进程依次查看 `SHAPEZ_NATIVE_LIBRARY`、旧 `SHAPEZ_ROUTER_LIBRARY` 和 `.codex/tmp/shapez_native.dll`。Linux 和 macOS 的默认文件名分别是 `libshapez_native.so` 和 `libshapez_native.dylib`。缺少可加载库时使用 Python。旧寻路库仍可用于寻路。设 `SHAPEZ_PURE_PYTHON=1` 可强制用 Python 对照。
 
 Rust 批量评分候选器件位置、复用板面与寻路工作区、连接原生端口，并逐批更新信号。Python 提交器件和路径，复核飞线配对、整条路径的占格与最终接线。重导沿用同一候选排序和原生格式。
+
+### Windows P 核并行
+
+`ported_leaf_recipe` 的独立子板和六个宏块各用一轮 `spawn` 进程池布线，按输入顺序合装。每个子进程独立处理自己的候选，池退出后才进入下一轮。较大的 Rust 候选评分按原点分块，评分汇总后沿用原排序键。进程池内的 Rust 评分走串行，避免叠加两个 worker 预算。
+
+默认 `SHAPEZ_WORKERS=auto`。Windows 按当前处理器组和进程允许掩码识别可用的最高效率类核心，至少留一颗 P 核，全部 E 核留给系统。指定正整数可降低上限。`SHAPEZ_WORKERS=1` 在同一 Windows 亲和度预算内走串行。叶端导出总控和工作进程使用 Below Normal。非 Windows 使用串行路径。
 
 `ported_replay.BatchReplay.batch(width, values)` 按游戏批宽返回 1～4 刻的全部公开和观察信号。长信号窗可用 `advance(ticks, values, pattern=(4, 1, 4, 1))` 一次推进。默认返回末刻，`trace=True` 返回逐刻采样，`trace='changes'` 返回首刻及每次变化的 `(刻偏移, 采样)`，可用 `outputs` 指定观察口。每次调用从给定批长序列的首项开始，末批按剩余刻数截短。有线图在缓冲稳定且无无线活动时可跳过完整批长循环。
 
