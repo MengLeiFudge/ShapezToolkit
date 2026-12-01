@@ -4,7 +4,7 @@
 
 ## 中文七篇融合版（图解与算法系列）
 
-中文版按玩家认知顺序重组为 **7 篇融合版**，集成 `shapegrid` 彩色向量图解、精简核心 Python 源码对照与游戏直觉导读；英文版暂维持原 8 篇结构，待中文审定后统一对齐。
+全系列共七篇，中文与英文逐篇对应。每篇配有格网图解、核心源码定位与参考证明索引。
 
 | 篇 | 中文 PDF | 核心主题与主要结果 |
 |---|---|---|
@@ -16,18 +16,17 @@
 | VI | [任意宽度的深水区：四层条带、五层绕环与六层外柱](zh/TMAM理论VI-任意宽度的深水区：四层条带、五层绕环与六层外柱.pdf) | 四层条带/多轮共支点重切、五层 `12q5l` 绕环与一/两晶预算及三晶界、六层悬浮融合岛与外柱下界 |
 | VII | [极限机制与操作下界奇观](zh/TMAM理论VII-极限机制与操作下界奇观.pdf) | 任意轮级联（`18q17l` 算例）、全局强制词 $PS^k$ / $PS^kP$ / $PPP$、四象限交替 8 针界、$4m$ 宽度与 $\alpha$ 容量界 |
 
-### 既有英文八篇基线
+## 英文七篇
 
 | Paper | English PDF | Scope |
 |---|---|---|
-| I | [Model, Invariants, and Stability Boundaries](en/TMAM-Theory-I-Model-Invariants-and-Stability.pdf) | `01-model-and-stability.md` |
-| II | [Four-Quadrant Synthesis](en/TMAM-Theory-II-Four-Quadrant-Synthesis.pdf) | `02-four-quadrants.md` |
-| III | [Six-Quadrant Four-Layer Synthesis](en/TMAM-Theory-III-Six-Quadrant-Four-Layer-Synthesis.pdf) | `03-six-quadrants-4l.md` |
-| IV | [Six-Quadrant Five-Layer Synthesis](en/TMAM-Theory-IV-Six-Quadrant-Five-Layer-Synthesis.pdf) | `04-six-quadrants-5l.md` |
-| V | [Synthesis at Arbitrary Width and Height](en/TMAM-Theory-V-General-Quadrant-Height-Synthesis.pdf) | `05-general-synthesis.md` |
-| VI | [Cascades and Forced Operation Words](en/TMAM-Theory-VI-Cascades-and-Forced-Words.pdf) | `06-cascades-and-forced-words.md` |
-| VII | [Alternating Reductions and Multiwindow Families](en/TMAM-Theory-VII-Alternating-Reductions-and-Windows.pdf) | `07-alternating-reductions.md` |
-| VIII | [Landing Records and Capacity Bounds](en/TMAM-Theory-VIII-Landing-Records-and-Capacity-Bounds.pdf) | `08-landing-and-capacity-bounds.md` |
+| I | [Model, Invariants, and Stability Boundaries](en/TMAM-Theory-I-Model-Invariants-and-Stability.pdf) | [01-model-and-stability.md](../theory/en/01-model-and-stability.md) |
+| II | [Four-Quadrant Synthesis](en/TMAM-Theory-II-Four-Quadrant-Synthesis.pdf) | [02-four-quadrants.md](../theory/en/02-four-quadrants.md) |
+| III | [Six-Quadrant Four-Layer Synthesis](en/TMAM-Theory-III-Six-Quadrant-Four-Layer-Synthesis.pdf) | [03-six-quadrants-4l.md](../theory/en/03-six-quadrants-4l.md) |
+| IV | [Six-Quadrant Five-Layer Synthesis](en/TMAM-Theory-IV-Six-Quadrant-Five-Layer-Synthesis.pdf) | [04-six-quadrants-5l.md](../theory/en/04-six-quadrants-5l.md) |
+| V | [Synthesis at Arbitrary Width and Height](en/TMAM-Theory-V-General-Quadrant-Height-Synthesis.pdf) | [05-general-synthesis.md](../theory/en/05-general-synthesis.md) |
+| VI | [Wide Frontiers: Strips, Rings, and Outer Columns](en/TMAM-Theory-VI-Wide-Frontiers-Strips-Rings-and-Outer-Columns.pdf) | [06-wide-frontiers.md](../theory/en/06-wide-frontiers.md) |
+| VII | [Cascades and Operation Lower Bounds](en/TMAM-Theory-VII-Cascades-and-Operation-Lower-Bounds.pdf) | [07-cascades-and-bounds.md](../theory/en/07-cascades-and-bounds.md) |
 
 ## 编译 PDF
 
@@ -38,7 +37,7 @@ python main.py tmam2 paper --all --lang zh
 python main.py tmam2 paper --source shapez2_tmam/docs/theory/zh/01-model-and-stability.md
 ```
 
-[编译器](build_paper_pdf.py) 将 `theory/zh/`、`theory/en/` 分别编译到 `papers/zh/`、`papers/en/`。全量中文编译生成 7 份 PDF（用 `--all --lang en` 编译既有 8 份英文 PDF）。单篇可用 `--output` 指定 PDF。双语源码、Markdown 语法、`shapegrid` 图解和版式检查见[论文编写规范](../theory/README.md)。
+[编译器](build_paper_pdf.py) 将 `theory/zh/`、`theory/en/` 分别编译到 `papers/zh/`、`papers/en/`。`--all --lang all` 生成十四份双语 PDF，`--all --lang zh` 和 `--all --lang en` 各生成七份单语 PDF。单篇可用 `--output` 指定 PDF。双语源码、Markdown 语法、`shapegrid` 图解和版式检查见[论文编写规范](../theory/README.md)。
 
 ## 九卷参考证明
 
@@ -56,7 +55,7 @@ python main.py tmam2 paper --source shapez2_tmam/docs/theory/zh/01-model-and-sta
 
 ## 收拢策略
 
-134 篇原专题已合并为 9 卷，Git 历史保留迁移前全文。八篇论文的篇末索引链接到参考卷相应章节。蓝图内的旧 `proof` 字符串作为历史来源标识保留，可由 `sources.json` 解析。
+134 篇原专题已合并为 9 卷，Git 历史保留迁移前全文。七篇论文的篇末索引链接到参考卷相应章节。蓝图内的旧 `proof` 字符串作为历史来源标识保留，可由 `sources.json` 解析。
 
 后续完整证明直接维护参考卷；论文正文负责连贯论述，`build_paper_pdf.py` 负责从正文重新编译学术版 PDF（编写规范见 [theory/README.md](../theory/README.md)）。修改结论时同步正文和对应参考卷，不再恢复零散专题副本。
 

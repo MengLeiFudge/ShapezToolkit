@@ -1,539 +1,728 @@
-# TMAM Theory I: Model, Invariants, and Stability Boundaries
+# TMAM Theory I: Game Physics Rules and Solver Foundations
 
-**Abstract.** This paper formulates the single-pass settlement $F$ of the Shapez 2 True Make Anything Machine (TMAM), gives an exact finite closure, and provides an $O(m\log m+n)$ settlement algorithm, where $m$ counts occupied cells and $n$ counts quadrants. Pin prefixes below crystals, gaps below crystals, and separators between crystals give column constraints. Direct support from below and strict crystal decrease bound the length of the main spine for crystal-bearing targets. Acyclic inputs and linear inputs up to four columns wide stabilize in one pass. At arbitrary width, every manufacturable full shape of height at most four belongs to the pin-cycle support class, and every true half-cut at height five is stable. The width and height boundary for instability after a true half-cut is five retained columns and a shared height cap of six.
+**Abstract.** In building the Shapez 2 universal arbitrary-shape manufacturing machine (TMAM), the first problem is an exact characterization of the target set: under the game's physics rules, which shapes can be manufactured and which can never be manufactured, so that the set covered by the solver misses nothing and adds nothing. Forward enumeration of machine sequences from single-layer supplies explodes combinatorially within a few steps, and a shape absent from the search tree carries no proof of non-manufacturability either. From the decompiled game source (`Game.Content.Features.dll`) this paper advances in strict acyclic dependency order. We first prove that changing input colors and ordinary corner subtypes preserves the output spatial structure (label-erasure homomorphism) and thereby reduce the study, legitimately, to the four-state spatial skeleton. On that skeleton we locate the single common gravity settlement operator $F$ (`ShapeLogic.Collapse`) behind all processing machines, expose three counterintuitive low-level mechanisms, and, with every machine semantics complete, give an explicit lifting map, "spatial manufacturing path $\to$ colored manufacturing path". Starting from why even the cell-by-cell grounded `C–P–C` cannot be manufactured, we derive the single-column physical barrier (rule A) and its $\mathcal{O}(H)$ state machine. We finally ask whether **pins** can hollow out a suspended pin-free cycle at four quadrants, and prove $\mathcal{R}(4, H) \subseteq \mathcal{K} \cap \mathcal{A}$ exactly at the four-column ring fusion barrier.
 
-**Keywords:** Shapez 2, True Make Anything Machine (TMAM), single-pass physical settlement, directed support graph, column invariants, cyclic support, linear tail bound
+**Keywords:** Shapez 2; TMAM; decompiled source; label-erasure homomorphism; single settlement operator $F$; support graph; rule A; $\mathcal{K}$-class closure
 
-## 1. Formal Operation Model and Single-Pass Physical Settlement
+## Introduction: Exact Characterization of the Manufacturable Set
 
-### 1.1 Cell State Space, Bonded Groups, and Basic Manufacturing Operations
+### Research Question: From Forward Enumeration to Structural Characterization
 
-Fix an even number of quadrants $n \ge 2$ and a manufacturing height cap $H \ge 2$ shared by all steps. Index the columns (quadrants) by the ring $\mathbb{Z}_n = \{0, 1, \dots, n - 1\}$, writing them as $q_0, q_1, \dots, q_{n-1}$, with $q_{n-1}$ and $q_0$ adjacent within a layer. Use 0-indexed layer coordinates $z \in \{0, 1, \dots, H - 1\}$, with $z = 0$ denoting the ground layer and $z = H - 1$ the highest allowed layer.
+A universal arbitrary-shape manufacturing machine (TMAM) covering every manufacturable shape cannot be assembled from a local subset of familiar structures picked up by experience. The boundary has to be fixed at the root: under the constraints of the game's underlying physics engine, which of all legal target shapes belong to the manufacturable set?
 
-**Definition 1.1 (Cell materials and state encoding).** In the structural theory of manufacturability, each cell $(z, q)$ takes one of four material states: a vacancy (written $\cdot$ or `-`), an ordinary shape $N$ (a rigid, bondable piece such as a circle, square, star, or windmill), a pin $P$, or a crystal $C$. A single legal crystal color suffices to trigger all crystal fusion rules. Color differences leave horizontal and vertical crystal bonds intact. A finite map of occupied cells uniquely specifies a nonempty state and stores no history of grouping. Write $\mathcal{R}(n, H)$ for the set of all nonempty states reachable under parameters $(n, H)$ by finitely many legal operations from base materials.
+### Definition of the Full Theoretical Set $\mathcal{R}(n, H)$ and the Limits of Forward Enumeration
 
-**Definition 1.2 (Maximal adhesive groups, crystal fusion groups, and directed support graph).** For a state $X$, the current occupied cells define two undirected connectivity partitions and one directed support graph:
+Stating the benchmark problem precisely is easy. Fix an even quadrant count $n \ge 2$ and a height cap $H \ge 2$. Let $\mathcal{B}(n)$ be the set of single-layer crystal-free ordinary shapes collected directly from resource patches, and let the available machine operators $\mathcal{O}$ comprise **Rotate**, **Cut**, **Swap**, **Stack**, **Pin**, **Crystallize**, and **Paint**. All nonempty legal shapes obtainable from $\mathcal{B}(n)$ by any finite number of operations in $\mathcal{O}$ form the **true manufacturable set $\mathcal{R}(n, H)$** (written $\mathcal{R}$ for short).
 
-1. **Maximal adhesive groups.** Join occupied non-pin cells ($\in \{N, C\}$) horizontally when they are adjacent in the ring within a layer ($(z, q)$ and $(z, q \pm 1 \bmod n)$). Join two vertically adjacent cells in a column ($(z, q)$ and $(z + 1, q)$) when both are crystal ($= C$). Each pin cell $P$ forms its own singleton group. The connected components of this undirected graph are the maximal adhesive groups of $X$.
-2. **Crystal fusion groups.** Retain the horizontal and vertical adjacency edges above only between crystal cells $C$ and take the connected components. If any crystal in a fusion group shatters across a cut line, upon reaching the height cap under pin pushing, or when it starts falling, the entire group disappears in a chain reaction.
-3. **Directed support graph.** Its vertices are all maximal adhesive groups of $X$. Add a directed edge $G \to B$ if some cell $(z, q)$ ($z \ge 1$) in group $G$ has the cell immediately below it $(z - 1, q)$ in another group $B \neq G$. Vertical contacts inside a group contribute no edge. Groups with a ground-layer ($z = 0$) cell are ground-touching.
+This generative definition is of little practical use in research:
 
-**Definition 1.3 (Single-pass settling operator $F$ and basic manufacturing operations).** One settlement of the game engine, corresponding to `ShapeLogic` and the `ShapeOperation*` rules, groups newly contacting pieces only at the start of the pass:
+1. **Forward search has no termination criterion.** Every additional machine step inflates the state count and the processing tree exponentially; worse, when a target has not appeared within the first 10 steps, we cannot tell whether step 11 produces it or physics forbids it forever.
+2. **Nothing may be missing and nothing spurious.** A solver that misses even one family of marginal legal structures is incomplete, while admitting even a single non-manufacturable shape makes every construction fail. We therefore move from enumeration over operation histories to necessary and sufficient criteria stated directly on shape structure.
 
-1. **Single-pass settlement $F$.** For an arbitrary cell shape, including temporary upper material at $z \ge H + 1$ during stacking, form the maximal adhesive groups and support edges. Peel away all suspended groups that cannot reach a ground-touching group or a nontrivial directed support cycle, and let them start falling. All $C$ in each falling group immediately shatters. Split the remainder into single-layer horizontal $N$ components and independent singleton $P$. These crystal-free blocks keep their columns and fall vertically in order of increasing source layer until they meet the ground ($z = 0$) or a lower stationary cell or settled block in one of their columns. **New horizontal or vertical contacts do not regroup cells during the same pass.** Finally, remove all overheight cells at $z \ge H$ and return the remaining cells.
-2. **Base supply ($\mathrm{Base}$).** Place any nonempty crystal-free single layer, containing only $N, P$ and vacancies, on the ground $z = 0$.
-3. **Rotation ($\mathrm{Rotate}$) and painting.** Rotation shifts the columns by an integer number of quadrants, $q \mapsto (q + t) \bmod n$. Painting changes only the color tags of ordinary cells in the top layer, leaving their material and positions unchanged.
-4. **Half-cut ($\mathrm{Cut}$) and half-shape swap ($\mathrm{Swap}$).** A half-cut splits the ring into two equal halves of $n/2$ consecutive columns. It deletes every crystal fusion group that crosses a cut line or lies on the discarded side, then applies one settlement $F$ to the retained side. A swap applies complementary half-cuts to its two inputs, including their fusion deletion and settlement, then joins the resulting halves at their original layers **without an additional settlement $F$**.
-5. **Pin push ($\mathrm{Pin}$).** Given a nonempty input $D$, let $G_0 = \{q \mid D(0, q) \neq \text{empty}\}$ be the set of originally occupied ground-layer columns. Delete every fusion group with a crystal in the original top allowed layer $z = H - 1$ and remove the remaining $N/P$ cells at $z = H - 1$. Lift every surviving cell by one layer ($z \mapsto z + 1$), insert a new pin $P$ at $z = 0$ in every column in $G_0$, then perform one settlement $F$.
-6. **Crystallization ($\mathrm{Crystal}$).** Let $h_{\max}$ be the highest occupied layer of the current shape. Replace every vacancy and pin $P$ within that height ($0 \le z \le h_{\max}$) with crystal $C$ of the specified color.
-7. **Stacking ($\mathrm{Stack}$).** Given lower material $D$ and upper material $U$, lift $U$ by $H + 1$ layers ($z \mapsto z + H + 1$). This places the original ground layer of $U$ at $z = H + 1$, with an empty layer $z = H$ between it and the lower material at $z \le H - 1$. The initial grouping then separates the inputs entirely and allows no vertical crystal bond between them. Merge their cells and apply one settlement $F$, including final height truncation at $z \ge H$.
+### The Two-Set Squeeze Route ($\mathcal{C} = \mathcal{R}$) and Its Verification Basis
 
-Each operation thus groups only its input cells and returns only cell positions. In general $F$ is non-idempotent, so $F(F(X)) \neq F(X)$ can occur. The required stack lift is $H + 1$. To see the effect of a lift of $H$, take $H = 2$, lower material consisting of a bottom-to-top `N C` two-cell column at $q_0$, and upper material containing horizontal neighbors `C N` in columns $q_0, q_1$ at $z = 0$. With $z \mapsto z + H + 1$ leaving the empty layer $z = 2$, the upper crystal shatters as the upper material starts falling, and the ordinary cell at $q_1$ falls to the ground and survives. With $z \mapsto z + H$, the two crystals instead bond directly at $(1, q_0)$ and $(2, q_0)$, fixing the upper ordinary cell above the height cap, where truncation removes it.
+The series therefore follows the **two-set squeeze** research route (proving $\mathcal{C} = \mathcal{R}$):
 
-**Definition 1.4 (Stability and support classes $\mathcal{K}, \mathcal{G}$).** A state $X$ is **stable** if one settlement leaves its cells unchanged, that is, $F(X) = X$. A state $X$ belongs to the **grounded support class $\mathcal{G}$** if every maximal adhesive group can follow directed support edges to a ground-touching group. A state $X$ belongs to the **pin-cycle support class $\mathcal{K}$** if every maximal adhesive group can follow support edges to a ground-touching group or to a directed support cycle containing at least one pin vertex. We have $\mathcal{G} \subseteq \mathcal{K}$, and every shape in $\mathcal{K}$ is stable. Section 2 shows that the converse fails for $n \ge 6$.
-
-### 1.2 A Linearithmic Algorithm for Single-Pass Settlement and Reachability Closure
-
-Let $m$ be the number of occupied input cells and $n$ the number of quadrants. Direct scans to find the least unvisited cell, successive full fixed-point filters, and scans of all lower obstacles for every falling block give a worst-case time of $O(m^2 + m n)$ for one settlement. The next four propositions give deterministic algorithms equivalent cell by cell to Definitions 1.2–1.4. One settlement takes $O(m \log m + n)$ with a dense array of column tops. For fixed $n$, or with a sparse index over the at most $m$ occupied columns, this simplifies to $O(m \log m)$. Producing a dense output matrix adds the product of the actual output height and $n$.
-
-**Proposition 1.1 (Ordered single-pass grouping).** Sort all $m$ occupied cells lexicographically by $(z, q)$. Scan in order, skipping visited cells, and use breadth-first or depth-first search from each unvisited cell, following its at most $4$ legal bond neighbors: horizontal non-pin neighbors and vertical crystal neighbors. This gives the same partition and representative order as repeatedly taking the least remaining cell. The total time is $O(m \log m)$, with a graph traversal of $O(m)$ after sorting. In particular, the crystal-free moving blocks after splitting are already ordered by source layer and then by lowest column index.
-
-**Proposition 1.2 (Greatest stationary set by reverse support peeling).** For each vertex of the directed group support graph $(V, E)$, count its distinct direct supports still in the candidate set and maintain reverse adjacency. Initialize the queue with non-ground-touching groups whose support count is $0$. When peeling a group from the queue, decrement its reverse dependents' support counts by $1$. Enqueue a non-ground-touching dependent the first time its count reaches zero. Ground-touching groups always remain. When the queue empties, the remaining groups are exactly the greatest stationary fixed point of Definition 1.3. Peeling takes $O(|V| + |E|) = O(m)$.
-
-**Proof.** The greatest-fixed-point property follows in two steps.
-
-1. A peeled group touches no ground and has no supporting group in the remaining set. It belongs to no subset satisfying the stationary support equation, so peeling preserves the greatest fixed point.
-2. When the queue is empty, each remaining group touches the ground or has at least one support in the remaining set. The remaining set is itself stationary and, by step 1, is the greatest fixed point obtained by successive full scans.
-
-Each group on a directed support cycle, including a suspended pin-free cycle, starts with count at least $1$ and survives. Groups standing directly or indirectly on a cycle also survive. If the ground seed set is empty, treating every group as non-ground-touching, the same queue algorithm gives the stationary set of the lifted upper material in $\mathrm{Stack}$. Q.E.D.
-
-**Proposition 1.3 (Landing heights by scanning fixed obstacles in source-layer order).** Sort stationary cells by increasing layer $z$ and maintain the effective obstacle top $h[0 \dots n-1]$ of each column, initially $-1$. Process moving blocks in strictly increasing source layer $s$. Before processing all blocks from $s$, incorporate just the stationary cells strictly below $s$ into the column tops ($h[q] \leftarrow \max(h[q], z_{\text{fixed}})$). A moving block occupying columns $J$ lands at $z' = 1 + \max_{q \in J} h[q]$. Update the column tops for $q \in J$ to $z'$. After processing all blocks, truncate the cells at $z \ge H$. The scan costs $O(m + n)$ after sorting, or $O(m)$ with sparse storage for occupied columns and default $-1$. The total settlement takes $O(m \log m + n)$ and gives the same landing positions as scanning every lower obstacle for every block.
-
-**Proof.** Stationary cells above the source layer $s$ do not block a fall from $s$, so their heights enter $h[q]$ only when the scan reaches them. Before processing any moving block from source layer $s$, $h[q]$ is the highest layer in column $q$ among stationary cells of original height $< s$ and settled moving blocks of source height $< s$. Earlier blocks originate strictly below $s$ and gravity only moves them downward, so their landing heights are strictly below $s$. Different crystal-free moving blocks from layer $s$ occupy disjoint columns and can be processed in any order. Stationary upper-material cells at $z \ge H + 1$ also block falls once incorporated into the scan and remain until final height truncation, as in the physical operation. Q.E.D.
-
-**Proposition 1.4 (Least $\mathcal{K}/\mathcal{G}$ reachability closures and a crystal-free shortcut).** First verify that each pin $P$ lies at $z = 0$ or has an occupied cell immediately below. One directed breadth-first traversal then obtains the reachable cells for $\mathcal{K}$, seeded by ground cells and all pins, and for $\mathcal{G}$, seeded by ground cells alone, in $O(m)$ time. There are three kinds of propagation edges: (i) from an occupied cell upwards to its immediate neighbor in the column, which may be $P$, (ii) bidirectional edges between ring neighbors in the same layer, both non-$P$, and (iii) downward crystal-to-crystal edges between vertically adjacent cells. If the surviving cells after fusion deletion contain no $C$, the stationary set without ground seeds is empty. With ground seeds, peeling can be skipped and all single-layer blocks passed directly to the source-layer scan in Proposition 1.3, with the same cell-level result.
-
-**Proof.** The three propagation edges implement within-group bonds and the reverse of intergroup downward support in Definition 1.4. Forward propagation from the seed set excludes suspended pin-free cycles without a seed. This is dual to the greatest fixed point of Proposition 1.2, which retains such cycles. With no surviving $C$, every group is a single-layer block and support edges strictly decrease layer height. Without ground seeds, all groups fall. With ground seeds, induct on the source layer. Every originally stationary group has support from an originally stationary group below or from the ground and thus lands at its original layer in the scan. The outputs agree cell by cell. Q.E.D.
-
-## 2. Non-Idempotent Settlement, Suspended Cycles in Wide Half-Shapes, and Parametric Counterexamples
-
-Manufacturable four-quadrant shapes at any height belong to support class $\mathcal{K}$, by Theorem 7.5. With six quadrants, manufacturing already yields stable half-shapes with pin-free cycles and single-pass outputs that become unstable upon regrouping.
-
-### 2.1 Eight-Quadrant, Eight-Layer Construction: Stable Shapes Outside $\mathcal{K}$ and Legal Unstable Outputs
-
-Use even parameters $n = 8, H = 8$ (layers $z \in \{0, \dots, 7\}$), with single-quadrant rotations, arbitrary crystal-free single-layer supplies, and one legal crystal color.
-
-#### Preparing Independent Columns and Combining Them into $D$
-
-First manufacture the eight isolated $N/C$ columns in the table, each continuously occupied from the ground. Each string is written bottom to top, in order $z = 0, 1, \dots$.
-
-| Column | Occupied cells, bottom to top | Column | Occupied cells, bottom to top |
-|---|---|---|---|
-| $q_0$ | `C N C C C` | $q_4$ | `C N C C C` |
-| $q_1$ | `C` | $q_5$ | `C` |
-| $q_2$ | `C C` | $q_6$ | `C C C C C C C C` |
-| $q_3$ | `C` | $q_7$ | `C` |
-
-Make each column by layerwise crystallization with ordinary auxiliary columns, then extract it by half-cut, with crystals on at most one side of each cut line so that the target crystals survive. Pair adjacent columns by swaps to make two-column pieces, then four-column halves, then the full shape. Each cut line lies in the vacant space outside the current piece and preserves internal crystal bonds. The eight $C$ cells at $z = 0$ form a full ring. The crystal at $z = 1$ in $q_2$ and the crystal tower in $q_6$ reaching $z = 7$ form part of the same auxiliary fusion group. The crystals in $q_0, q_4$ at $z = 2, 3, 4$ are separated by their respective $N$ at $z = 1$ and lie outside that auxiliary group.
-
-Next perform three successive base-layer stacks. (1) Stack an ordinary three-cell block on $q_1, q_2, q_3$. The highest column top in the interval is $z = 1$ in $q_2$, so the block stops at $z = 2$ and connects the crystal columns $q_0$ and $q_4$ horizontally. (2) Stack a singleton $N$ in $q_2$. It stops at $z = 3$ and remains separate from both crystal columns, with a column between it and each of them. (3) Stack an ordinary two-cell block on $q_2, q_3$. It stops at $z = 4$ and joins crystal column $q_4$. The resulting preparation shape $D$ has this cell matrix:
-
-```text
- z   q0 q1 q2 q3 q4 q5 q6 q7
- 7    .  .  .  .  .  .  C  .
- 6    .  .  .  .  .  .  C  .
- 5    .  .  .  .  .  .  C  .
- 4    C  .  N  N  C  .  C  .
- 3    C  .  N  .  C  .  C  .
- 2    C  N  N  N  C  .  C  .
- 1    N  .  C  .  N  .  C  .
- 0    C  C  C  C  C  C  C  C
+```flow
+caption: Overall research route of TMAM theory: squeezing C = R from construction and invariants, grounded in the decompiled source
+start: Benchmark set R(n, H) | All shapes reachable from single-layer supplies by any finite legal machine sequence
+down: Forward enumeration cannot prove non-manufacturability, so we dissect the game's low-level physics source
+branch:
+  step: Direction one: constructive set C ⊆ R | Give a legal manufacturing tree for every shape in C, so that nothing spurious enters
+  step: Direction two: source invariants R ⊆ C | Derive local and global necessary barriers from the low-level physics, so that nothing is missed
+endbranch
+down: The squeeze closes both set inclusions
+ok: Strict equivalence C = R | A complete foundation that decides membership in linear time and exports manufacturing flows directly
 ```
 
-In $D$, frame group $G$ contains the crystals at $z = 2, 3, 4$ in $q_0, q_4$, the three-cell ordinary bridge at $z = 2$, and the ordinary cap on $q_2, q_3$ at $z = 4$. The ordinary cell $q_2$ at $z = 3$ forms inner group $B$. Group $G$ is blocked by $B$ at $(4, q_2)$, and $B$ is blocked at $(3, q_2)$ by the $(2, q_2)$ cell of $G$, forming a two-vertex interlocking support cycle.
+Verifying that nothing spurious enters ($\mathcal{C} \subseteq \mathcal{R}$) needs only manufacturing steps that actually run in the game; the hard direction for every researcher is nothing missed ($\mathcal{R} \subseteq \mathcal{C}$). Regularities induced from gameplay experience are easily broken by exotic multi-step couplings, so the only reliable foundation is a direct check of the decompiled source of `Game.Content.Features.dll`, the assembly of game version `1.2.0-rc3` (Steam build `24668948`) (see [Volume 01 source record](../../proofs/01-foundations.md#s01-09-h18)). Every repository source file, line number, and reference-proof link cited in the text and at the end of this paper is preserved in the PDF as a clickable direct link to the GitHub web page.
 
-#### Breaking the Auxiliary Fusion Group by Pin Push to Obtain Stable $S$ Outside $\mathcal{K}$
+## Shape Representation and Bonding Rules: Label-Erasure Homomorphism and the Four-State Skeleton
 
-Apply one $\mathrm{Pin}$ to $D$. The original top crystal $(7, q_6)$ shatters and deletes the entire bottom and right auxiliary fusion group: all eight $C$ at $z = 0$, the $C$ at $(1, q_2)$, and the whole tower in $q_6$. All eight columns were occupied at original $z = 0$, so eight ground pins $P$ are inserted at $z = 0$. The ordinary cells originally at $(1, q_0), (1, q_4)$ lift to $z = 2$ and fall back onto the ground pins at $z = 1$. Interlocking groups $G$ and $B$ lift by one layer to $z = 3, 4, 5$ and continue to support one another. The output $S$ is:
+### First Research Question: Do Input Colors and Corner Shapes Change the Output Spatial Structure?
 
-```text
- z   q0 q1 q2 q3 q4 q5 q6 q7
- 5    C  .  N  N  C  .  .  .
- 4    C  .  N  .  C  .  .  .
- 3    C  N  N  N  C  .  .  .
- 2    .  .  .  .  .  .  .  .
- 1    N  .  .  .  N  .  .  .
- 0    P  P  P  P  P  P  P  P
+Before any derivation we must settle one basic dimension-reduction question: can colors (8 of them) and ordinary corner subtypes (circle, square, star, windmill, and so on) change the spatial form produced by a machine operation? Keeping the order of argument straight avoids circular reasoning that would drag in construction steps whose rules are not yet established. Until the constructive power of every machine is analyzed, we test exactly one thing: **does modifying colors or ordinary subtypes on arbitrary inputs always preserve the purely spatial position structure of every machine output?**
+
+Decompiling the connection and fusion predicates of `ShapeLogic.cs` and the crystallization kernel of `ShapeOperationCrystallize.cs`, we first inspect the low-level criteria directly:
+
+```csharp
+// Source: ShapeLogic.cs :: Logic_IsConnected & Logic_IsFused (L61–L93)
+// 1. Gravity bonding: same-layer left/right non-pin 'P' neighbors bond;
+//    two crystals 'c' bond vertically only within one column
+if (a.LayerIndex == b.LayerIndex
+    && (FastMath.SafeMod(a.PartIndex + 1, partCount) == b.PartIndex
+        || FastMath.SafeMod(a.PartIndex - 1, partCount) == b.PartIndex)
+    && a.Part.Shape.Code != 'P' && b.Part.Shape.Code != 'P')
+    return true;
+if (a.Part.Shape.Code == 'c' && b.Part.Shape.Code == 'c'
+    && math.abs(a.LayerIndex - b.LayerIndex) == 1)
+    return a.PartIndex == b.PartIndex;
+
+// 2. Crystal fusion (sets the half-cut/top-contact cascade range):
+//    holds only between two adjacent crystals 'c'
+if (a.Part.Shape.Code != 'c' || b.Part.Shape.Code != 'c') return false;
+if (a.LayerIndex == b.LayerIndex)
+    return FastMath.SafeMod(a.PartIndex + 1, partCount) == b.PartIndex
+        || FastMath.SafeMod(a.PartIndex - 1, partCount) == b.PartIndex;
+return a.PartIndex == b.PartIndex
+    && math.abs(a.LayerIndex - b.LayerIndex) == 1;
 ```
 
-In $S$, the two-vertex cycle formed by $G$ and $B$ is suspended above empty layer $z = 2$ and has no pin and no path to the ground, so $S \in \mathcal{R}(8, 8) \setminus \mathcal{K}$ and $F(S) = S$. The construction uses the eight-layer preparation tower $D$. Its output $S$ has six layers, while the assertion $S \in \mathcal{R}(8, 6)$ requires a construction under the six-layer cap.
-
-#### Further Stacking Gives Unstable Output $T$ and Irreducible Stack Output $V$
-
-Stack one ordinary base cell at $q_1$ onto $S$. The column top at $q_1$ is $z = 3$, so the new cell lands at $(4, q_1)$. Groups $G$ and $B$ remain separate and support one another throughout this settlement. After landing, the new cell touches the crystal at $(4, q_0)$ and inner group $B$ at $(4, q_2)$ horizontally. Definition 1.3 postpones regrouping, so all crystals survive and the actual output $T$ is:
-
-```text
- z   q0 q1 q2 q3 q4 q5 q6 q7
- 5    C  .  N  N  C  .  .  .
- 4    C  N  N  .  C  .  .  .
- 3    C  N  N  N  C  .  .  .
- 2    .  .  .  .  .  .  .  .
- 1    N  .  .  .  N  .  .  .
- 0    P  P  P  P  P  P  P  P
+```csharp
+// Source: ShapeOperationCrystallize.cs :: ExecuteInternal (L34–L47)
+for (int i = 0; i < array.Length; i++) {   // current actual layers only
+    ShapeLayer shapeLayer = array[i];
+    for (int j = 0; j < input.Shape.PartCount; j++) {
+        ref ShapePart reference = ref shapeLayer.Parts[j];
+        // Rewrite only empty cells and pins P; existing ordinary
+        // corners and crystals keep their shape and color
+        if (reference.IsEmpty || reference.Shape.Code == PinShapePart.Code) {
+            reference.Shape = CrystalShapePart;
+            reference.Color = input.Color;
+        }
+    }
+}
 ```
 
-**Theorem 2.1 (Non-idempotent settlement and irreducibility to base-block stacking).** Under parameters $(n, H) = (8, 8)$:
+### Label-Erasure Homomorphism and the Full Four-State Set $\overline{\mathcal{R}}(n, H)$
 
-1. The legal output $T \in \mathcal{R}(8, 8)$ above satisfies $F(T) \neq T$: a legal machine output can be unstable. For example, stack an unrelated ordinary singleton at $q_7$ onto $T$. Regrouping at the input merges $G, B$ with $(4, q_1)$ into one suspended group. The whole group falls and its crystals shatter because $z = 2$ is empty.
-2. With the same lower material $S$ and a two-layer ordinary column $U$ at $q_1$ prepared by two base stacks, one $\mathrm{Stack}(S, U)$ makes both cells land at $(4, q_1)$ and $(5, q_1)$ while preserving the frame, yielding the legal output $V \in \mathcal{R}(8, 8)$. No route from the same $S$ reaches $V$ by stacking single-layer base blocks only.
+Introduce the **label-erasure map $\pi$**: for any colored game shape with ordinary subtypes, erase the color and subtype labels cell by cell, keeping only each cell's spatial role in the four-state alphabet `{., N, C, P}` (empty, ordinary corner, crystal, pin). The result is the corresponding **four-state spatial skeleton**. Let the set of all nonempty legal spatial skeletons generated from the erased single-layer crystal-free base skeletons $\pi(\mathcal{B}(n))$ under the machines' spatial transfer operators be the **full spatial manufacturable set $\overline{\mathcal{R}}(n, H)$** (written $\overline{\mathcal{R}}$ for short). From the decompiled source above we can establish the one-way homomorphic projection without any complex construction:
 
-**Proof.** The bonding and merging of $T$ prove part 1 directly. For part 2, suppose a sequence of single-layer base stacks leads from $S$ to $V$. Pure stacking preserves settled $N/P$ cells below the height cap and leaves columns unchanged, so the cells added and retained at each step must belong to $V \setminus S = \{(4, q_1), (5, q_1)\}$. A base layer contains at most one cell at $q_1$. The first effective stack must therefore place a singleton $N$ in $q_1$, landing at $(4, q_1)$ and producing exactly $T$. The next stack regroups using $T$, and the frame falls and shatters its crystals immediately. Pure stacking cannot replace those crystals, a contradiction. Q.E.D.
+**Proposition 2.1 (Label-erasure homomorphism: changing input colors and ordinary subtypes preserves the output spatial structure).** For every machine operator $g \in \mathcal{O}$ in the game and its counterpart operation $\overline{g}$ on four-state spatial skeletons (where painting is equivalent to the identity map under $\pi$), as long as the input cells retain the same four-state spatial roles,
 
-### 2.2 Suspended Pin-Free Cycle Family $H_k$ and Unstable Full-Shape Family $V_k$ at General Even Width
+$$\pi(g(X_1, \dots, X_r)) = \overline{g}(\pi(X_1), \dots, \pi(X_r)) .$$
 
-The phenomenon extends from the eight-quadrant, eight-layer example to all even widths in $n \ge 6, H \ge 5$.
+In particular, the spatial skeleton of any colored manufacturable shape is itself manufacturable: $\pi(\mathcal{R}(n, H)) \subseteq \overline{\mathcal{R}}(n, H)$.
 
-**Theorem 2.2 (Wide families of half-shapes outside $\mathcal{K}$ and unstable full shapes).** With single-quadrant rotation, equal half-cut, arbitrary crystal-free base layers, and the standard local physics, for every even $n = 2k \ge 6$ (that is, $k \ge 3$) and height cap $H \ge 5$ there exist:
+**Proof.** Check the `ExecuteInternal` of every operator in `Game.Content.Features.dll` item by item. First, `Logic_IsConnected` and `Logic_IsFused` read only `LayerIndex`, `PartIndex`, and whether `Code` is `'P'` or `'c'`; they never read the `Color` field and never distinguish circle, square, star, windmill, or other ordinary shapes. Second, crystallization writes `'c'` only into empty cells and `'P'` within the current height, attaching the input color, and leaves the positions and codes of existing `'N'` and `'c'` untouched. Finally, the remaining structural machines and gravity settlement depend only on geometric grouping, fusion sets, and `Code`, while painting modifies `Color` alone and leaves every `Shape` and spatial occupancy intact. Every machine operator therefore commutes strictly with the erasure map $\pi$, and induction along an arbitrary finite manufacturing tree gives $\pi(\mathcal{R}(n, H)) \subseteq \overline{\mathcal{R}}(n, H)$. Q.E.D.
 
-$$
-H_k \in \mathcal{R}(n, H) \setminus \mathcal{K} \quad (\text{stable half-shape}), \qquad V_k \in \mathcal{R}(n, H) \quad (F(V_k) \neq V_k,\ \text{unstable full shape}).
-$$
+Proposition 2.1 lets us **legitimately set colors and ordinary shapes aside and study all machine physics and spatial manufacturability (the decision of $\overline{\mathcal{R}}(n, H)$) exhaustively**. The opposite direction, strictly lifting an arbitrary pure-skeleton manufacturing path to a colored manufacturing path with any prescribed legal coloring, needs the machine transition semantics analyzed in full in Section 3. Section 3.5 establishes that **path lifting map** explicitly, closing the equivalence loop without circularity (full cross-reference in [Volume 01 color-removal proof](../../proofs/01-foundations.md#s01-09-h4)).
 
-**Construction and Proof.** The target half-shape $H_k$ occupies only $k$ consecutive columns $\{q_0, \dots, q_{k-1}\}$ and leaves the other $k$ columns empty. Its 0-indexed layers $z \in \{0, \dots, 4\}$ are as follows:
+### The Four-State Grid and the Series-Wide Diagram Conventions
 
-| 0-indexed layer $z$ | $q_0$ | $q_1 \sim q_{k-2}$ | $q_{k-1}$ |
-|---|---|---|---|
-| $4$ | $C$ | all $N$ | $N$ |
-| $3$ | $C$ | all empty | $N$ |
-| $2$ | $C$ | all $N$ | $N$ |
-| $1$ | empty | all empty | empty |
-| $0$ | $N$ | all empty | empty |
+By Proposition 2.1 the series analyzes machine semantics and support structure on the **four-state spatial skeleton** from here on. Each shape is a two-dimensional grid with layer heights `z0..z(H-1)` and quadrant columns `q0..q(n-1)` closing into a ring, and every cell takes one of empty (`.`), ordinary corner (`N`), crystal (`C`), and pin (`P`). The following diagram-reading conventions apply to every figure in the series (later figures reuse them without repeating the legend):
 
-In $H_k$, the three crystals at $q_0$ and the horizontal ordinary caps at $z = 2, 4$ form outer group $G$. The singleton ordinary piece at $(3, q_{k-1})$ forms inner group $B$. Since $k \ge 3$, $q_{k-1}$ and $q_0$ are nonadjacent and $B$ stays separate from $G$. The top cap of $G$ is blocked by $B$, which is blocked in turn when $B$ rests on the bottom cap of $G$. This forms a suspended pin-free two-vertex cycle, so $H_k$ is stable with $H_k \notin \mathcal{K}$. The following four steps manufacture $H_k$ and $V_k$ under height cap $5 \le H$.
+- **Clockwise quadrant encoding:** columns are numbered `q0, q1, ..., q(n-1)` clockwise from the 12 o'clock direction at the top; at the standard four quadrants, `q0, q1` form the **right half** and `q2, q3` the **left half**.
+- **Provenance tints decoupled from automatic bonding:** a light cell tint expresses provenance only. **Light blue** marks a single input or the left input (the lower input by default for two-input machines), **light orange** the right input (the upper input), and **light green** crystals or pins newly generated at this step. The **dark solid bridges** between cells are computed and drawn by the engine according to `Logic_IsConnected` for each figure separately (including the short `q0 ↔ q(n-1)` closure bridge of the ring).
+- **Top-down orthogonal flow:** machine flows always run top to bottom, one row per step, along purely orthogonal connectors (no arrowheads). At every fork the **left branch is drawn as `Cut (left half)` (keeping `q2–q3`) and the right branch as `Cut (right half)` (keeping `q0–q1`)**; figure cards receive a title only when later text must name them or compare their outputs.
 
-1. **Make and release a three-column piece.** Manufacture independently the continuous ground-touching columns $q_0$ (`C N C C C`), $q_1$ (`C`), and $q_{2k-1}$ (`N P N N N`). Two halves of length $k$ can intersect only at the target column, as with $\{q_0, \dots, q_{k-1}\}$ and $\{q_{k+1}, \dots, q_{2k-1}, q_0\}$, so crystallize with crystal-free auxiliary columns and cut out the result. The three adjacent columns $\{q_{2k-1}, q_0, q_1\}$ have width $3 \le k$, allowing swaps with cut lines outside each retained column. Next half-cut to retain $\{q_{k+1}, \dots, q_{2k-1}, q_0\}$. Removing crystal $(0, q_1)$ triggers fusion deletion of crystal $(0, q_0)$. The $N$ at $(1, q_0)$ falls to ground at $(0, q_0)$, and the three crystals in $q_0$ at $z = 2, 3, 4$ remain on the auxiliary column $q_{2k-1}$ via same-layer neighbors such as $(4, q_{2k-1})$. This gives the stable auxiliary half-shape $A$ occupying only $q_0$ (`N - C C C`) and $q_{2k-1}$ (`N P N N N`).
-2. **Make complementary ordinary scaffold $B_{\text{scaf}}$.** On complementary half $\{q_1, \dots, q_k\}$, stack these base layers in order: a double layer of $N$ at $q_k$ (occupying $z = 0, 1$), a continuous strip of $N$ on $q_1 \sim q_k$ (landing at $z = 2$), a singleton $N$ in $q_{k-1}$ (landing at $z = 3$), and a continuous strip of $N$ on $q_1 \sim q_{k-1}$ (landing at $z = 4$).
-3. **Join and cut the two scaffolds away to obtain $H_k$.** Rotate $A$ and $B_{\text{scaf}}$ into complementary halves and join by $\mathrm{Swap}$. The outer group and inner block already interlock, and $q_k, q_{2k-1}$ still supports the outer group. Half-cut to retain $\{q_0, \dots, q_{k-1}\}$. The discarded side $\{q_k, \dots, q_{2k-1}\}$ contains no crystals, so the operation triggers no fusion deletion. The interlocking groups stay at their layers, giving exactly $H_k$. Every occupied column in $H_k$ has its top at $z = 4$, so by Section 4's tests for ground support and potential bonding, $H_k$ lies outside $\mathcal{K}$ and belongs to the safe addition class $\mathcal{K}_{\mathrm{add}}$.
-4. **Join two copies of $H_k$ to obtain unstable shape $V_k$.** Manufacture two copies of $H_k$ independently, rotate the second by $k$ columns onto complementary half $\{q_k, \dots, q_{2k-1}\}$, and apply $\mathrm{Swap}$. The preliminary cuts remove only vacancies, and joining applies no further gravity. The legal output $V_k$ fills the ring at both layers $z = 2, 4$, merging the outer frames across the cut lines. Cell $(3, q_{k-1})$ also contacts crystal $(3, q_k)$, and $(3, q_{2k-1})$ contacts crystal $(3, q_0)$, merging all cells at $z = 2, 3, 4$ into one suspended group. The layer $z = 1$ immediately below is empty, so the whole group falls and shatters at the next settlement, giving $F(V_k) \neq V_k$. Q.E.D.
+The figure below shows the engine's automatic bonding rules as implemented in [physics.py :: Rules.groups](../../../synthesis/physics.py#L78-L103):
 
-Setting $k = 3$ gives a concrete six-quadrant, five-layer (`6q5l`) counterexample. Four quadrants with five layers ($k = 2$) fall outside $k \ge 3$, and their closure $\mathcal{R}(4, 5) \subseteq \mathcal{K}$ remains valid.
-
-### 2.3 Assumptions That Fail at General Parameters and Completeness of the Exact Finite Closure
-
-Theorems 2.1 and 2.2 rule out four standing assumptions for a general even-parameter theory: (i) all manufacturable shapes are stable, (ii) every output can be replaced without loss by its stable limit under repeated gravity, (iii) support class $\mathcal{K}$ contains all manufacturable shapes at all parameters, and (iv) stacking complex upper material is always equivalent to a sequence of single-layer base stacks. The raw state space at fixed $(n, H)$ is finite, and the following exact finite closure gives completeness.
-
-**Theorem 2.3 (Completeness of the exact finite closure at fixed even parameters).** For fixed even $n \ge 2$ and height cap $H \ge 2$, there are at most $4^{n H} - 1$ nonempty four-material cell encodings. Seed $\mathcal{S}_0$ with all crystal-free base layers. Each round retains the exact raw outputs of rotation, painting, half-cut, swap, pin push, crystallization, and two-input stacking, with upper material lifted by $z \mapsto z + H + 1$ into $z \ge H + 1$, truncation at $z \ge H$ after one settlement, and no further stabilization. Record acyclic manufacturing trees using outputs only from earlier rounds. The sequence of sets is increasing, reaches a fixed point $\mathcal{S}^*$ in finitely many rounds, and satisfies $\mathcal{S}^* = \mathcal{R}(n, H)$.
-
-**Proof.** Finiteness guarantees termination. Every step follows the single-pass semantics of Definition 1.3 and uses an acyclic manufacturing tree, giving $\mathcal{S}^* \subseteq \mathcal{R}(n, H)$ (soundness). Induction on subtree height shows that each legal finite manufacturing tree appears by the corresponding round, giving $\mathcal{R}(n, H) \subseteq \mathcal{S}^*$ (completeness). Q.E.D.
-
-Theorem 2.3 gives decidability and a complete fallback benchmark. Subsequent papers address the Cartesian-product cost of two-input operations, higher layers at four quadrants, bounds for fixed-width cascade rounds, and lower bounds on the number of forced operations.
-
-## 3. Universal Column Invariants and Inverse Position Constraints for Pin Push
-
-Even without whole-shape stability or $\mathcal{K}$, induction on the history of surviving crystals within a column establishes two universal column invariants for all $(n, H)$, namely $\mathcal{Q}$ and $\mathcal{J}$.
-
-### 3.1 Monotonicity and Order Preservation Within a Column
-
-**Lemma 3.1 (Evolution within a column).** The basic operations in Definition 1.3 obey six local rules.
-
-1. $\mathrm{Rotate}$ permutes columns as a whole. $\mathrm{Cut}$ retains or discards whole columns. $\mathrm{Swap}$ cuts and joins at the original columns, without interleaving layers from two inputs in the same column.
-2. Gravity moves cells straight down their original columns. Two surviving cells in the same column cannot pass one another, and cells temporarily in the same bonded group preserve their relative vertical order.
-3. Ordinary cells $N$ and pins $P$ survive falls and crystal shattering. If a higher crystal $C$ survives in a column, the lower $N/P$ cells in that column also survive height truncation ($z \ge H$).
-4. Every crystal $C$ retained in the output stayed fixed under gravity. $\mathrm{Pin}$ increases its layer by exactly $1$. Other operations leave its layer unchanged.
-5. $\mathrm{Crystal}$ fills all vacancies and pins up to the current top layer with $C$, so the output has no vacancies or pins below its highest crystal.
-6. In $\mathrm{Stack}(D, U)$, crystals in upper material $U$ cannot survive. If they fall, they shatter. Otherwise, they lie at $z \ge H + 1$ and are removed by truncation at $z \ge H$. A retained crystal in lower material $D$ stays fixed, and upper cells falling from $z \ge H + 1$ cannot pass it to enter the same column below it.
-
-### 3.2 The Grounded Pin Prefix Invariant $\mathcal{Q}$
-
-**Definition 3.1 (Grounded pin prefix and property $\mathcal{Q}$).** The $r$ consecutive pins in column $q$ starting at $z = 0$, with $r \ge 0$, all layers $0 \le z < r$ occupied by $P$, and layer $z = r$ out of bounds or non-$P$, form its **grounded pin prefix**. A shape satisfies **column invariant $\mathcal{Q}$** if each pin below a crystal in its column belongs to that prefix. Equivalently, all pins below the highest crystal in a column form a continuous prefix from $z = 0$, without gaps or any $N$ or $C$ below them.
-
-**Theorem 3.2 (Universal column invariant $\mathcal{Q}$).** For every even $n \ge 2$ and $H \ge 2$, all manufacturable shapes satisfy $\mathcal{Q}$, that is, $\mathcal{R}(n, H) \subseteq \mathcal{Q}$. This holds for full shapes and half-shapes, including unstable ones.
-
-**Proof.** Induct on the manufacturing tree.
-
-- **Base supply and crystallization.** A base layer contains no crystals, and a crystallization output contains no pins. Both satisfy $\mathcal{Q}$.
-- **Rotation, painting, half-cut, and swap.** Rotation and painting preserve $\mathcal{Q}$. A retained column keeps its whole grounded pin prefix. The prefix has direct support up from $z = 0$, so it neither falls nor disappears during crystal shattering. Pins above retained crystals cannot fall past them, so the retained columns still satisfy $\mathcal{Q}$.
-- **Stacking.** Retained crystals come from the lower material and remain fixed. By Lemma 3.1(6), neither new upper pins nor old lower-material pins above a retained crystal can pass it. Pins originally below it belong to a grounded prefix by induction and stay in place. Thus $\mathcal{Q}$ holds.
-- **Pin push.** Lift the retained portion by one layer. If the original prefix is nonempty ($r \ge 1$), original $z = 0$ is occupied and the new ground pin extends the prefix to length $r + 1$. If the prefix is empty ($r = 0$) and original $z = 0$ is occupied, the new ground pin forms a prefix of length $1$. An empty original $z = 0$ gives no new pin. The only pins below a surviving crystal are old prefix pins and new ground pins, since other pins cannot pass it. Thus $\mathcal{Q}$ holds. Q.E.D.
-
-**Counterexample 3.1 (A nonmanufacturable column satisfying $\mathcal{K}$ and violating $\mathcal{Q}$).** In the four-quadrant shape `cr------:P-------:cr------`, column $q_0$ reads `C P C` from bottom to top. It has continuous support to the ground, belongs to $\mathcal{G} \subseteq \mathcal{K}$, and is stable. Its middle pin has a crystal above and a crystal below, so it lies outside the grounded prefix and violates $\mathcal{Q}$. Together with the four-quadrant, five-layer inclusion $\mathcal{R}(4, 5) \subseteq \mathcal{K}$, this gives $\mathcal{R}(4, 5) \subsetneq \mathcal{K}$.
-
-### 3.3 The Ordinary Cell Invariant for Gaps Below Crystals $\mathcal{J}$
-
-**Definition 3.2 (Ordinary cell below a crystal gap $\mathcal{J}$).** A shape satisfies **column invariant $\mathcal{J}$** if for every crystal $C$ in column $q$ and layer $z \ge 1$ with a vacant cell immediately below ($(z - 1, q)$), the first occupied cell down column $q$ from $z - 1$ exists and is ordinary $N$. The possibilities of $P$, $C$, or a column empty down to $z = 0$ are excluded.
-
-**Theorem 3.3 (Universal column invariant $\mathcal{J}$).** For every even $n \ge 2$ and $H \ge 2$, all manufacturable shapes satisfy $\mathcal{J}$, so $\mathcal{R}(n, H) \subseteq \mathcal{Q} \cap \mathcal{J}$.
-
-**Proof.** Induct on the manufacturing tree again. Base layers and crystallization have no gap below crystals. Rotation, painting, and swap joining preserve the vertical order in each column. For a crystal surviving a half-cut, pin push, or stack, examine the cell originally just below it before gravity, or before lifting and pin insertion for $\mathrm{Pin}$.
-
-1. **Crystal $C$ below.** The two crystals belong to the same bonded group and fusion group. A cut, top contact, or fall shatters both together. When the upper crystal survives, the lower one survives and stays adjacent.
-2. **Ordinary cell $N$ below.** By Lemma 3.1(3) the ordinary cell survives. It cannot fall through lower retained cells, so it remains the nearest occupied cell below the retained crystal. The original gap of $0$ may increase, with $\mathcal{J}$ still satisfied.
-3. **Pin $P$ below.** Theorem 3.2 (invariant $\mathcal{Q}$) places the pin at the top of a grounded prefix. Half-cut and stack leave the prefix fixed. Pin push lifts it one layer and inserts a pin at $z = 0$, keeping a pin immediately below the crystal.
-4. **An existing gap below.** By induction the nearest occupied cell below the gap is an ordinary cell $N$. This $N$ survives and retains its relative order, while upper material cannot pass the crystal to enter the gap. It remains the nearest occupied cell below.
-5. **Crystal originally at ground $z = 0$.** It stays at $z = 0$ under half-cut and stacking. Pin push raises it to $z = 1$ and inserts a ground pin at $(0, q)$, so there is no gap. Q.E.D.
-
-**Corollary 3.4 (Lowest material in a nonempty column with an empty ground cell).** For $X \in \mathcal{R}(n, H)$, if column $q$ is nonempty and its ground cell $(0, q)$ is vacant, its lowest occupied cell is ordinary $N$.
-
-**Proof.** A lowest occupied crystal $C$ at $z \ge 1$ would have nothing below it and violate Theorem 3.3 (invariant $\mathcal{J}$). A lowest occupied pin $P$ is a singleton group, so at the end of settlement it must have a blocking cell immediately below at $(z - 1, q)$. Truncation at $z \ge H$ keeps lower support of retained cells, rotation and joining preserve it, and crystallization eliminates all pins. Thus the lowest occupied cell cannot be $P$ and must be $N$. Q.E.D.
-
-**Counterexample 3.2 (A half-shape satisfying $\mathcal{K} \cap \mathcal{Q}$ and violating $\mathcal{J}$).** In four-quadrant shape `crCu----:--Cu----:crCu----`, the continuous ordinary column $q_1$ gives support to the ground and hence $\mathcal{G} \subseteq \mathcal{K}$. There are no pins, so $\mathcal{Q}$ holds. The closest occupied cell below the top crystal in $q_0$ across the empty middle layer is crystal, whereas $\mathcal{J}$ requires $N$. The shape is nonmanufacturable.
-
-### 3.4 Universal Inverse Position Constraints for Pin Push
-
-**Proposition 3.5 (Predecessor positions and the ground-pin equality).** Let $D \in \mathcal{R}(n, H)$ be nonempty and $T = \mathrm{Pin}(D)$. The following two exact constraints hold even when $D$ is unstable or top contact shatters crystals.
-
-1. **Unique predecessor of each surviving crystal.** Each crystal of $T$ at layer $z$, necessarily $z \ge 1$, comes from layer $z - 1$ of the same column of $D$. The ground layer $z = 0$ of $T$ contains no crystals.
-2. **Ground pins record original ground occupancy exactly.** The ground-layer pin columns of $T$ are exactly the occupied ground-layer columns of $D$:
-
-$$
-\{q \in \mathbb{Z}_n \mid T(0, q) = P\} = \{q \in \mathbb{Z}_n \mid D(0, q) \neq \text{empty}\},
-$$
-
-and ordinary ground cells in $T$ can occur only in columns with $D(0, q) = \text{empty}$.
-
-**Proof.** Part 1 follows from Lemma 3.1(4): a falling crystal shatters, so none can rise and fall back. In part 2, the inclusion $\supseteq$ follows from the insertion rule in Definition 1.3(5) and permanence of ground pins. For the converse, take a column of $D$ with $D(0, q) = \text{empty}$ and suppose an old pin of $D$ falls to ground $z = 0$ after $\mathrm{Pin}(D)$. It occupied layer $z \ge 1$ of $D$, so the column of $D$ has an empty ground cell and is nonempty. By Corollary 3.4, the lowest occupied cell of $D$ in the column is ordinary $N$ strictly below the old pin. If the old pin survives truncation (original $z < H - 1$), that lower $N$ survives as well and stays below it throughout the fall. The pin cannot reach $z = 0$. Q.E.D.
-
-### 3.5 Gaps Between Crystals in One Column
-
-**Lemma 3.6 (Intercrystal separators).** If there is a vacancy between successive surviving crystals in a column, their interval contains at least two ordinary cells $N$, and the cell immediately above the lower crystal is occupied.
-
-**Proof.** Trace the crystals through the manufacturing tree. They share a column, and upper-material crystals do not survive stacks, so both trace back along the same input branch to their latest shared crystallization. The interval was full at that point. Ordinary cells cannot pass the lower crystal, be truncated, or be cut while retaining both endpoints. Upper material cannot pass the higher crystal. The first vacancy therefore requires deletion of an interior crystal. Before deletion, at least one $N$ separates the deleted crystal run from each endpoint. A continuous crystal connection to either endpoint would delete that endpoint by fusion deletion or falling, and $\mathcal{Q}$ excludes pins. These two ordinary cells stay between the endpoints. If $N$ lies just above the lower crystal, the lower crystal blocks it. If $C$ lies there, it survives with the lower crystal. Thus the cell is always occupied. Q.E.D.
-
-## 4. Grounded Barrier Equivalence on the Quadrant Ring
-
-To determine when a half-shape outside $\mathcal{K}$, such as $H_k$, still permits arbitrary later stacks to be rewritten safely as base-layer sequences, the fourth proof volume defines the safe addition class $\mathcal{K}_{\mathrm{add}}$ using ground support and potential bonding. Partition old groups into grounded groups $G_0$ and other groups $Q$. Let $h(q)$ be the column tops and $E = \{(z, q) \mid h(q) < z < H\}$ the allowed region for additions. The allowed cells with a same-layer ring neighbor of material $N/C$ in $G_0$ form the **ground-adjacent region $X \subseteq E$**. From the $E$ cells immediately above the column tops of $Q$, propagate upward and horizontally within $E$ to obtain the dangerous region $R$. This section proves that the refined test $\mathcal{K}_X$, using $X$ as a horizontal barrier, is equivalent to $\mathcal{K}_{\mathrm{add}}$.
-
-### 4.1 The Ground-Adjacent Barrier and Refined Propagation $R_X$
-
-**Definition 4.1 (Refined dangerous propagation $R_X$ and analysis grids $V, V_X$).** An ordinary cell $N$ in $X$ immediately bonds to adjacent $G_0$ in its layer and becomes grounded. A pin $P$ in $X$ allows vertical support upward without horizontal bonding. Define $R_X \subseteq R$ as follows.
-
-1. **Seeds.** Use the cells of $E$ immediately above the column tops of groups in $Q$.
-2. **Vertical propagation.** Always allow propagation upward from $(z, q)$ to $(z + 1, q) \in E$ in the same column, including through continuous pin support at $X$.
-3. **Horizontal propagation.** Allow a step between adjacent cells in the same layer only when both belong to $E \setminus X$.
-
-Construct two analysis grids. Grid $V$ retains old $Q$ and fills $R \setminus X$ with $N$. Grid $V_X$ retains old $Q$ and fills $R_X \setminus X$ with $N$. Let $\lambda$ and $\lambda_X$ be their respective partitions of the old $Q$ groups under bonding. Since $R_X \subseteq R$, $\lambda_X$ can only refine $\lambda$.
-
-### 4.2 Interval Endpoint Restriction and Preservation of Reachable Columns
-
-**Lemma 4.1 (Interval endpoints for ground-adjacent cells).** Fix layer $z$ and let $E_z = \{q \in \mathbb{Z}_n \mid h(q) < z\}$ be its allowed cross-section. On the ring $\mathbb{Z}_n$, $E_z$ either fills the ring or splits into pairwise nonadjacent consecutive intervals. The section $X_z = X \cap (\{z\} \times \mathbb{Z}_n)$ is empty in the full-ring case and otherwise lies only at the interval endpoints of $E_z$. Thus the $N$ filling an interval of $E_z$ with an endpoint in $X_z$ can touch at most one old group of $Q$.
-
-**Proof.** If $q \in X_z$, some same-layer neighbor $r = q \pm 1 \bmod n$ contains an $N/C$ cell of old $G_0$ at layer $z$. Thus $h(r) \ge z$ and $r \notin E_z$, making $q$ an endpoint of its $E_z$ interval. In a non-full-ring interval $[a, b] \subseteq E_z$, filling with horizontal $N$ adds no vertical bond between $N$ and old $C$ above or below. The new $N$ can contact old cells only at the outside neighbors $a - 1$ and $b + 1$. If one endpoint is in $X_z$, say $a \in X_z$, the outside neighbor $(z, a - 1)$ belongs to $G_0$ and has been removed from the analysis grid. Then the new $N$ can reach at most one old $Q$ group, via the other outside neighbor $(z, b + 1)$. It cannot bridge different old $Q$ groups. Q.E.D.
-
-**Lemma 4.2 (Representatives in $R_X$ for previously reachable intervals).** At each layer $z$, if original propagation $R$ reaches a consecutive interval $I$ of $E_z$, refined propagation $R_X$ reaches at least one column in $I$. If $I \cap X_z = \varnothing$, $R_X$ covers the entire interval $I$.
-
-**Proof.** Induct on layer $z$. Since propagation $R$ allows all horizontal edges within each $E_z$ interval, $I$ is entirely reachable under $R$. The two ways for $I$ to become reachable at $z$ are (i) a seed at layer $z$ inside $I$, also belonging to $R_X$ by definition, and (ii) vertical arrival at some $q \in I$ from $(z - 1, q) \in R$ below. By $h(q) < z - 1 \implies h(q) < z$, the allowed region expands monotonically upwards. The $E_{z-1}$ interval $I'$ containing $(z - 1, q)$ is contained in $I$. By induction, some column $q' \in I' \subseteq I$ in $I'$ is in $R_X$ at layer $z - 1$. Since $R_X$ allows all upward steps in a column, including through $X$, we have $(z, q') \in R_X$. If $I \cap X_z = \varnothing$, no horizontal edge of $I$ is removed in $R_X$, so the representative column reaches all of $I$. Q.E.D.
-
-### 4.3 Equivalence of the Old-Group Partitions Under Barrier Refinement
-
-**Theorem 4.3 (Grounded barrier equivalence).** Analysis grids $V$ and $V_X$ induce the same bonded partition of the old nongrounded groups $Q$ ($\lambda_X = \lambda$). Therefore $\mathcal{K}_X = \mathcal{K}_{\mathrm{add}}$.
-
-**Proof.** Consider a simple path in grid $V$ connecting two different old $Q$ groups. Each maximal run of new $N$ along the path lies in one consecutive $E_z$ interval $I$ in layer $z$.
-
-1. If $I \cap X_z \neq \varnothing$, Lemma 4.1 allows the new $N$ run to touch at most one old $Q$ group. Such a run cannot connect distinct old $Q$ groups along the simple path.
-2. If $I \cap X_z = \varnothing$, the run of $N$ in $V$ implies $I$ is reached by $R$. Lemma 4.2 gives full coverage of $I$ by $R_X$, hence $I \subseteq R_X \setminus X$, so the same connection remains in $V_X$.
-
-Thus any old $Q$ groups connected in $V$ are connected in $V_X$. Inclusion $R_X \subseteq R$ gives the converse and hence $\lambda_X = \lambda$. The original support edges, protected cycles, and reverse reachability test from sinks stay the same, giving $\mathcal{K}_X = \mathcal{K}_{\mathrm{add}}$. Q.E.D.
-
-## 5. Direct Support, Crystal Decrease on Resettlement, and a Linear Spine Tail Bound
-
-For general manufacturable outputs $\mathcal{R}(n, H)$, without assuming $\mathcal{K}$ or stability, we establish direct group support and a strict crystal-decrease test on resettlement. This gives a linear upper bound on the spine tail for every crystal-bearing target.
-
-### 5.1 Direct Support for Crystal-Free and Pure Crystal Groups
-
-**Lemma 5.1 (Direct support property $B$ for crystal-free groups).** For any $X \in \mathcal{R}(n, H)$, partition the current cells of $X$ into maximal adhesive groups. Each group without $C$ is a single-layer horizontal $N$ component or singleton $P$. It lies at ground $z = 0$ or has a cell with a cell of another group immediately below it. Call this property $B$.
-
-**Proof.** Base layers are at $z = 0$, and rotation and painting preserve $B$. Crystallization fills the effective height with $N/C$, so a crystal-free group is a full $N$ ring at $z = 0$ or supported by the full layer below. For $\mathrm{Cut}, \mathrm{Pin}, \mathrm{Stack}$, inspect the groups after gravity and before regrouping. (i) Moved groups have lost all $C$ and land on the ground or an immediate external blocker. (ii) Unmoved crystal-free groups were stationary initially and keep ground contact or a blocker from another unmoved group. (iii) Unmoved crystal-bearing groups of $\mathrm{Cut}/\mathrm{Pin}$ lie entirely at $z < H$. In $\mathrm{Stack}$, they belong entirely to lower material ($z < H$) or entirely to upper material at $z \ge H + 1$, in which case truncation at $z \ge H$ deletes the whole group. No crystal-free lower fragment remains. A one-layer block at height $< H$ retains its lower support under truncation. Regrouping can merge only same-layer $N$ blocks into a crystal-free group, so the lower support stays outside and property $B$ holds for $\mathrm{Cut}, \mathrm{Pin}, \mathrm{Stack}$. Finally, $\mathrm{Swap}$ joins two $\mathrm{Cut}$ outputs satisfying $B$. A joined group without $C$ merges same-layer $N$ blocks or is a single pin. Its original lower support stays external, so $\mathrm{Swap}$ preserves $B$. Induction gives $B$ for all $\mathcal{R}(n, H)$. Q.E.D.
-
-**Lemma 5.2 (Direct support property $C$ for pure crystal groups).** For any $X \in \mathcal{R}(n, H)$, partition the current cells of $X$ into maximal adhesive groups. Each group containing only $C$ has a ground cell at $z = 0$ or has an external $N$ or $P$ immediately below some cell. Call this property $C$.
-
-**Proof.** Crystals surviving $\mathrm{Cut}, \mathrm{Pin}, \mathrm{Stack}$ come from unmoved groups. If a regrouped maximal group $M$ contains only $C$, its original unmoved group contained no $N$. Such $N$ would survive crystal shattering, and an unmoved group with surviving $C$ lies fully at $z < H$, keeping its $N$ through truncation. Then $N$ would remain in $M$. Surviving crystals retain their positions, so formerly separate pure $C$ groups develop no new bonds. Hence $M$ is exactly an original unmoved pure $C$ group, keeping ground contact or its external blocker. Operation $\mathrm{Swap}$ can merge adjacent pure $C$ groups, but their $N/P$ blockers remain outside the pure $C$ group, preserving $C$. Base supply, rotation, painting, and crystallization also preserve $C$. In a crystallization output the lowest nonground cell has $N$ below, since any $C$ below would already have joined the group. Induction proves the claim. Q.E.D.
-
-**Corollary 5.2a (Direct blockers for single-layer non-pin groups).** A maximal single-layer non-pin group in a manufacturable output touches ground or has an immediate external blocker, even if it contains both $N$ and $C$.
-
-**Proof.** Lemma 5.1 handles the crystal-free case. In $\mathrm{Cut},\mathrm{Pin},\mathrm{Stack}$, retained crystals come from fixed groups. If the original group spanned more than one layer, all its layers would remain after truncation and writeback. The old fixed group was therefore single-layer, and its lower blocker survives merging with same-layer ordinary blocks. Operation $\mathrm{Swap}$ only joins existing groups from the two halves. A single-layer result came from single-layer groups whose blockers in the layer below remain. Base layers touch ground, crystallization leaves no vacancy within the effective height, and rotation and painting preserve the claim. Q.E.D.
-
-By Lemmas 5.1 and 5.2 the first groups peeled during resettlement of a manufacturable output have no external blocker and must contain both $N$ and $C$. The raw output positions also identify certain unmoved cells.
-
-**Proposition 5.3 (Direct recognition of unmoved crystal-bearing groups).** Let $M$ be a maximal crystal-bearing bonded group in a raw output of $\mathrm{Cut}, \mathrm{Pin}$ or $\mathrm{Stack}$. Suppose every ordinary cell $N$ of $M$ either (i) lies in a continuous solid run $c - m \sim c - 1$ immediately below a surviving crystal $C$ at layer $c$ in the same column, or (ii) lies at the top allowed layer $z = H - 1$ of a $\mathrm{Cut}$ or $\mathrm{Pin}$ output. Then every cell of $M$ stayed fixed during gravity, and the group touches ground or has an immediate external blocker.
-
-**Proof.** In (ii), before $\mathrm{Cut}/\mathrm{Pin}$ gravity there are no cells at $z \ge H$, so $N$ at $H - 1$ did not fall. In (i), the surviving $C$ at $c$ stays fixed. The $m$ cells $N$ in $c - m \sim c - 1$ cannot pass $C$ from above $c$ and thus originally occupied $[c - m, c - 1]$ in the same order. The $m$ cells fill exactly $m$ layers, so each $N$ stayed fixed. All bonds of $M$ existed before gravity, and it retains ground contact or direct external support. Q.E.D.
-
-**Theorem 5.4 (Ground occupancy in every nonempty manufacturable output).** Every nonempty $X \in \mathcal{R}(n, H)$ has an occupied cell on layer $z = 0$.
-
-**Proof.** Suppose the lowest occupied layer of $X$ is $m > 0$. Layer $m$ contains no crystal $C$, since the empty column below would violate Theorem 3.3 (invariant $\mathcal{J}$). Layer $m$ also contains no pin $P$, by Corollary 3.4 and the necessary blocker beneath a pin. All occupied cells at $m$ are therefore ordinary $N$. Since $m$ has no crystal and $N$ forms no vertical bond, these $N$ form crystal-free maximal groups wholly in layer $m$. But $m$ is the lowest occupied layer, so $m - 1$ is empty, contradicting Lemma 5.1 (property $B$). Q.E.D.
-
-### 5.2 Strict Crystal Decrease on Resettlement and a Stacking Potential
-
-For any state $S$, let $b(S)$ count ordinary cells $N$ and pins $P$, and $c(S)$ count crystals $C$. Define the linear potential:
-
-$$
-\theta(S) = b(S) - c(S) \in [-n H,\, n H].
-$$
-
-**Theorem 5.5 (Strict crystal decrease characterizes nonidentity resettlement).** For every manufacturable state $D \in \mathcal{R}(n, H)$, one settlement changes the shape exactly when the number of crystals strictly decreases:
-
-$$
-F(D) \neq D \iff c(F(D)) < c(D).
-$$
-
-The operator $F$ itself is a legal physical operation. Crystallize an all-pin base layer into a full ring of pure $C$ and stack it onto $D$. The pure $C$ upper material is lifted by $z \mapsto z + H + 1$ to $z = H + 1$, separated from the lower material by empty layer $z = H$. It has no stationary group and shatters completely, giving exactly $F(D)$. Thus for $D \in \mathcal{R}(n, H)$, repeated application of $F$ reaches a stable manufacturable state after at most $c(D)$ nonidentity settlements.
-
-**Proof.** The inequality $c(F(D)) < c(D)$ implies $F(D) \neq D$. Conversely, if $F(D) \neq D$, the reverse peeling queue of Proposition 1.2 first peels nongrounded groups with no external blocker. Lemma 5.1 (property $B$) gives every crystal-free group in a manufacturable output ground contact or an external blocker, so none is peeled in the first batch. Thus the first groups to fall contain crystal $C$, which shatters. Since $F$ adds no crystal, $c(F(D)) < c(D)$ follows. Q.E.D.
-
-**Proposition 5.6 (Linear length bound for stack-only segments).** Given manufacturable lower material $D \in \mathcal{R}(n, H)$ and legal upper material $U$, let $a \ge 0$ be the number of upper $N/P$ cells actually retained in $\mathrm{Stack}(D, U)$, and $d \ge 0$ the number of lower crystals lost. Then:
-
-$$
-b(\mathrm{Stack}(D, U)) = b(D) + a, \qquad c(\mathrm{Stack}(D, U)) = c(D) - d, \qquad \theta(\mathrm{Stack}(D, U)) - \theta(D) = a + d \ge 0.
-$$
-
-If $\mathrm{Stack}(D, U)\neq D$, then $a+d\ge1$. In a stack-only segment from $D$ to $T$, possibly interspersed with rotations, the number of nonidentity $\mathrm{Stack}$ operations is at most $\theta(T)-\theta(D)\le n H-b(D)+c(D)\le 2 n H$. Count rotations separately.
-
-**Proof.** The lower material contributes exactly $F(D)$ and loses no $N/P$. The upper material contributes only $a$ cells of type $N/P$, yielding the three equalities. If $a=d=0$, Theorem 5.5 gives $F(D)=D$. With no added cells the stack is the identity. Rotations preserve $\theta$, so summing over the segment proves the bound. Q.E.D.
-
-**Lemma 5.7 (Lower bound on potential change under one pin push).** For nonempty manufacturable input $D \in \mathcal{R}(n, H)$:
-
-$$
-\theta(\mathrm{Pin}(D)) - \theta(D) \ge 1 - n.
-$$
-
-**Proof.** Let $g$ count the occupied original ground columns of $D$, $t$ count the $N/P$ cells in the original top layer $z = H - 1$ of $D$, and $d \ge 0$ count the crystals lost in $\mathrm{Pin}$. Theorem 5.4 gives $g \ge 1$. Since $H \ge 2$, truncation leaves the ground layer intact, and all other $N/P$ survive lifting and falling. Exactly $g$ new ground pins are inserted, and $t \le n$. Thus $b(\mathrm{Pin}(D)) = b(D) - t + g$ and $c(\mathrm{Pin}(D)) = c(D) - d$, so $\theta(\mathrm{Pin}(D)) - \theta(D) = g - t + d \ge 1 - n + 0 = 1 - n$. Q.E.D.
-
-### 5.3 A Linear Spine Tail Bound for Any Crystal-Bearing Target
-
-**Theorem 5.8 ($O(n H)$ bound for the spine tail of a crystal-bearing target).** Let $T \in \mathcal{R}(n, H)$ contain at least one crystal, and let $h \in \{0, \dots, H - 1\}$ be the 0-indexed layer of the lowest crystal in $T$. In any manufacturing tree for $T$, trace from the root along the lower inputs of $\mathrm{Stack}$ and the single inputs of $\mathrm{Pin}/\mathrm{Rotate}$, stopping at the most recent $\mathrm{Cut}, \mathrm{Swap}, \mathrm{Crystal}$ or base supply node $A$. Remove identity $\mathrm{Stack}$ and absorb rotations on the spine. The number $p$ of $\mathrm{Pin}$ operations, the number $s$ of effective $\mathrm{Stack}$ operations, and the total spine length $L = p + s$ satisfy:
-
-$$
-p \le h, \qquad s \le \theta(T) - \theta(A) + (n - 1) p \le \theta(T) + n H + (n - 1) h,
-$$
-
-$$
-L = p + s \le \theta(T) - \theta(A) + n p \le \theta(T) + n H + n h \le n(3H - 1),
-$$
-
-All spine rotations can be combined at the end into one net orientation adjustment of at most $\lfloor n/2 \rfloor$ single-quadrant rotations.
-
-**Proof.** The upper material of $\mathrm{Stack}$ contributes no surviving crystal, and $\mathrm{Pin}$ increases the layer of each retained crystal by $1$. Thus every crystal of $T$ occurred in $A$ and satisfies $z_T = z_A + p \ge p$. The lowest crystal in $T$ gives $p \le h$. After spine step $k$, with $i$ applications of $\mathrm{Pin}$ so far, define the augmented potential $\Omega = \theta(\text{current shape}) + n i$. An effective $\mathrm{Stack}$ increases $\theta$ by at least $1$ and keeps $i$ fixed, so $\Delta \Omega \ge 1$. An application of $\mathrm{Pin}$ increases $i$ by $1$ and Lemma 5.7 gives $\Delta \Omega = \Delta \theta + n \ge (1 - n) + n = 1$. Therefore $L \le \Omega(T) - \Omega(A) = \theta(T) - \theta(A) + n p$. From $|\theta|\le n H$ and $h\le H-1$ we obtain $L\le n(3H-1)$. Finally, $\mathrm{Rotate}$ commutes with $\mathrm{Pin}$, and $\mathrm{Rotate}(\mathrm{Stack}(X, Y)) = \mathrm{Stack}(\mathrm{Rotate}(X), \mathrm{Rotate}(Y))$, so rotations can all move to the end, with the cost transferred into the net orientation of the upper input subtrees. The final net rotation takes at most $\lfloor n/2 \rfloor$ steps. Q.E.D.
-
-For `6q5l` ($n = 6, H = 5$) the general bound is $84$ $\mathrm{Stack}/\mathrm{Pin}$ operations on the spine. For `8q8l` the bound is $184$.
-
-### 5.4 The Pin Prefix at the Lower Boundary and Zero-Tail-Pin Substitution
-
-**Lemma 5.9 (Pin boundary prefix).** In a manufacturable tail using only $\mathrm{Pin},\mathrm{Stack}$ and rotations, all surviving crystals after $i\le H-1$ pin pushes occur at layer $i$ or higher. The prefix comprising only $N/P$ cells from layer $0$ through $i$ is independently stable.
-
-**Proof.** The crystal layers follow from Theorem 5.8. For the prefix, induct from the base case of the ground layer. During a stack, the blockers of old blocks lie below layer $i$, contain no crystal, and are supported down to ground. Even if boundary-layer $N$ belongs to a crystal group, its lower blocker remains external. During the next pin push the old prefix avoids truncation, lifts together, and is supported by the new ground pins. Under either operation, any other $N/P$ entering the new prefix fell and stopped at the ground or on $N/P$ one layer below. Same-layer merging preserves the blocker. Rotation just permutes columns, completing the induction. Q.E.D.
-
-**Theorem 5.10 (Eliminating tail pins when all surviving crystals were originally grounded).** If all target crystals in a tail with $p$ pin pushes come from the starting ground layer, the same target can be made from a legal swap start by base stacking alone. In particular, a target admitting a tail of at least $H-1$ pin pushes admits a zero-tail-pin recipe.
-
-**Proof.** If there are crystals, each target crystal is at layer $p$ above exactly $p$ consecutive ground pins. Make each solid column separately by cutting out a ground crystal and applying $p$ pin pushes, then cut and join them into two true post-cut halves and swap. Each column is continuously grounded and loses no cells during the preliminary cuts. The remaining $N/P$ cells are independently supported at and below layer $p$ by Lemma 5.9. Above layer $p$, Lemma 5.1 gives a blocker one layer below. Stack by increasing target layer. Ordinary blocks and pins have ground contact or already placed blockers, and no addition inside a solid column is needed. In the crystal-bearing case $p\le H-1$, with equality implying the original ground condition. In the crystal-free case Lemma 5.1 gives support layer by layer, and a base layer can serve as the swap start for construction by layers. Q.E.D.
-
-If the highest target crystal is at layer $h$, $p=h$ also implies that the original crystals were grounded. Every manufacturable crystal-bearing target therefore has a tail certificate with $p\le\max(0,h-1)$. Preparation may still use pin pushes.
-
-## 6. Single-Pass Stabilization of Acyclic Support Graphs and a Swap Counterexample
-
-The stabilization results below concern raw outputs after one gravity pass. For swaps, the support graphs of the full inputs and of the actual cut halves must be examined separately.
-
-### 6.1 Single-Pass Stabilization of Acyclic Inputs and a Stacking Corollary
-
-**Theorem 6.1 (Single-pass stabilization for an acyclic support graph).** Let shape $X$ lie within height cap $H$. If the directed support graph of $X$ is acyclic, after one settlement $F(X) \in \mathcal{G}$, so every maximal adhesive group can reach the ground along support edges. Hence:
-
-$$
-F(F(X)) = F(X).
-$$
-
-**Proof.** Call an original maximal adhesive group that never moves during gravity for $F(X)$ a **fixed group**. An unsupported nongrounded fixed group could acquire an immediate blocker from a falling group only if that cell passed through the fixed cell while falling. Thus every nongrounded fixed group had another fixed group immediately below before settlement. The support graph induced on these groups is also acyclic. Following support edges in it reaches a ground-touching fixed group in finitely many steps.
-
-A falling group loses every crystal and becomes single-layer $N$ blocks or singleton pins. Each piece lands on the ground, a lower fixed group, or a lower already settled moving block. Following support between moving pieces strictly decreases layer height and reaches the ground or a fixed group in finitely many steps. Thus every group retained at the end of gravity already has a path to the ground before regrouping. New bonds after writeback only merge non-pin groups, contracting vertices in the support graph. Paths to the ground survive contraction after omitting edges now internal to groups. Hence $F(X) \in \mathcal{G}$ and no group falls on regrouping in the next pass. Q.E.D.
-
-**Corollary 6.2 (Stacking stability for acyclic lower material).** If lower material $D$ within $H$ layers has an acyclic support graph, every legal upper material $U$ yields $\mathrm{Stack}(D, U) \in \mathcal{G}$, which is stable.
-
-**Proof.** In that stack the lower material contributes exactly $F(D)$, independently of $U$, and Theorem 6.1 gives $F(D) \in \mathcal{G}$. Upper cells retained at $z < H$ fell, lost any crystals, and split into single-layer $N$ blocks and singleton pins. Every piece stops on the ground, $F(D)$, or a lower retained upper piece. Truncation at $z \ge H$ removed all fixed upper material at $z \ge H + 1$, which could not block a retained cell. Support paths of upper blocks strictly decrease layer height until they reach the ground or $F(D)$. Merging at new contacts preserves ground support, giving $\mathrm{Stack}(D, U) \in \mathcal{G}$. Q.E.D.
-
-**Note 6.1 (Allowing cycles containing a pin).** We can relax Theorem 6.1 and Corollary 6.2 to assume that the support graph of $X$ or $D$ contains no **pin-free** directed cycle. Every fixed group then reaches ground or a retained pin-containing cycle along fixed-group edges. Vertex contraction at writeback preserves singleton pin vertices, so the output belongs to $\mathcal{K}$ and stability under one $F$ or stacking any upper material by $\mathrm{Stack}$ still holds.
-
-### 6.2 Unstable Swap of Acyclic Full Inputs: A Six-Quadrant, Five-Layer Counterexample
-
-**Theorem 6.3 (Failure of swap closure for acyclicity and stability).** Under $(n, H) = (6, 5)$, there exist two manufacturable, stable full inputs $X, Y \in \mathcal{R}(6, 5) \cap \mathcal{G}$ with acyclic support graphs whose half-shape swap output $Z = \mathrm{Swap}(X, Y)$ satisfies $F(Z) \neq Z$.
-
-**Construction and Proof.** Take $n = 6, H = 5$. The 0-indexed matrix of input $X$ is below, and $Y = \mathrm{Rotate}(X, 3)$ is $X$ rotated by three columns.
-
-```text
-X:  z   q0 q1 q2 q3 q4 q5          Y:  z   q0 q1 q2 q3 q4 q5
-    4    C  N  N  C  .  .              4    C  .  .  C  N  N
-    3    C  .  N  C  .  .              3    C  .  .  C  .  N
-    2    C  N  N  C  .  .              2    C  .  .  C  N  N
-    1    .  .  .  C  .  .              1    C  .  .  .  .  .
-    0    N  .  .  C  .  .              0    C  .  .  N  .  .
+```shapegrid
+meta: H ≥ 2
+caption: The three kinds of nonempty unit and their automatic bridges, as decided by Logic_IsConnected and Logic_IsFused
+title: Ordinary corner N: horizontal only, never vertical
+cols: q0 q1 q2 q3
+z1: . N . .
+z0: N N . .
+note: z0 bonds horizontally within its layer; the N at z1 does not bond vertically to the cell below
+---
+title: Crystal C: bonds horizontally and vertically
+cols: q0 q1 q2 q3
+z1: . C . .
+z0: C C . .
+note: Bonds horizontally within the layer, and C stacked vertically bond into one chain
+---
+title: Pin P: absolutely isolated
+cols: q0 q1 q2 q3
+z1: N P N .
+z0: P P P .
+note: P forms no bridge with any neighbor above, below, left, or right
 ```
 
-With ordinary shape `Su` and crystal `cr`, the full short codes for the two inputs and swap output $Z = \mathrm{Swap}(X, Y)$ are:
+## The Common Gravity Settlement Operator $F$ and Three Counterintuitive Source Mechanisms
 
-```text
-X = Su----cr----:------cr----:crSuSucr----:cr--Sucr----:crSuSucr----
-Y = cr----Su----:cr----------:cr----crSuSu:cr----cr--Su:cr----crSuSu
-Z = Su----Su----:------------:crSuSucrSuSu:cr--Sucr--Su:crSuSucrSuSu
-```
+### Source Audit: Which Machines Trigger the Common Gravity Operator $F$
 
-In $X$, $q_3$ is a continuous five-layer grounded crystal column. At layers $z = 2, 3, 4$ it bonds horizontally to every ordinary cell of $q_2$, merging the left frame and the central ordinary block $(3, q_2)$ into **one ground-touching maximal adhesive group**. The $N$ at $(0, q_0)$ touches ground separately. Thus $X$ and its rotated copy $Y$ have two ground-touching groups and no support edges between groups. They are stable and acyclic ($X, Y \in \mathcal{G}$). To manufacture them, use Theorem 2.2 with $k = 3$ to produce stable half-shape $H_3$ on $\{q_0, q_1, q_2\}$. Make the five-layer grounded crystal column in $q_3$ separately and combine the complementary halves by one $\mathrm{Swap}$ to obtain $X \in \mathcal{R}(6, 5)$.
+The shortest way into TMAM research is to establish how many separate gravity and shatter rule sets the game writes for its seven tools. Reading the decompiled `ExecuteInternal` of every machine gives an unexpectedly clean answer: **every gravity fall, crystal shatter, and height truncation in the game comes from one common settlement core, `ShapeLogic.Collapse`** (formally the **single physical settlement operator $F$** below).
 
-Now apply $Z = \mathrm{Swap}(X, Y)$ to $X, Y$, keeping half $\{q_0, q_1, q_2\}$ of $X$ and half $\{q_3, q_4, q_5\}$ of $Y$.
+No processing tool carries a gravity algorithm of its own; each first rewrites cells and then decides whether to hand the grid to $F$:
 
-1. In $X$, ordinary cells separate the discarded crystal column $q_3$ from retained crystal column $q_0$. **No $C$–$C$ fusion crosses the cut line**, so removing $q_3$ preserves the crystals in $q_0$. Without the bridge at $q_3$, the left frame and inner block $(3, q_2)$ split into two groups, giving precisely stable half-shape $H_3$ with a pin-free support cycle. It survives cut gravity intact. The second half of $Y$ likewise yields $\mathrm{Rotate}(H_3, 3)$.
-2. Joining the halves without gravity gives exactly $V_3$ of Theorem 2.2. The cells at $z = 2, 3, 4$ bond across the cut lines into a single suspended group with lowest layer $z = 2$ and empty layer $z = 1$ below, so $F(Z) \neq Z$. Q.E.D.
+- **Machines that call $F$:** **Cut** (splits along the midline and calls $F$ on each half separately, passing the pre-cut crystal fusion groups), **Pin** (truncates the top allowed layer, lifts everything by one layer, inserts `P` into the originally occupied `z0` columns, then calls $F$ with the pre-lift fusion groups), **Stack** (moves the upper input entirely outside the height cap, merges, then calls $F$ without fusion groups), and the first half of **Swap** (which internally calls Cut on each of its two inputs).
+- **Machines that do not call $F$:** **Rotate**, **Crystallize**, **Paint**, and the second half of **Swap**, the merge step (`MergeHalves`).
 
-### 6.3 Sufficient Conditions for Swap Stability and the Contrapositive
-
-**Proposition 6.4 (Sufficient conditions for stable swap output).** For $\mathrm{Swap}(X, Y)$:
-
-1. If both halves **after actual cut settlement** lie in $\mathcal{K}$, the joined output lies in $\mathcal{K}$ and is stable. In particular, stable cut halves with acyclic support graphs lie in $\mathcal{G} \subseteq \mathcal{K}$.
-2. At the earlier stage after deleting fusion groups across the cut line and before cut gravity, suppose both retained cell grids have acyclic support graphs, or both have no pin-free cycles. Theorem 6.1 then puts the settled halves in $\mathcal{G}$ or $\mathcal{K}$ respectively, and their joined output is stable.
-
-**Proposition 6.5 (Predecessor cycles of unstable settlement outputs and acyclic unstable intermediate states).** Let $X$ lie within height cap $H$. Since ground support implies stability, the contrapositive of Theorem 6.1 says that instability of $F(X)$ requires a directed support cycle in $X$ just before settlement. Singleton pins cannot merge with non-pin groups, so the contrapositive of Note 6.1 strengthens this to:
-
-$$
-F(X) \text{ is unstable} \implies X \text{ has a pin-free support cycle}
-$$
-
-All originally fixed groups along such a pin-free cycle in $X$ merge through new contacts after landing into one unsupported suspended group of $F(X)$; in contrast, the current support graph of $F(X)$ itself can be **acyclic while still unstable**.
-
-**Proof.** Suppose $F(X)$ is unstable. In the current group graph of $F(X)$, take a group $M$ with neither ground contact nor an external blocker. By Lemma 5.1, crystal-free groups have blockers, so $M$ contains crystals from fixed groups of the pass computing $F(X)$. Take any original fixed group $G$ contained in $M$. Its final support in $X$ can come only from the ground or another original fixed group $G'$. Since $M$ has neither ground contact nor an external blocker, $G'$ must lie within $M$. Each vertex in the finite subgraph of original fixed groups in $M$ thus has an outgoing edge, giving a directed cycle. A singleton pin cannot merge into crystal-bearing $M$, so the cycle is pin-free. The interlocking support edges become internal to the merged group $M$, leaving $M$ without external support.
-
-For an explicit acyclic unstable $F(X)$, take the eight-quadrant same-column cascade ($k = 2, H = 11$). Initial state $S$ has two stages. The upper stage is already connected and unstable, while the lower is still a pin-free cycle. The first settlement $F(S)$ shatters $7$ upper crystals. Falling ordinary cells merge the lower pin-free cycle so that the remaining $6$ crystals belong to one suspended group whose lowest layer is $z = 2$ with $z = 1$ empty. All other groups are ordinary and their support edges strictly decrease layer height, so $F(S)$ is acyclic with $F(F(S)) \neq F(S)$. By Theorem 6.1, a second settlement of acyclic $F(S)$ makes it stable. Q.E.D.
-
-### 6.4 Single-Pass Settlement on Lines up to Four Columns Wide
-
-**Theorem 6.6 (Single-pass stabilization on narrow lines).** Let $X$ occupy a linear interval of at most four columns with no wraparound adjacency between the ends. If truncation preserves every retained fixed group and its blockers in full, $F(F(X))=F(X)$. In particular, inputs of this form within $H$ layers stabilize in one pass.
-
-**Proof.** With retained fixed groups and blockers intact, Proposition 6.5 reduces the claim to ruling out the fusion of an original pin-free support cycle into one group by new landings. Pad the interval to four columns numbered $0,1,2,3$. For a non-pin group $A$, write $[a(A),b(A)]$ for its height interval. Its internal paths do not skip layers, so it meets every layer in the interval.
-
-**Adjacent layers.** At most two non-pin groups can meet a layer. If two do, each occupies a consecutive column interval separated by at least one column. A split group would have its horizontal closed neighborhood cover all four columns, leaving no room for a second group. If two groups each meet a pair of adjacent layers, each has a vertical crystal edge across the layers, at columns $u<v$, so their left-right order is the same. Vertical contact in another column $q$ would require both $q\ge u+2$ and $v\ge q+2$, needing at least five columns. Hence if a support edge $A\to B$ has $a(A)\le a(B)$, contact occurs between the top layer of $B$ and the layer above it, so $b(B)<b(A)$.
-
-**Pin-free cycles.** In a simple cycle $G\to H_1\to\cdots\to H_t\to G$ choose $a(G)$ minimal. The first edge puts the interval of $H_1$ within that of $G$ with a lower top. If the interval of $H_i$ is within $G$, the next group $H_{i+1}$ distinct from $G$ cannot share a layer with $H_i$, since there would be three groups there. Its support edge forces $b(H_{i+1})=a(H_i)-1$. By minimality of $a(G)$, the new interval is still within $G$. The last edge gives $a(H_t)>a(G)$. The inner groups fill the consecutive inner interval $J=[a(H_t),b(H_1)]$ from top to bottom. Vertical crystal edges and vertical contacts between adjacent inner groups preserve left-right order. Take $G$ on the side of columns $0,1$ and the inner groups on the side of $2,3$. The horizontal closed neighborhoods of the two groups cover every layer of $J$.
-
-**Falling material.** Each inner layer has no third old non-pin group, and new $N$ bonds only horizontally. To join an inner and the outer group requires a new $N$ to land within $J$ in column $1$ or $2$. Its source layer $t'$ lies outside $J$, or it would already be fixed. Set $b=b(H_1)$, so $t'>b$. The edge $G\to H_1$ makes $G$ connect by an internal path from the left in layer $b$ to the right in layer $b+1$. Consider the path after it last leaves layer $b$. If column $1$ has no fixed cell in the falling corridor up to source layer $t'$, the path can cross column $1$ only above $t'$. It then passes through column $0$ at layer $t'$, next to the original $N$, which means the original $N$ was already fixed. If the proposed landing is in column $2$, the clear corridor forces the path to end in column $3$ and last cross column $2$ above $t'$. It then passes through column $3$ at layer $t'$, giving the same contradiction. Thus new landings cannot merge the cycle. Q.E.D.
-
-In the three-column case, inner and outer groups each occupy a boundary column in $J$. The connecting path above crosses the middle column above $J$, forming a fixed roof. Middle-column $N$ with a source inside the height interval of the outer group already bonds to it, and cells from higher sources cannot pass the roof. This more specific obstruction constrains ordinary landings in three-column tails.
-
-The line bound uses retained cut width. Section 7 gives four-layer support closure and five-layer true half-cut stability at arbitrary widths.
-
-## 7. Full-Shape and True Half-Cut Stability at Arbitrary Width and Height
-
-This section treats the unwrapped linear column interval, with no extra adjacency between its endpoints, within $H$ layers. The retained width $w$ counts consecutive columns between the actual cut boundaries.
-
-### 7.1 Single-Pass Stability on Four-Column Lines
-
-**Theorem 7.1.** By Theorem 6.6, cells on a line of width at most four stabilize in one settlement provided truncation preserves the retained supports.
-
-**Corollary 7.2 (Stable and idempotent true half-cuts at eight quadrants).** At eight quadrants ($n=8$) and any height $H$, each nonempty true half-cut output $Q$ is stable, and repeating the same oriented cut returns $Q$.
-
-**Proof.** After deletion of any fusion group crossing the cut, the gravity input to the cut spans four consecutive columns and lies within $H$ layers. Apply Theorem 7.1. The repeated cut removes only empty columns and its settlement preserves the shape. Q.E.D.
-
-### 7.2 Width and Height Boundaries for Full Shapes and True Half-Cuts
-
-**Proposition 7.3.** At arbitrary width, all manufacturable states under $H\le4$ belong to $\mathcal{K}$. With at least three columns in each half, height five already admits unstable swap outputs. Every true half-cut under $H\le5$ is stable at any retained width. Instability after a true half-cut is possible exactly with at least five retained columns and a shared manufacturing height of at least six.
-
-**Proof.** On the retained side of a half-cut, $\mathcal{J}$ and the fusion deletion rule ensure an occupied cell below each surviving layer-1 crystal. A pin-free cycle disconnected from ground can therefore occur only in layers 2 and 3. The overlap graph of non-pin intervals in two rows of a line is a forest: an interval with smallest right endpoint on a cycle would force both neighboring intervals in the other row to cover that endpoint. Contracting overlaps with vertical crystal edges leaves no cycle of support edges. A pin push supports surviving layer-1 cells by ground pins and preserves existing blockers of layer-2 crystals, ruling out a pin-free cycle in the two upper layers disconnected from ground. Together with support closure for fixed-group settlement, swaps, and stacks, induction on manufacturing trees proves the four-layer claim. At five layers, two halves with three-layer crystal spines can absorb each other's inner blocks across the cut lines and give an unstable full shape.
-
-Suppose a five-layer true half-cut outputs a maximal adhesive group $M$ with no external blocker. The below-crystal invariants and direct blockers of single-layer groups place $M$ in layers 2 through 4. By Proposition 6.5 it contains a cycle of original fixed groups supporting one another when gravity began. Cells that move into $M$ can only be ordinary cells from layer 4 to layer 3. A landing at layer 2 would require an external landing cell in layer 1.
-
-On every consecutive layer-3 run of $M$, mark columns with crystals and columns also occupied by $M$ in layer 4. The marked layer-3 cells were fixed. If new landings occur between adjacent marks $a,b$, some column in the open interval lacks $M$ in layer 2. Otherwise the fixed cells at the endpoints and below would enclose any crystals in layers 3 and 4, so no fusion could be deleted across the cut. The layer-4 non-pin run of a new landing cell in the true pre-cut input cannot touch the endpoints, or it would already have a fixed blocker. Layer 3 must be empty in that run's columns, or the fixed layer-2 cells would support it indirectly. The pre-cut input would have a single-layer maximal group without a blocker, contradicting direct support in a true output.
-
-Form the cell graph of $M$ with horizontal bonds and all vertical contacts. Every interval between marks with new landings has a column with $M$ only at layer 3. The unique edge from that column across the boundary to the next is a bridge. The old support cycle expands to a simple cycle of the cell graph using bonds within old groups and vertical blockers between groups, so it uses no bridge. From each old group on that cycle choose a layer-2 or layer-4 cell or a layer-3 marked cell touching a layer-4 blocker. A bonding path between chosen cells in two groups need not cross a bridge. Its horizontal runs in layer 3 start and end at marks. Using a new landing would force the path through the bridge of the corresponding marked interval. Therefore the bonding path consists of original fixed cells and the two old groups were already bonded, a contradiction.
-
-The first five columns below form a stable half-shape in which the outer group interlocks with $(3,q_2)$. Remove the original columns successively from the left and add full-height ordinary columns on the right. The right crystal spine and lower cap receive ground support through the outside column. The inner blocks stand on the lower cap and support the remaining upper cap together with the outside column. Reversing the process, swap the original columns with outward helpers back in reverse order and cut away the ordinary helpers at the two ends. Each step restores a verified stable grid. Vacancies in the left and right edge columns can first be filled by sacrificial crystals connected through outside columns, then removed by the final cut. The ordinary blockers and permanent helpers remain. See `06-19` at the end of the paper for the full-height helpers, cut positions, and manufacturing certificate.
-
-```text
-z    q0 q1 q2 q3 q4     q5
-5     .  .  .  N  C      C
-4     C  N  N  .  N      N
-3     C  .  N  .  C      N
-2     C  N  N  N  C      N
-1     .  .  .  .  .      N
-0     N  .  .  .  N      N
-```
-
-Join with the independent solid column $q_5$ and cut it away along the original cut line. Fusion across that line deletes only the retained-side crystal $(5,q_4)$. The $(5,q_3)$ cell falls to layer 3 and merges the inner and outer groups on writeback. Layer 1 is empty, leaving the new group suspended. Q.E.D.
-
-At ten quadrants and eleven layers there is also a cascade in which the upper stage shatters and then connects the lower stage. Its successive crystal counts are $13,6,0$. The manufacturing trees and both instability mechanisms appear in [06-19](../../proofs/06-forced-words.md#s06-19).
-
-For the fixed-position unequal-split model at odd width, the boundary is still in terms of retained width. Nine quadrants first allow five retained columns in the long half, and six layers suffice for the same instability. At five quadrants, two-column short halves are in $\mathcal{K}$, and three-column long halves remain stable even with pin-free cycles. Their swap outputs are stable as well. The five-layer proof also covers both outlets of an unequal split.
-
-
-| Manufacturing conditions | Full shapes and swaps | True half-cut |
+| Tool | Decompiled source location and pre-rewrite | Relation to operator $F$ |
 |---|---|---|
-| $H\le4$, any quadrant count | All outputs in $\mathcal{K}$ | Stable |
-| $H=5$, any retained width | Unstable swap possible with at least three columns per side | Stable |
-| Any $H$, $w\le4$ | Swaps can create new bonds across cut lines | Stable |
-| $H\ge6$, $w\ge5$ | Unstable full shapes possible | Instability possible |
+| **Rotate** | `ShapeOperationRotate`: cyclic shift of column indices | **Does not call $F$.** Output is folded directly. |
+| **Crystallize** | `ShapeOperationCrystallize`: fills empty cells and pins with `C` within the current height | **Does not call $F$.** The shape is emitted as is; nothing is deleted and nothing falls. |
+| **Swap** | `ShapeOperationSwapHalves`: the first half calls Cut twice, the second half `MergeHalves` | **The first half enters $F$ twice; the merging second half does not call $F$.** |
+| **Cut** | `ShapeOperationCut`: extracts the original fusion groups and splits along the midline into two halves | **Both halves enter $F$ separately.** A crystal chain crossing the seam is then destroyed as a whole group. |
+| **Pin** | `ShapeOperationPushPin`: removes the top layer, adds one to the remaining layers, inserts `P` where the old bottom was occupied | **Enters $F$ after the pins are inserted.** A crystal chain fused with the top layer is then destroyed as a whole group. |
+| **Stack** | `ShapeOperationStack`: applies `LayerIndex += H + 1` to the whole upper input | **Enters $F$ once after merging.** Upper-input crystals are not deleted in advance. |
 
-### 7.3 Origin of Necessary First-Step Pin Pushes at Eight Quadrants
+Rotate, Crystallize, and the ordinary landing behaviour of Stack are already fully settled, so later text lists neither their source nor a basic figure. Flow diagrams throughout the series adopt, on the basis of $F$, two uniform conventions for compactness. The **expanded form** splits a gravity-triggering machine into two independent vertical segments, the pre-rewrite and the "$F$", even when the shape's appearance does not change; steps that do not trigger $F$ show only the operation name. The **compact form** merges "machine rewrite + $F$" into `machine + F` in the longer multi-step construction paths.
 
-**Corollary 7.4 (Origin of necessary first-step pin pushes at eight quadrants).** At eight quadrants ($n=8$) and any height $H$, if all shortest tails of a target start with $P$, the first $P$ must have type $D$. In any shortest route beginning with $P$, both true halves in the last swap are nonempty and initially at least two ground columns are occupied ($|G(B)|\ge2$).
+### Execution Logic and Column-Top Scan of Operator $F$ (`ShapeLogic.Collapse`)
 
-**Proof.** Write $L$ for a pin push whose input has no vertically adjacent crystals within its top two layers, and $D$ for any other pin push. If the first step is $L$, top contact shatters crystals only in the highest layer. Applying pin push to the two true halves separately deletes exactly the same top crystals. Truncation preserves lower blockers, and after lifting the new ground pins replace original ground support, keeping both halves stable. Move the pin push into preparation and swap the new halves. This gives the same gravity input as the original full-shape pin push. If another settlement is needed, stack a pure crystal layer to implement $F$. This alternative tail is no longer than the original and starts with a stack or proceeds directly to the original suffix. If the suffix starts with pin push and the triggering stack can be omitted, the route is shorter. Thus if all shortest routes start with $P$, the first pin push has type $D$.
+Since one function ultimately governs every fall and every shatter, understanding the physical boundary of TMAM reduces to one question: **what happens inside $F$ (`ShapeLogic.Collapse`)?** The core code in `ShapeLogic.cs` that drives the per-group blocking test, crystal destruction, and the five-stage pipeline comes first:
 
-If the swap has only one nonempty half $Q$, gravity for $P(Q)$ stays within four consecutive columns. Theorem 7.1 makes $P(Q)$ stable, so it can be prepared first and then swapped with an empty half, saving one tail operation. Both nonempty true halves have ground cells by Theorem 5.4 and occupy disjoint columns, so $|G(B)|\ge2$. Q.E.D.
+```csharp
+// Source: ShapeLogic.cs :: SimulateFallDownPhysics & Collapse (L384–L438, L530–L548)
+// A. Per-group fall test (ground or a non-vanishing group below)
+if (ref2.LayerIndex <= 0) { canFall = false; break; }
+if (!Logic_AllowFallDownByOne(ref2, ref3)) { canFall = false; break; }
+foreach (ShapePartReference ref4 in group2.References) {
+    if (ref4.Part.Shape.DestroyOnFallDown) vanish.Add(ref4);  // shatter on fall
+    else keep.Add(ref4);
+    ref4.LayerIndex--;
+}
+groups.Remove(group2);
+groups.AddRange(SplitGroupIntoKeepAndVanish(group2, keep, vanish, partCount));
 
-### 7.4 Four-Quadrant Support Closure at Arbitrary Height
+// B. Five-stage flow (BuildGroups runs once; MergeGroups does not
+//    recompute new contacts)
+var groups = BuildGroups(list, partCount);
+if (fuseGroups != null && fuseGroups.Count > 0)
+    ComputeFusingResults(
+        ref groups, fuseGroups, list, sourceReferences, partCount
+    );
+SimulateFallDownPhysics(groups, partCount);
+RemoveExcessLayers(groups, maxShapeLayers);        // truncate LayerIndex >= H
+MergeGroups(groups);
+var shape = FoldAndConvert(
+    GetAllReferences(groups), partCount, shapeIdManager
+);
+```
 
-**Theorem 7.5 (Four-quadrant support closure).** For any shared height $H$, $\mathcal{R}(4,H)\subseteq\mathcal{K}$.
+Assembling these fragments gives the complete, exact five-stage flow of the **single physical settlement operator $F$**:
 
-**Proof.** In a two-column half-cut, the height intervals of different non-pin groups are disjoint. Thus every fixed group reaches the ground or a pin-containing cycle. The half-cut and swap preserve such support. Base layers and crystallization have ground support, and stacking and rotation preserve $\mathcal{K}$. Along the spine of a manufacturing tree from the latest of these starts, it remains to rule out a first pin push leaving $\mathcal{K}$.
+```flow
+caption: Five-stage execution flow of the single physical settlement operator F (ShapeLogic.Collapse)
+start: Input grid to settle plus the optional pre-recorded fusion set fuseGroups
+down: Stage 1: BuildGroups
+step: Partition all maximal adhesive groups once, by Logic_IsConnected
+down: Stage 2: ComputeFusingResults
+step: A pre-recorded crystal fusion group that is no longer complete is marked as vanished as a whole (it blocks nothing and triggers no fall)
+down: Stage 3: SimulateFallDownPhysics
+step: Groups not blocked directly by the ground or a stationary group fall cell by cell, their crystals are destroyed, and the remaining N/P land as one rigid block
+down: Stage 4: RemoveExcessLayers
+step: Truncate every surviving cell with layer index >= H
+down: Stage 5: MergeGroups and FoldAndConvert
+ok: Folded output with the original layer indices | Ordinary corners that newly touch after landing recompute bonds only at the next operation
+```
 
-In a two-column start each crystal-bearing non-pin group contains one fusion component. Retaining one crystal retains the material of that group. The other non-pin groups on its original support path lie below its lowest layer, and the pins on the path lie at or below its highest crystal. Two surviving crystals in one row of the four-column ring have closed neighborhood covering the whole row, so earlier pin pushes cannot delete lower crystals through that row. If the group's lowest layer is at or below the barrier layer, the original support through its half survives.
+The figure below shows a typical outcome of one settlement $F$: an adhesive group with nothing below starts falling, its `C` shatter on the spot, and the connected `N` in the same group keep their rigid horizontal connection and fall as one body (until one column is blocked first and everything comes to rest):
 
-Another barrier is a horizontal strip of three or four cells connected to a surviving crystal. If it has one vacancy, that vacancy must neighbor the surviving crystal. Since formation, the strip lifts with the crystal and blocks fusion deletion below it. If no higher layer had two crystals in one row at formation, the crystals in its group formed one continuous column tower. Other crystal-bearing groups then have height intervals disjoint from the tower, and a downward support path cannot go around it to a group above its top. At strip formation one can thus select a certificate with all other crystals below the tower and ordinary cells and pins no higher than the tower top. The strip blocks low deletion and tower survival protects the high noncrystal support from truncation. If there were already two crystals in one layer, use the original support certificate.
+```shapegrid
+width: 245pt
+meta: H ≥ 3
+caption: Single settlement operator F: crystals inside a movable group shatter, and the remaining N fall together as a rigid horizontal body
+cols: q0 q1 q2 q3
+z2: . C@1 N@1 N@1
+z1: . C@1 .   .
+z0: . .   .   N@1
+VVV ① Crystal shatter and rigid fall (F)
+cols: q0 q1 q2 q3
+z2: . . .   .
+z1: . . N@1 N@1
+z0: . . .   N@1
+```
 
-Suppose a pin push first leaves some fixed group without either kind of support. A terminal strongly connected component along its support edges must contain a pin-free cycle. The four-column ring geometry lemma guarantees one of the barriers above on some layer of this component: a row with a surviving crystal has at least three occupied cells and the only possible vacancy neighbors that crystal. The barrier's support history shows that the group still reaches the ground or a pin, a contradiction. The pin-free cycle lemma and the base-supply, half-cut, and crystallization starts appear in `01-05` and `01-06` at the end of the paper. Q.E.D.
+Copying the C# per-layer loops verbatim into a Python solver would be extremely slow. [physics.py :: Rules.collapse](../../../synthesis/physics.py#L133-L154) in the repository exploits the rigidity extracted above for an equivalent simplification: first compute the greatest stationary set `stationary`. The remaining movable cells are necessarily single-layer `N` blocks or single `P` cells (every crystal is long destroyed), so one **single pass of column-top scanning** in increasing source layer suffices:
+
+```python
+# File: shapez2_tmam/synthesis/physics.py :: Rules.collapse (L133–L154)
+vanished = set().union(*(g for g in fused if not g <= cells.keys()))
+live = {pos: cell for pos, cell in cells.items() if pos not in vanished}
+fixed = (
+    self.stationary(live) if any(c[0] == "c" for c in live.values()) else set()
+)
+result = {pos: live[pos] for pos in fixed}
+moving = {pos: c for pos, c in live.items() if pos not in fixed and c[0] != "c"}
+barriers, tops = iter(sorted(fixed)), [-1] * self.quadrants
+barrier = next(barriers, None)
+for block in self.groups(moving):  # single-layer N/P only
+    source = next(iter(block))[0]
+    while barrier is not None and barrier[0] < source:
+        tops[barrier[1]] = max(tops[barrier[1]], barrier[0])
+        barrier = next(barriers, None)
+    columns = {q for _, q in block}
+    z = 1 + max(tops[q] for q in columns)   # one above the highest top
+    for q in columns:
+        tops[q], result[z, q] = z, moving[source, q]
+return self.fold(result)          # truncate z >= height, then fold
+```
+
+This code, compressed to a dozen lines, brings the simulation cost down to linear time and puts one crucial theorem on the table: inside `Collapse`, **every crystal that survives to the end has not fallen a single cell during this settlement** (one fallen cell would have shattered it through `DestroyOnFallDown`).
+
+### Three Counterintuitive Mechanisms Exposed by the Source
+
+Analyzing $F$ and the related machine sources reveals three counterintuitive low-level mechanisms that directly decide the TMAM theoretical boundary.
+
+#### Mechanism One: Fusion Cascades Penetrate, but a Swap Merge Does Not Recompute Gravity
+
+Start with the three code sites that physically tear the original shape apart before feeding it into $F$: `ShapeOperationCut` and `ShapeOperationPushPin` record the original crystal fusion groups into `unfold.FusedReferences` and hand them to `Collapse` before destroying the structure, while `ShapeOperationSwapHalves` first cuts four half shapes with `CutOperation` (each completing its own $F$) and finally, inside `MergeHalves`, merges the two halves and emits them through `FoldAndConvert` **without calling $F$ at all**:
+
+```csharp
+// Source: ShapeOperationCut.cs (L37–L43) and ShapeOperationPushPin.cs (L34–L46)
+// 1. Cut: split into q >= cutAt (left half), q < cutAt (right
+//    half); pass the original fusion groups into F
+var left = unfold.References.Where(r => r.PartIndex >= cutAt).ToList();
+var right = unfold.References.Where(r => r.PartIndex < cutAt).ToList();
+var leftRes = ShapeLogic.Collapse(
+    left, shape.PartCount, MaxShapeLayers,
+    ShapeIdManager, unfold.FusedReferences
+);
+
+// 2. Pin: strip z = H - 1, shift the rest up by 1, insert P
+//    where the old bottom was occupied; fusion groups into F
+var keep = unfold.References
+    .Where(r => r.LayerIndex < MaxShapeLayers - 1).ToList();
+foreach (ShapePartReference item in keep) item.LayerIndex++;
+foreach (var r in keep.Where(r => r.LayerIndex == 1))
+    buf.Add(new ShapePartReference(
+        0, r.PartIndex, new ShapePart(PinShapePart, null)
+    ));
+var res = ShapeLogic.Collapse(
+    buf, input.PartCount, MaxShapeLayers,
+    ShapeIdManager, unfold.FusedReferences
+);
+```
+
+```csharp
+// Source: ShapeOperationSwapHalves.cs :: MergeHalves (L62–L65)
+ShapeLogic.UnfoldResult unfoldA = ShapeLogic.Unfold(a.Layers);
+ShapeLogic.UnfoldResult unfoldB = ShapeLogic.Unfold(b.Layers);
+unfoldA.References.AddRange(unfoldB.References);
+return ShapeLogic.FoldAndConvert(
+    unfoldA.References, a.PartCount, ShapeIdManager
+);
+```
+
+Both halves merged by `MergeHalves` have already been settled by $F$ and hold no suspended unsupported component, so merging them directly can neither create an unstable shape nor trigger a second fall across the seam (when the result enters a machine next time, cells that became adjacent across the seam do bond into one group in `BuildGroups`). This is why the full Cut, Pin, and Swap paths are drawn separately: every cross-column and cross-layer barrier in Chapters 4 and 5 operates on these three expanded figures (the corresponding Python models are [`Rules.cut`](../../../synthesis/physics.py#L163-L169), [`Rules.pin`](../../../synthesis/physics.py#L177-L185), and [`Rules.swap`](../../../synthesis/physics.py#L194-L204)):
+
+```shapegrid
+meta: H ≥ 2
+caption: Cut (1 in, 2 out, expanded form; crystals fused across the seam are destroyed as a whole chain in F, and the suspended N then land separately)
+cols: q0 q1 q2 q3
+z1: N@1 C@1 C@1 N@1
+z0: .   N@1 N@1 .
+SPLIT Cut (left half) | Cut (right half)
+cols: q0 q1 q2 q3
+z1: .   .   C@1 N@1
+z0: .   .   N@1 .
+---
+cols: q0 q1 q2 q3
+z1: N@1 C@1 .   .
+z0: .   N@1 .   .
+VVV F | F
+cols: q0 q1 q2 q3
+z1: .   .   .   .
+z0: .   .   N@1 N@1
+---
+cols: q0 q1 q2 q3
+z1: .   .   .   .
+z0: N@1 N@1 .   .
+```
+
+```shapegrid
+width: 245pt
+meta: H = 3
+caption: Pin (1 in, 1 out, expanded form; the whole C chain fused with the truncated top layer is destroyed in the following F)
+cols: q0 q1 q2 q3
+z2: C@1 N@1 .   .
+z1: C@1 .   .   .
+z0: N@1 N@1 .   .
+VVV Pin
+cols: q0 q1 q2 q3
+z2: C@1   .     . .
+z1: N@1   N@1   . .
+z0: P@new P@new . .
+VVV F
+cols: q0 q1 q2 q3
+z2: .     .     . .
+z1: N@1   N@1   . .
+z0: P@new P@new . .
+```
+
+```shapegrid
+meta: H ≥ 2
+caption: Full swap path (2 in, 2 out, expanded form; once each half has been cut and has landed, the merge no longer calls F)
+cols: q0 q1 q2 q3
+z1: N@1 N@1 N@1 N@1
+z0: N@1 .   .   .
+---
+cols: q0 q1 q2 q3
+z1: .   .   C@2 .
+z0: P@2 .   C@2 .
+SPLIT Cut (left half) | Cut (right half) | Cut (left half) | Cut (right half)
+cols: q0 q1 q2 q3
+z1: .   .   N@1 N@1
+z0: .   .   .   .
+---
+cols: q0 q1 q2 q3
+z1: N@1 N@1 .   .
+z0: N@1 .   .   .
+---
+cols: q0 q1 q2 q3
+z1: .   .   C@2 .
+z0: .   .   C@2 .
+---
+cols: q0 q1 q2 q3
+z1: .   .   .   .
+z0: P@2 .   .   .
+VVV F | F | F | F
+cols: q0 q1 q2 q3
+z1: .   .   .   .
+z0: .   .   N@1 N@1
+---
+cols: q0 q1 q2 q3
+z1: N@1 N@1 .   .
+z0: N@1 .   .   .
+---
+cols: q0 q1 q2 q3
+z1: .   .   C@2 .
+z0: .   .   C@2 .
+---
+cols: q0 q1 q2 q3
+z1: .   .   .   .
+z0: P@2 .   .   .
+XMERGE Merge | Merge
+cols: q0 q1 q2 q3
+z1: .   .   .   .
+z0: P@2 .   N@1 N@1
+---
+cols: q0 q1 q2 q3
+z1: N@1 N@1 C@2 .
+z0: N@1 .   C@2 .
+```
+
+#### Mechanism Two: Local Blocking Needs No Ground Contact: Support Graph and Three Stability Classes
+
+Return to the two test lines in `SimulateFallDownPhysics` above: `ref2.LayerIndex <= 0` or `!Logic_AllowFallDownByOne(ref2, ref3)`. **The source checks only whether the cell directly below is the ground or another non-vanishing group; whether that blocking chain eventually reaches the ground is not examined at all!**
+
+In other words, as soon as two (or more) adhesive groups press on each other in mid-air, each blocked directly below in at least one column by the other, the engine marks them all `canFall = false`, so they and every group resting on them stay **suspended and motionless** ([Volume 01 Section 6.3 correction record](../../proofs/01-foundations.md#s01-09-h16)).
+
+To characterize this precisely we define the **support graph** of a shape: its vertices are all maximal adhesive groups, a directed edge $u \to v$ is drawn when some cell $(z, q)$ of group $u$ has the cell $(z - 1, q)$ immediately below it in another group $v \neq u$, and a group containing a ground-layer `z0` cell is a grounded endpoint. A shape is motionless under $F$ ($F(X) = X$) exactly when, from every adhesive group, support edges lead either to a grounded group or to some directed support cycle. According to whether such a cycle pivot can do without the ground or a pin `P`, stable shapes fall strictly into three mutually exclusive camps:
+
+1. **Fully grounded class $\mathcal{G}$:** every adhesive group reaches the ground `z0` along downward support edges (a ground-only seed set already covers every cell).
+2. **Stable pin-bearing cycle class $\mathcal{K} \setminus \mathcal{G}$:** some adhesive group cannot reach the ground (it hangs on an interlocking support cycle), yet every adhesive group reaches the ground or at least one isolated pin `P` along support edges (that is, every terminal cycle with no outlet contains the ground or a pin; $\mathcal{G}$ together with $\mathcal{K} \setminus \mathcal{G}$ is written as the **stabilizable class $\mathcal{K}$**).
+3. **Suspended pin-free cycle class (non-$\mathcal{K}$):** at least one terminal support cycle is entirely suspended, presses only `N` and `C` against each other, and connects neither to the ground nor through any `P` (some groups reach neither the ground nor a pin).
+
+```shapegrid
+caption: The three stable classes split by support-graph structure (the series first meets a manufacturable example of the third, suspended pin-free cycle class at six quadrants and five layers)
+title: 1. Fully grounded G
+meta: H ≥ 3
+cols: q0 q1 q2 q3
+z2: N N . .
+z1: N . . .
+z0: N . . .
+note: No cycle; layer by layer upward straight to the ground z0
+---
+title: 2. Stable pin-bearing cycle K \ G
+meta: H = 5
+cols: q0 q1 q2 q3
+z4: C N . .
+z3: C P . .
+z2: C N . .
+z1: . . . .
+z0: N . . .
+note: C-shaped frame interlocked with the isolated P at z3-q1 (manufacturable at 4q5l)
+---
+title: 3. Suspended pin-free cycle, non-K
+meta: n ≥ 6, H = 5
+wrap: off
+cols: q0 q1 q2
+z4: C N N
+z3: C . N
+z2: C N N
+z1: . . .
+z0: N . .
+note: Empty columns omitted; the suspended C-shaped frame jams against the isolated N at z3-q2 (first manufacturable at 6q5l)
+```
+
+In the solver code, deciding whether a shape belongs to $\mathcal{G}$ or $\mathcal{K}$ needs no explicit group graph: one linear breadth-first flood from the ground `z0` (together with all `P` for the $\mathcal{K}$ test) suffices (see [`support.py :: in_support_class`](../../../synthesis/support.py#L8-L30)). This immediately yields a basic stability theorem and a foundational proposition that pins down where the TMAM difficulty sits:
+
+**Theorem 3.1 (One settlement stabilizes when there is no pin-free cycle).** If the shape entering $F$ contains no suspended pin-free directed cycle formed of pure `N`/`C`, then one settlement $F(X)$ lies in $\mathcal{K}$ (in $\mathcal{G}$ when there is no cycle at all) and satisfies $F(F(X)) = F(X)$.
+
+**Proof.** The stationary adhesive groups contain no pin-free cycle, so every stationary cell reaches `z0` or a `P` along downward support edges. Every crystal in a moving group is already destroyed, and the remaining single-layer ordinary blocks and single pins fall rigidly and come to rest on the ground or on those stationary obstacles. When groups are rebuilt at the next round, same-layer non-pin contacts only enlarge non-pin groups: they swallow no isolated `P` and conjure no interlocking cycle out of nothing. The result is therefore stable in $\mathcal{K}$ (in $\mathcal{G}$ when no cycle exists) and unchanged by a second settlement. Q.E.D.
+
+**Proposition 3.2 (Necessary and sufficient condition for crystal-free shapes).** A legal crystal-free shape belongs to $\mathcal{R}(n, H)$ exactly when it is stable (equivalently, when it lies in $\mathcal{G}$).
+
+**Proof.** With no crystals, every adhesive group lies within one horizontal layer and support edges point strictly downward without a cycle, so stability coincides with membership in $\mathcal{G}$. No crystal ever appears, so every output settles in $\mathcal{G}$. Conversely, for any crystal-free shape $X \in \mathcal{G}$, stack its same-layer connected ordinary blocks and single pins one block at a time from `z0` upward (a single pin is first supplied with the required `P` at the bottom layer and then moved to its layer height). Because the support below is in place in advance and the column sets of blocks within one layer are disjoint, each block stops exactly at its target height (see [Volume 01 Section 3](../../proofs/01-foundations.md#s01-09-h7)). Q.E.D.
+
+Proposition 3.2 makes it clear: **manufacturability of crystal-free shapes is fully equivalent to grounded stability, and every deep topological difficulty of TMAM comes from the participation of crystals. One core question follows: since the engine physics lets the third class above, a suspended pin-free cycle (non-$\mathcal{K}$), rest in place, can machine operations manufacture it?**
+
+#### Mechanism Three: Stacking Lifts the Upper Input Outside the Cap and Deletes No Crystal in Advance: A Cyclic Upper Input Is Cut Away Wholesale
+
+Having established that an interlocking support cycle stays put under $F$, one look at the decompiled `ShapeOperationStack` makes the third common-sense-defying loophole jump out:
+
+```csharp
+// Source: ShapeOperationStack.cs :: ExecuteInternal (L36–L45)
+var list = ShapeLogic.Unfold(input.LowerShape.Layers).References.ToList();
+list.AddRange(
+    ShapeLogic.Unfold(input.UpperShape.Layers).References.Select(r => {
+        var moved = new ShapePartReference(r);
+        moved.LayerIndex += MaxShapeLayers + 1;  // lift past H + 1
+        return moved;
+    })
+);
+// No upper crystal is deleted first and no fuseGroups is passed;
+// the merged list goes straight into Collapse
+return new ShapeStackResult(
+    ShapeLogic.Collapse(
+        list, input.LowerShape.PartCount, MaxShapeLayers, ShapeIdManager
+    )
+);
+```
+
+It is easy to assume that stacking first deletes the upper crystals and then lets the remaining parts fall; the source writes no such pre-deletion step at all (the corresponding Python model is [`Rules.stack`](../../../synthesis/physics.py#L171-L175)). Upper crystals disappear in ordinary cases only because, having lost support at $z = H + 1$, they incidentally fall one cell inside $F$ and shatter. Take an in-game manufacturable three-layer **pin-bearing interlocking cycle** (with `z0..z2` forming a `C`-shaped frame interlocked with the isolated `P` at `z1-q1`) as the upper right input (at $H = 5$ it is lifted wholly to `z6..z8` and no longer touches the ground), and the true and false paths part company on the spot (see [Volume 01 Section 6.2](../../proofs/01-foundations.md#s01-09-h15)):
+
+```shapegrid
+width: 330pt
+meta: H = 5
+caption: Source comparison for a cyclic upper input under stacking: the right input's internal cycle interlocks at z6..z8 without moving and is cut away wholesale by height truncation
+cols: q0 q1 q2 q3
+z2: . . .   .
+z1: . . .   .
+z0: . . N@1 .
+---
+cols: q0 q1 q2 q3
+z2: C@2 N@2 . .
+z1: C@2 P@2 . .
+z0: C@2 N@2 . .
+MERGE Stack
+cols: q0 q1 q2 q3
+z8: C@2 N@2 .   .
+z7: C@2 P@2 .   .
+z6: C@2 N@2 .   .
+z1: .   .   .   .
+z0: .   .   N@1 .
+SPLIT True source F (interlock truncated) | Misreading: upper crystals deleted first, then a fall
+title: True game output
+cols: q0 q1 q2 q3
+z2: . . .   .
+z1: . . .   .
+z0: . . N@1 .
+---
+title: Pseudo-output contradicting the source
+cols: q0 q1 q2 q3
+z2: . N@2 .   .
+z1: . P@2 .   .
+z0: . N@2 N@1 .
+```
+
+**In-game verification note:** entering the lower input `----Cu--` and the upper input `crCu----:crP-----:crCu----` in the game leaves `----Cu--` as the only true output.
+
+The same example also closes the route of preserving upper crystals through stacking: **whatever the upper input, with or without an interlocking cycle, no crystal in it can ever survive into a stacking output.** If its group moves, it shatters directly through `DestroyOnFallDown`; if it is held motionless by an interlocking internal cycle, it stays beyond `z >= H + 1` and is cut away wholesale by `RemoveExcessLayers`.
+
+### Six Axiom-Level Tool Properties Extracted from the Source
+
+All decompilation results above compress into six invariants usable directly in later proofs (see [Volume 01 Section 1](../../proofs/01-foundations.md#s01-01-h1)):
+
+1. **Column independence and whole-column permutation:** rotation only shifts whole columns cyclically; cut and swap delete or select whole columns per half and never mix the same column of two inputs layer by layer.
+2. **Order-preserving vertical fall:** gravity moves only vertically within the original column; any two ultimately surviving cells of one column neither change column nor exchange their vertical order.
+3. **Non-crystal cells are never destroyed passively:** ordinary corners `N` and pins `P` never vanish through falling or crystal shattering; as long as some crystal higher in the same column remains inside the cap, a lower `N`/`P` cannot be removed by pin truncation either.
+4. **Non-decreasing layer of retained crystals:** every crystal that survives into the finished shape has never fallen a single cell inside $F$ since its creation; apart from the whole shape being lifted one layer by a pin, no operation changes its layer height.
+5. **Crystallization leaves neither empty cell nor pin:** crystallization rewrites every empty cell and pin within the current height into a crystal, so its output contains neither inside.
+6. **No upper crystal survives stacking, and none passes through a retained lower crystal:** the upper input of a stack falls from outside the cap and no crystal of its own ever survives; if a crystal in some column of the lower input survives this stacking, no upper cell can pass through it and land below.
+
+### Lifting Map from Spatial Paths to Colored Paths
+
+By Section 3.4 we have completely established the exact rules of every processing machine and of $F$ on the four-state spatial skeleton. The reverse step left open in Chapter 2 can now be completed with no prerequisite and no circularity: lifting constructive power on spatial skeletons back, strictly, to the game's full set with colors and ordinary subtypes $\mathcal{R}(n, H)$.
+
+**Theorem 3.3 (Path lifting from a spatial manufacturing tree to a colored manufacturing tree).** For any even quadrant count $n \ge 2$ and height cap $H \ge 2$, given any manufacturable spatial skeleton $\overline{X} \in \overline{\mathcal{R}}(n, H)$ together with one of its spatial manufacturing trees $\mathcal{T}$, and any labeled target $X$ with $\pi(X) = \overline{X}$ that assigns a legal base ordinary shape and a legal color to each ordinary `N` cell and a legal crystal color to each crystal `C` cell, one can explicitly construct a map lifting $\mathcal{T}$ to a colored manufacturing tree $\hat{\mathcal{T}}$ whose output is exactly $X$ ([Volume 01 color-removal proof](../../proofs/01-foundations.md#s01-09-h4)).
+
+**Proof.** Construct the lifting map $\mathcal{T} \mapsto \hat{\mathcal{T}}$ in two steps:
+
+1. **Explicit acyclic construction of any tight shape with a legal coloring.** Call a labeled shape **tight** when all $n$ columns within height $h \le H$ are completely filled by ordinary corners or crystals (no empty cell and no pin). Start with a single column. Fix any target column, place it at `q0`, and keep the other $n - 1$ columns completely filled with base ordinary corners at the current layer. Build upward from `z0` to `z(h-1)`. When the target cell is an ordinary corner of prescribed shape and color, stack that single layer of base ordinary material directly (the other columns are filled with ordinary corners and land in one step). When the target cell is a crystal of prescribed legal color, first prepare the bottom layer, or the currently full structure, together with a **pin** at that cell (introducing `P` at the target position in combination with the bottom base material while keeping the other $n-1$ columns full-height ordinary pillars; since every layer is full up to here, all cells are void-free and grounded layer by layer), then **crystallize** with the target color. By the source of `ShapeOperationCrystallize.ExecuteInternal`, this crystallization turns only the just-inserted `P` into the target crystal color and alters the coloring of no existing ordinary corner and no existing crystal. Once $h$ layers are complete, both sides of the target column's cut seam are entirely ordinary corners and no crystal is fused across the seam. Hence, by the **Rotate**, **Cut**, and **Swap** semantics established in Chapter 3, we merge column indices incrementally: align the already merged $k$ consecutive columns with column $k + 1$, cut out by the single-column construction, at the seam on the pure-ordinary side, and combine them by **Swap** (or by cutting and joining) into a full-height tight column segment. When $k$ reaches $n/2$, cross-merge the two full-height halves, all of whose columns are nonempty, through `MergeHalves` of **Swap** (no second gravity settlement, and every column is already at full height), which yields a tight shape with any legal coloring.
+2. **Reverse labeling along the spatial manufacturing tree and subtree replacement.** Take the root of the given spatial manufacturing tree $\mathcal{T}$, assign the target labels of the finished shape to its cells, and work backwards from outputs to inputs:
+   - For a **Rotate**, **Cut**, **Swap**, **Stack**, **Pin**, or **Paint** node, every cell retained into the output comes uniquely from some input cell (properties 1–4 and 6), so assign the target label of that cell directly to the corresponding input cell. Auxiliary cells that shatter inside $F$ or are cut away along the way may take any legal label, which removes the need for a dedicated **Paint** stage at the end entirely. If one intermediate output feeds several branches that require different colorings, copy that branch and label each copy separately.
+   - Whenever the reverse pass meets a **Crystallize** node, property 5 makes its output a tight shape within the current height (no empty cell and no pin inside). Invoke the tight-shape manufacturing tree produced in step 1 with exactly the coloring required by that branch, and replace the crystallization node together with its former prerequisite subtree wholesale; the remaining upstream branches continue to be reverse-labeled recursively down to the base ordinary resource shapes $\mathcal{B}(n)$.
+
+The nodes substituted in step 1 and the base supplies of step 2 both use genuinely executable labeled operations, and every downstream node of the tree keeps exactly the same spatial skeleton input from the bottom up. By the homomorphism of Proposition 2.1, all later gravity falls, fusion destructions, height truncations, and cut results in the tree are cell-by-cell isomorphic to those of the original spatial manufacturing tree $\mathcal{T}$, so the output is exactly the labeled target $X$. Q.E.D.
+
+Combining Proposition 2.1 with Theorem 3.3 closes the bridge between the spatial research model and the game's true solution space:
+
+**Corollary 3.4 (Necessary and sufficient equivalence of spatial and colored manufacturability).** For any game shape $X$ with colors and ordinary shape labels,
+
+$$X \in \mathcal{R}(n, H) \iff \pi(X) \in \overline{\mathcal{R}}(n, H) .$$
+
+Consequently, once any later paper proves $\overline{\mathcal{C}}(n, H) = \overline{\mathcal{R}}(n, H)$ for the spatial set generated by some algorithm on the four-state skeleton (nothing missing, nothing spurious), composing that with the path lifting map of Theorem 3.3 automatically guarantees completeness of the solver over the whole colored, multi-shape solution space $\mathcal{R}(n, H)$.
+
+## Starting from the Unmanufacturable C–P–C: Single-Column Physical Barrier (Rule A)
+
+### The Minimal Counterexample: A Steadily Grounded but Unmanufacturable C–P–C
+
+Proposition 3.2 just confirmed that without crystals, standing steadily ($\mathcal{G}$) is enough to be manufacturable. With crystals in play, the first natural probe is: **does solid grounding everywhere, with a structure that looks completely clear, guarantee manufacturability?**
+
+Try the simplest three-layer single-column shape `C–P–C` (bottom `z0` is `C`, middle `z1` is `P`, top `z2` is `C`) and the attempt hits a wall at once:
+
+```shapegrid
+width: 245pt
+meta: any n (single column), H ≥ 3
+caption: The minimal stable but unmanufacturable counterexample: the single-column C–P–C sits on the ground cell by cell (∈ G ⊆ K) yet cannot be manufactured at any height or quadrant count
+title: Single-column C–P–C counterexample
+wrap: off
+cols: q0
+z2: C
+z1: P
+z0: C
+note: Grounded cell by cell (∈ G), yet it cannot avoid the conflict between crystallization rewriting P and pins replenishing only the bottom
+```
+
+Reverse-engineer its last manufacturing steps and every route is blocked at once:
+
+1. The top `z2` crystal cannot arrive through stacking (upper crystals always shatter or are truncated); it can only come from one **Crystallize** in the same column.
+2. But one **Crystallize** on a column that already contains the lower `C` (or even an existing `P`) rewrites every `P` within the current height into `C` in place (property 5). The middle `P` can therefore never exist before the upper `C`.
+3. Can the two `C` be created first and this `P` be inserted between them afterwards? Still no: the only machine in the whole game that creates a new `P` is **Pin**, and pin always inserts new `P` at the bottom layer `z0` while lifting the existing structure as a whole, so it can never reach the gap between two existing crystals.
+
+This `C–P–C` deadlock is no isolated case. A thorough inventory of a single column around "where a `P` can come from and what may sit with a gap below a `C`" leads directly to four necessary conditions, each declaring a shape unmanufacturable **from one isolated column alone**, collectively **rule A** (the set of shapes whose every column is legal and whose bottom layer `z0` is nonempty is written $\mathcal{A}$):
+
+1. **Rule A1 (a high pin has support below):** for any `P` at `z > 0`, the cell `(z - 1, q)` directly below it must be nonempty.
+2. **Rule A2 (invariant $Q$: grounded pin prefix):** an "outer pin", one that appears only after a non-pin cell and does not belong to the pin prefix running continuously upward from `z0`, can never have a crystal `C` above it (otherwise `C–P–C` reappears, or a `C` grows above a `P` held by non-crystal cells).
+3. **Rule A3 (invariant $J$: the blocker below a crystal across a gap must be `N`):** for any crystal `C` at `z > 0` whose cell `(z - 1, q)` directly below is empty, the first nonempty cell met downward along that column must be an ordinary corner `N` (when the crystal falls or is held across the gap, a `P` as blocker collides with A2, and a `C` would mean a connected crystal was once cut away in the middle, whereas vertically connected crystals form one fusion group and cutting one destroys the other).
+4. **Rule A4 (bridging constraint for two crystals across a gap):** if one column holds two successive crystals with at least one empty cell between them, then at least two ordinary corners `N` must lie between them, and the cell directly above the lower crystal must be nonempty (at the crystallization that finally creates the upper crystal, the space between the two is completely full; to open a gap in the middle afterwards without shattering the upper or the lower crystal, one non-destroyable `N` must be glued directly above and one directly below to separate the destroyable crystals in between).
+
+```shapegrid
+meta: single-column local conditions (any n)
+caption: The four single-column death forms excluded by rule A (any column hitting one of them is ∉ R)
+title: A1. High pin over empty space
+meta: H ≥ 3
+z2: N
+z1: P
+z0: .
+note: The P at z>0 has an empty cell directly below
+---
+title: A2. Crystal growing above an outer pin
+meta: H ≥ 4
+z3: C
+z2: P
+z1: N
+z0: N
+note: The P has left the grounded pin prefix, so no C may appear above it
+---
+title: A3. Crystal across a gap resting on P/C
+meta: H ≥ 4
+z3: C
+z2: .
+z1: C
+z0: N
+note: With a gap below the crystal, the first nonempty cell must be N
+---
+title: A4. Two crystals missing a bridge
+meta: H ≥ 4
+z3: C
+z2: .
+z1: N
+z0: C
+note: Two crystals across a gap need >=2 N between them and a nonempty cell above the lower crystal
+```
+
+### Induction over the Manufacturing Tree and a Single-Pass State Machine
+
+Each intuitive "wall" argument above becomes a watertight structural induction using the six axiom-level properties extracted from the source in Section 3.4 (full details in [Volume 01 Section 1](../../proofs/01-foundations.md#s01-01) and [Volume 09 source compilation](../../proofs/09-sources.md#s09-02-h1)):
+
+**Theorem 4.1 (General single-column necessary condition $\mathcal{R}(n, H) \subseteq \mathcal{A}$).** For every even quadrant count $n \ge 2$ and height cap $H \ge 2$, every nonempty manufacturable shape in $\mathcal{R}(n, H)$ satisfies rules A1–A4 in each of its columns.
+
+**Proof.** Induct structurally over the manufacturing tree from the bottom up. Base single-layer ordinary resource shapes satisfy the rules trivially; a crystallization output has no empty cell and no pin (property 5), so A1–A4 hold trivially; rotation and the swap merge only permute or extract whole columns (property 1) and leave the single-column rules unchanged. It remains to check the retained columns after Cut, Stack, and Pin one by one:
+
+- **A1 (high pin support):** a new `P` is born at the bottom layer only through pin, at positions where the original `z0` was nonempty; an existing high `P` that loses its blocking below while settling falls until it rests on the ground or on a nonempty cell (properties 2 and 3).
+- **A2 (invariant $Q$):** cut creates no `P`, and an existing `P` cannot fall through a retained crystal (properties 2 and 4); crystals retained in a stacking output come only from the lower input (property 6), which keeps the lower input's grounded pin prefix and lets no upper `P` pass through a retained crystal; pin lifts everything by one layer and inserts a continuous pin position from the new `z0`, so the grounded pin prefix stays or grows by one and no crystal ever appears above an outer pin.
+- **A3 (invariant $J$):** consider a crystal $c$ retained after settlement. If `C` sits immediately below it before the operation, the two belong to one fusion group and deleting either deletes both, so the survival of $c$ leaves the lower crystal pressed directly against it. If `P` sits immediately below, $Q$ makes it the end of the grounded pin prefix, and neither the pin's simultaneous lift-and-insert nor cut opens a gap between them. If a gap already lies below, the induction hypothesis makes the first nonempty cell below an `N`; because `N` is never destroyed and keeps its order with $c$ without passing through it (properties 2, 3, and 6), that `N` remains the nearest nonempty cell. If `N` sat immediately below originally, it can at most be separated by falling into a vacancy below, and the nearest nonempty cell below is still that `N`.
+- **A4 (bridging two crystals across a gap):** let one column hold two successive retained crystals $c_1$ (lower) and $c_2$ (upper) with an empty cell between them. By properties 4 and 6, tracking $c_2$ backwards along the manufacturing tree leads to the crystallization node $op$ that created it, at $op$, where $c_1$ was already below it or created in the same batch. At the moment $op$ emits, property 5 makes the space between $c_1$ and $c_2$ completely filled with `N` and `C`, with no empty cell and no pin. From then until the finished shape, no crystal that will later be deleted may be placed directly above $c_1$, and none may be placed directly below $c_2$: such crystals would fuse vertically with $c_1$ or $c_2$ and destroy the retained crystal when they vanish. The cell directly above $c_1$ at $op$ is therefore a permanently indestructible ordinary corner $N_1$ (property 3), and no machine can lift $N_1$ away from its position directly above $c_1$, so the cell above $c_1$ is nonempty in the finished shape. If at $op$ the single $N_1$ alone separated the two crystals, their layer difference is exactly 2 and $N_1$ jams them apart, so no gap can ever open. Opening an empty cell in the middle without harming either retained crystal requires a second ordinary corner $N_2$ directly below $c_2$ at $op$ as well, so at least the two `N` cells $N_1, N_2$ remain between the two crystals in the finished shape. Q.E.D.
+
+In the repository, [corners.py :: CornerBuilder.admissible](../../../synthesis/corners.py#L25-L57) compresses all four seemingly intricate history-tracing rules into one bottom-to-top $\mathcal{O}(H)$ single-pass state-machine sweep (further precompiled into constant bit tables for $H \le 5$):
+
+```python
+# File: shapez2_tmam/synthesis/corners.py :: CornerBuilder.admissible (L25–L57)
+for z, cell in enumerate(cells):
+    if cell == PIN:
+        if z and cells[z - 1] == EMPTY:   # A1: high pin over empty
+            return False
+        outside_pin |= not prefix         # outer pin off the prefix
+    else:
+        prefix = False                    # a non-P ends the prefix
+    if cell[0] == "c":
+        if outside_pin:                   # A2 (Q): crystal over pin
+            return False
+        if z and cells[z - 1] == EMPTY and (
+            below in (EMPTY, PIN) or below[0] == "c"
+        ):                                # A3 (J): first cell below N
+            return False
+        if lower >= 0 and gap and (
+            ordinary < 2 or cells[lower + 1] == EMPTY
+        ):                                # A4: too few bridging N
+            return False
+        lower, ordinary, gap = z, 0, False
+    elif cell == EMPTY: gap = True
+    elif cell != PIN: ordinary += 1
+    if cell != EMPTY: below = cell
+return True
+```
+
+A single column failing this state machine is therefore declared unmanufacturable in $\mathcal{O}(H)$ time at four, six, eight, or any even quadrant count and any height cap ($\mathcal{R}(n, H) \subseteq \mathcal{A}$).
+
+## Can Four Quadrants Hollow Out a Suspended Pin-Free Cycle? The Fusion Barrier and $\mathcal{K}$-Class Closure
+
+### Checking the Tools One by One: Only Pin Hollowing Remains as a Perilous Route
+
+The core question left open in Section 3.3 is now answerable: **since the game source lets a "suspended pin-free cycle (non-$\mathcal{K}$)" rest motionless, can we actually manufacture a shape outside $\mathcal{K}$ at standard four quadrants ($n = 4$, any height cap $H \ge 2$)?** Checking every processing tool in turn shows quickly that almost every channel is impassable from the start:
+
+1. **Rotate, Crystallize, and Stack:** rotation leaves the support-graph topology unchanged; a crystallization output has no empty cell and connects straight to the ground; stacking merely superimposes a lower input already in $\mathcal{K}$ with a landed upper input that likewise comes from $\mathcal{K}$ (mechanism three showed that an upper input, cycle or not, is cut away entirely outside the cap and can never drop into `z < H` to become an effective new cycle). The result amounts to hanging strictly downward acyclic branches on top of the lower input's support graph and necessarily stays in $\mathcal{K}$.
+2. **Cut and Swap:** a half shape at standard four quadrants has only **2 columns** (`q2–q3` or `q0–q1`). Within a span just 2 columns wide, one layer holds at most 2 adjacent cells, and two non-adhesive non-pin groups can never appear on the same layer together (they would bond horizontally into one group at once). The height intervals occupied by the groups are therefore disjoint, support edges point strictly from higher to lower layers, and no cycle can form at all. As for cut and swap: by Theorem 3.1, each 2-column half entering $F$ carries no pin-free cycle, so every half settles in $\mathcal{K}$; merging two halves from $\mathcal{K}$ through `MergeHalves` keeps their existing ground or pin support intact and likewise creates no pin-free cycle across the halves.
+
+After this sweep, **pin** is the only machine that can still cause trouble. The sole hypothetical route runs like this: manufacture a four-quadrant shape that still rests honestly on the ground (or on `P` support) but hides two or three interlocking mid-air groups, held up from beneath by one or two crystal-bearing pillars; then feed **pin** into it repeatedly, hoping that the shatter cascade triggered by top contact will burn through a hidden passage, hollow out the crystal pillars below, keep the interlocking groups above from falling apart, and end with exactly one **suspended pin-free cycle (non-$\mathcal{K}$)**!
+
+### A Topological Iron Wall: The Four-Column Ring Fusion Barrier Lemma
+
+Attempting to build a four-quadrant example along this pin-hollowing route runs into a topological iron wall in the ring geometry: for several non-adhesive groups on the four-column ring to press on each other in mid-air, they must offset themselves within each layer without bonding together, which forces them to seal all 4 quadrants densely on some middle layer and completely block the fusion cascade from penetrating downward (full proof in [Volume 01 four-column ring fusion barrier](../../proofs/01-foundations.md#s01-05-h3)):
+
+**Lemma 5.1 (Four-column ring fusion barrier lemma).** On a 4-column ring, if several non-adhesive non-pin groups form a directed support cycle, then some group $G$ among them forms a **fusion barrier** at some layer $\ell$: $G$ occupies at least 3 cells on layer $\ell$ (or 2 crystals in opposite columns), includes at least one retained crystal, and every vacancy on that layer not occupied by $G$ is horizontally adjacent to some retained crystal of $G$ on layer $\ell$.
+
+**Proof.** Take the non-pin group $G$ of the strongly connected component of this support cycle whose lowest layer is minimal, and choose a support edge from $G$ to another group $J$ of the component, with $G$ on $(z, q)$ and $J$ on $(z - 1, q)$. Since the lowest layer of $G$ is no higher than that of $J$, $G$ must extend down to layer $z - 1$ as well (or lower). On a ring of only 4 columns, two non-adhesive non-pin groups coexisting on layer $z - 1$ without being adjacent admit exactly one arrangement: one cell each, in opposite columns. So $G$ occupies the opposite column $q + 2$ on layer $z - 1$. Moreover $J$ cannot reach up to layer $z$ (otherwise both single-column groups would be jammed into opposite columns on layers $z - 1$ and $z$ at once and could not leave the column $q$ of layer $z$ to $G$). To climb from column $q + 2$ on layer $z - 1$ to layer $z$ and connect to $(z, q)$, group $G$ therefore holds two vertically connected crystals `C` in column $q + 2$ between layers $z - 1$ and $z$. Now examine layer $z$: $G$ already occupies at least $q$ and $q + 2$. If $G$ occupies a third cell on this layer, at most one vacancy remains, and on the 4-column ring that vacancy is flanked on both sides by $G$ (necessarily adjacent to the crystal at $(z, q + 2)$), so the fusion barrier holds immediately. If $G$ still occupies only the two opposite cells $q$ and $q + 2$ on layer $z$, then by the same argument the cell $(z, q)$ of layer $z$ is also a crystal `C` with no downward connection to another group, and both columns can only keep growing crystals vertically upward until they first occupy at least 3 cells on some layer $\ell$ and the two crystal branches meet. That layer $\ell$ inherits the opposite crystals carried up by both branches at once, at most one vacancy remains, and it necessarily touches a retained crystal, so the fusion barrier exists in that case as well. Q.E.D.
+
+The two four-column barrier cross-sections below settle the argument: whether the case falls under barrier 1 or barrier 2, if the future suspended cycle's group $G$ is to survive intact, **no vacancy on layer `z2` left unoccupied by $G$ can ever hide a doomed crystal that a later top contact would shatter**: placing a doomed `C` in such a cell would fuse it with a retained `C` of $G$ through ring adjacency, and the destruction would blow $G$ apart with it. However the fusion cascade from top contact tries to slip through, it is welded shut the moment it meets layer $\ell$ and can never penetrate downward to destroy the support below:
+
+```shapegrid
+meta: H ≥ 3
+caption: The two fusion barriers on the four-column ring: every vacancy on layer z2 is adjacent to a retained crystal C, so top-contact fusion can never penetrate downward
+title: Barrier 1: two retained crystals in opposite columns of one layer
+cols: q0 q1 q2 q3
+z2: C . C .
+z1: N N N N
+z0: N . . .
+note: A doomed C placed at q1/q3 would destroy the retained C at q0/q2 as well
+---
+title: Barrier 2: one retained crystal joined to an ordinary horizontal strip
+cols: q0 q1 q2 q3
+z2: C N N .
+z1: N N . .
+z0: N . . .
+note: The only vacancy q3 is ring-adjacent to the C at q0, so fusion cannot penetrate
+```
+
+### Main Theorem and Link to Paper II
+
+Lemma 5.1 seals the last pin-hollowing route, and the impossibility of a suspended pin-free cycle at four quadrants of any height closes at once (full tail-end induction in [Volume 01 s01-06](../../proofs/01-foundations.md#s01-06)):
+
+**Theorem 5.1 (Four-quadrant support closure at arbitrary height $\mathcal{R}(4, H) \subseteq \mathcal{K}$).** For any height cap $H \ge 2$, no four-quadrant manufacturable shape ever contains a suspended pin-free cycle, hence $\mathcal{R}(4, H) \subseteq \mathcal{K}$.
+
+**Proof.** Induct structurally over the operation nodes of a manufacturing tree. A single-layer ordinary supply and a crystallization output clearly lie in $\mathcal{K}$; rotation preserves the support graph up to isomorphism; stacking, since the upper input either carries no cycle or has its interlocking cycle truncated, amounts to hanging strictly downward acyclic branches on the $\mathcal{K}$ support graph of the lower input and preserves $\mathcal{K}$; cut and swap, as described in Section 5.1, first press each 2-column half back to acyclicity and then land and merge, again strictly preserving $\mathcal{K}$.
+
+Suppose for contradiction that the manufacturing tree first produces, through **pin**, an output that crosses from $\mathcal{K}$ into non-$\mathcal{K}$, so that some suspended pin-free cycle $L$ lies inside it. By Lemma 5.1 the non-pin groups involved in $L$ contain a fusion barrier formed by a group $G$ at some layer $\ell$ (in the original coordinates before the pin operation, hence $\ell \le H - 2$, since the original top layer `H - 1` is stripped in the first step of pin). Every column of layer $\ell$ not occupied by $G$ is adjacent to a retained crystal of $G$ on that layer, so the fusion destruction chain detonated downward from the original top layer can never pass through layer $\ell$ (doing so would also destroy $G$'s own retained crystal, contradicting the survival of $G$). Trace further the ground or `P` support chain on which the half shape carrying $G$ (or its low branch in the same column) relied in the input before the pin operation: because the fusion chain cannot pass below layer $\ell$, the grounded branch or low `P` pivot that held this whole barrier steady in the $\mathcal{K}$ input, along with the bottom-layer `P` that may have been newly inserted at the bottom, remain intact under this pin operation. This contradicts the cycle $L$ in the output having neither the ground nor a pin as its pivot. Q.E.D.
+
+With nothing but the decompiled source and the two layers of topological insight, and no brute-force search, the outer shell of the true manufacturable set is now locked down at four quadrants of any height:
+
+$$\mathcal{R}(4, H) \subseteq \mathcal{K} \cap \mathcal{A} \quad (\forall H \ge 2)$$
+
+This is still only the outer boundary (cross-half conflicts and the tail pin budget are not yet counted). The next paper turns to the constructive set $\mathcal{C}(4, H)$: starting from the `4q4l` and the rare `4q5l` catalog cases, it eventually establishes `Solver4` for arbitrary height and the equivalence theorem $\mathcal{C}(4, H) = \mathcal{R}(4, H)$.
 
 ## References and Proof Volume Index
 
-| Section | Topic | Full proof volume references |
+| Module and symbol | Corresponding content in this paper | GitHub source location |
 |---|---|---|
-| 1.1–1.2 | Parametric physics, ordered grouping, reverse support peeling queue, and fixed-obstacle scan | [Volume 01 `s01-02`](../../proofs/01-foundations.md#s01-02), [`s01-09`](../../proofs/01-foundations.md#s01-09), [`s01-12`](../../proofs/01-foundations.md#s01-12) |
-| 2.1–2.3 | Eight-quadrant, eight-layer counterexample, infinite wide families $H_k, V_k$, and exact finite closure | [Volume 01 `s01-03`](../../proofs/01-foundations.md#s01-03), [`s01-04`](../../proofs/01-foundations.md#s01-04), [Volume 03 `s03-01`](../../proofs/03-general-construction.md#s03-01) |
-| 3 | Column invariants, inverse pin equalities, and intercrystal separators | [Volume 01 `s01-01`](../../proofs/01-foundations.md#s01-01), [Volume 09 `s09-02`](../../proofs/09-sources.md#s09-02-h1) |
-| 4 | Ground-adjacent barrier and $\mathcal{K}_X = \mathcal{K}_{\mathrm{add}}$ | [Volume 01 `s01-05`](../../proofs/01-foundations.md#s01-05), [Volume 04 `s04-02`](../../proofs/04-stacking.md#s04-02), [`s04-03`](../../proofs/04-stacking.md#s04-03) |
-| 5 | Direct support, crystal decrease on resettlement, tail length, and elimination of high counts | [Volume 01 `s01-07`](../../proofs/01-foundations.md#s01-07), [`s01-08`](../../proofs/01-foundations.md#s01-08), [Volume 06 `s06-21`](../../proofs/06-forced-words.md#s06-21) |
-| 6 | Single-pass stabilization on acyclic inputs and narrow lines, and six-quadrant swap counterexample | [Volume 01 `s01-20`](../../proofs/01-foundations.md#s01-20), [Volume 05 `s05-04`](../../proofs/05-cascades.md#s05-04), [Volume 06 `s06-19`](../../proofs/06-forced-words.md#s06-19) |
-| 7 | Width and height boundaries and first pin push origins | [06-19 Instability boundary at five columns and six layers](../../proofs/06-forced-words.md#s06-19-h6), [06-19 Five-layer half-cut stability at any width](../../proofs/06-forced-words.md#s06-19-h5-all-widths), [06-13 First pin push across halves](../../proofs/06-forced-words.md#s06-13-h2) |
-| 7.4 | Four-quadrant support closure at arbitrary height | [01-05 Fusion barriers in the four-column ring](../../proofs/01-foundations.md#s01-05-h3), [01-06 Support history and induction on manufacturing trees](../../proofs/01-foundations.md#s01-06) |
+| `Rules.groups` | Non-pin horizontal bonding and vertical crystal fusion logic | [`physics.py` L78–L103](../../../synthesis/physics.py#L78-L103) |
+| `Rules.stationary` | Reverse-queue method for stationary groups of the support graph | [`physics.py` L105–L131](../../../synthesis/physics.py#L105-L131) |
+| `Rules.collapse` | Single settlement operator $F$ and the column-top scan | [`physics.py` L133–L154](../../../synthesis/physics.py#L133-L154) |
+| `Rules.cut/stack/pin/swap` | Mirror implementation of the processing machines' physical semantics | [`physics.py` L163–L204](../../../synthesis/physics.py#L163-L204) |
+| `in_support_class` | Linear BFS for the three stability classes ($\mathcal{G}$ and $\mathcal{K}$) | [`support.py` L8–L30](../../../synthesis/support.py#L8-L30) |
+| `CornerBuilder.admissible` | The $\mathcal{O}(H)$ state machine for rules A1–A4 | [`corners.py` L25–L57](../../../synthesis/corners.py#L25-L57) |
+
+| Scope of this paper | Topic | Full reference proof volume location |
+|---|---|---|
+| Chapter 1 | The manufacturable set, the squeeze route, and the source version | [Volume 01 `s01-09-h18`](../../proofs/01-foundations.md#s01-09-h18) |
+| Chapter 2 | Bonding and crystallization source, and the label-erasure homomorphism | [Volume 01 `s01-09-h4`](../../proofs/01-foundations.md#s01-09-h4), [Volume 01 `s01-09`](../../proofs/01-foundations.md#s01-09) |
+| Chapter 3 | Operator $F$, the three mechanisms, the axioms, and path lifting | [Volume 01 `s01-01-h1`](../../proofs/01-foundations.md#s01-01-h1), [`s01-09-h4`](../../proofs/01-foundations.md#s01-09-h4), [`s01-09-h15`](../../proofs/01-foundations.md#s01-09-h15), [`s01-20`](../../proofs/01-foundations.md#s01-20) |
+| Chapter 4 | `C–P–C`, rules A1–A4, and the state machine | [Volume 01 `s01-01`](../../proofs/01-foundations.md#s01-01), [Volume 09 `s09-02-h1`](../../proofs/09-sources.md#s09-02-h1) |
+| Chapter 5 | The fusion barrier lemma and the proof of $\mathcal{R}(4, H) \subseteq \mathcal{K}$ | [Volume 01 `s01-05-h3`](../../proofs/01-foundations.md#s01-05-h3), [`s01-06`](../../proofs/01-foundations.md#s01-06), [`s01-12`](../../proofs/01-foundations.md#s01-12) |

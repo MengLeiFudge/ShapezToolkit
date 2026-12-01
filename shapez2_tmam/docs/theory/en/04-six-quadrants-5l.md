@@ -1,195 +1,380 @@
-# TMAM Theory IV: Structural Reduction and Complete Decision for Six-Quadrant Five-Layer Shapes
+# TMAM Theory IV: Six Quadrants and Five Layers: Suspended Pin-Free Cycles and Complete Decision
 
-**Abstract.** The true three-column post-cut halves outside the pin-cycle support class are exhausted by $192$ oriented skeletons. Stable lower inputs admit basic additions, while unstable lower inputs are exactly swaps of two skeletons with the same orientation. All $69\,744$ normalized halves that fail in both peeling directions are decided, with $40\,711$ manufacturable and $29\,033$ excluded. The worst-case minimum for stable full shapes is two tail pins, or at most one when layer 4 has no retained crystal.
+**Abstract.** Paper I bounds four-quadrant manufacturability at arbitrary height by $\mathcal{K} \cap \mathcal{A}$. Papers II and III give catalog-free criteria for four quadrants and for six quadrants at four layers, using `Solver4` and three-column peeling. At six quadrants and five layers (`6q5l`), a true half shape can contain a suspended pin-free cycle $H_3$, and swapping two same-orientation skeletons gives an unstable full shape $V_3$. We classify the non-$\mathcal{K}$ halves into $8 \times 12 = 96$ reflection classes, or $192$ oriented skeletons. Of the $69,744$ reflection-normalized keys where peeling fails in both directions, `FiveLayerHalf` certifies $40,711$ cell by cell and excludes $29,033$, leaving zero unresolved. The worst-case minimum for `6q5l` full shapes is $2$ tail pins. If the top layer contains no retained crystal, $1$ suffices.
 
-**Keywords:** six quadrants and five layers, pin-free cycles, stack reduction, three-column projections, tail pins
+**Keywords:** six quadrants and five layers; suspended pin-free cycles; 192 oriented skeletons; 69,744 normalized keys; tight two-tail-pin bound; `FiveLayerHalf`
 
-## 1. Complete Classification of Halves Outside $\mathcal{K}$
+## Introduction: Why Five Layers Leave the Existing Closure
 
-Use the physics of Paper I and column condition $A$ and three-column peeling from Paper III. Layers range from ground layer 0 to layer 4. Reflected orientations are counted separately.
+### Existing Closure and the Out-of-Closure Point
 
-**Theorem 1.1 (Halves with pin-free cycles).** A true post-cut half at six quadrants and five layers outside $\mathcal K$ has exactly the structure in the table, up to reflection. Each column still satisfies [column condition A](../../proofs/03-general-construction.md#s03-03). Conversely every table satisfying the conditions has a true cut certificate.
+Fix an even number of quadrants $n \ge 2$ and a layer cap $H \ge 2$. A shape is written as a four-state grid whose layer indices `z0..z(H-1)` run bottom to top and whose quadrant columns `q0..q(n-1)` close into a ring, each cell taking only empty (`.`), ordinary corner (`N`), crystal (`C`), or pin (`P`). Starting from single-layer crystal-free feed, the nonempty shapes reachable by any finite sequence of Rotate, Cut, Swap, Stack, Pin, Crystallize, and Tint form the **truly manufacturable set $\mathcal{R}(n, H)$**. Every processing stage that triggers falling, crystal shattering, or height truncation uses the same single-settlement operator $F$ (Paper I, Chapter 3).
 
-| Layer | Left column | Middle column | Right column |
-|---|---|---|---|
-| 4 | $C$ | $N$ or $C$ | $N$ or $C$ |
-| 3 | $C$ | Empty | $N$ or $C$ |
-| 2 | $C$ | $N$ or $C$ | $N$ or $C$ |
-| 1 | Empty | Empty | Empty |
-| 0 | $N$ | Constrained by $A$ | Constrained by $A$ |
+$F$ only checks whether the cell directly below each adhesive group is ground or another group that does not disappear, so the support relation is local. By whether the support graph has a cycle and whether that cycle passes through an independent pin, stable shapes split into three classes: the **fully grounded class $\mathcal{G}$**, in which every group reaches ground along support edges; the **stable pin-bearing cycle class**, in which some group fails to reach ground but every group reaches ground or an independent pin; and the **suspended pin-free cycle class**, in which some group reaches neither ground nor a pin. The first two together form the **stabilizable class $\mathcal{K}$**, and the third is exactly the complement of $\mathcal{K}$. Four further necessary conditions kill a column from its history alone; together they form **rule A**, and the set of shapes whose every column satisfies rule A and whose bottom layer is nonempty is written $\mathcal{A}$ (Paper I, Chapter 4).
 
-If the right column has $C$ at layer 3, both layers 2 and 4 there are $N$. Crystal and ordinary labels are arbitrary.
+Paper I gives $\mathcal{R}(4, H) \subseteq \mathcal{K} \cap \mathcal{A}$ at four quadrants and arbitrary height: on the four-column ring two mutually non-adhesive groups can neither stagger their heights nor avoid adhering, so at some layer they form a fusion barrier that shuts out the chain of top-truncated crystal shattering, and Pin therefore cannot hollow out the support. Paper III pushes the three-column peeling criterion to six quadrants and four layers, where both the cut outputs and the full shapes still stay on stable halves. Both props rest on the same premise: a half has no room for a cycle free of ground and pins.
 
-**Lowest available layer.** The true post-cut output is stable by Paper I, Theorem 6.6. Take the groups without a directed path to ground or to a pin in its support graph. This set is closed under outgoing edges and each group has an outgoing edge, so it contains a pin-free directed cycle. Grounded groups are already excluded. For any layer-1 crystal, $\mathcal J$ gives an occupied ground cell immediately below. A group with an ordinary cell at layer 1 and no crystal of the same group at that layer occupies only one layer, and stability requires direct ground support. Thus the selected groups occupy only layers 2 through 4.
+Three columns of width do hold a cycle; the obstacle is height. When a gap opens below the lowest crystal of a crystal spine, rule A demands that the first nonempty cell beneath it be an ordinary corner, so a suspended cycle first needs one full empty row separating the frame from the ground and then three rows for the cycle itself: $4$ rows above ground in total, which pushes the cap to exactly $H = 5$. The five-layer `6q5l` is the first mode falling inside this window, and the existing closure admits genuine counterexamples here.
 
-**Unique cycle skeleton.** If two distinct non-pin groups in three columns both cross the same adjacent layers, each has a vertical crystal edge and there is at least one intervening column. They cannot also make support contact across those layers, since a contact column would have to be at least two columns away from both vertical edges. On the cycle choose the group $G$ with lowest base. It is supported by the top of the next group $B$. The height interval of $B$ is contained in that of $G$ and its top is lower. If more inner groups follow, no two can share a layer, as that would put three distinct non-pin groups at one height with $G$. The inner groups lie in successive intervals from top to bottom, and the last group's base must be higher than the base of $G$ to be supported by $G$. Only three layers are available, so $G$ spans layers 2 through 4 and $B$ occupies only layer 3.
+### Four Research Questions
 
-At layer 3 the two groups occupy opposite ends, so both vertical crystal edges of $G$ lie in one column. Upper and lower support contacts are at the other end, making $G$ cover both layers 2 and 4 from end to end. If the right cell of $B$ is crystal, the cells of $G$ above and below it must be ordinary to avoid fusion. A middle pin at layer 3 would give a pin cycle between the two rows of $G$, so this cell is empty. An occupied layer-1 cell would connect the full layer 2 to ground. Thus layer 1 is empty throughout. At layer 0, the spine column is $N$ by $\mathcal J$.
+Written as questions that can be attacked one by one, the out-of-closure phenomenon becomes:
 
-**Construction.** Under the table constraints and $A$, $G$ and $B$ support each other and their upper structure is separated from ground. Peel first from the spine side and add a full-height ordinary pillar at the opposite end. The retained layers 2 and 4 consist of adjacent non-pin cells attached to the helper, and the right cell at layer 3 also touches it. After the middle column is peeled away, the remaining cells still touch the helper. Use [column-by-column scaffolding](../../proofs/03-general-construction.md#s03-04) to assemble in reverse order and cut out the half along its outer edges. The construction also supplies the individual labels of the skeleton. Q.E.D.
+**Question one (skeletons).** How many geometries do non-$\mathcal{K}$ halves have?
 
-With the spine on the left, the middle column has $8$ structures. If layers 2 and 4 are both ordinary, the ground has four choices. If layer 2 is crystal, the ground is ordinary and layer 4 cannot be crystal. If layer 4 is crystal and layer 2 ordinary, the ground can be empty, a pin, or ordinary. When the right column has $N$ at layer 3, there are $9$ structures. For layers 2 and 4 equal to $NN,NC,CN,CC$ there are respectively $4,3,1,1$ choices at ground. If layer 3 is $C$ there are three further structures. This gives $2\cdot 8\cdot 12=192$ oriented halves outside $\mathcal K$.
+**Question two (candidate domain).** After removing the halves that peel in one direction, how many stable candidates need an independent decision?
 
-## 2. Swap Instability and Complete Stack Reduction
+**Question three (decision).** Can this candidate domain be settled key by key, with an exact manufacturability certificate or an exclusion reason, without a catalog of halves?
 
-### 2.1 An Unstable Swap with the Same Orientation
+**Question four (tail pins).** Once the halves are settled, how many tail pins does full-shape reverse search need in the worst case?
 
-Paper I, Theorem 2.2 with $k=3,H=5$ gives the stable half $H_3$. To specify its cut orientation at six quadrants, first combine the continuous pillars `C N C C C`, `C`, and `N P N N N` into a preparation occupying $q_0,q_1,q_5$. Cut to retain $q_4,q_5,q_0$, letting the low $N$ in $q_0$ fall to ground while the three consecutive crystals remain supported by $q_5$. Swap with ordinary scaffolding on $q_1,q_2,q_3$ to obtain $U\in\mathcal{K}$ with two paths to ground. Finally cut away the scaffolding to retain $H_3$.
+The four chapters below deliver the numbers $192$, $69,744$, $40,711$ and $29,033$, and $2$ in that order.
 
-```text
- z   q0 q1 q2
- 4    C  N  N
- 3    C  .  N
- 2    C  N  N
- 1    .  .  .
- 0    N  .  .
+```flow
+caption: The decision line of this paper: the out-of-closure witness reduces the problem to finitely many skeletons and finitely many candidates, which local constructions then close
+start: 6q5l target | the K-class closure and the peeling criteria of Papers I to III no longer suffice here
+down: first find the smallest out-of-closure witness
+step: half H3 and full shape V3 | three columns interlock over z2..z4, with z1 a full empty row
+down: exhaust the skeletons of all non-K halves
+step: 8 middle columns and 12 opposite sides per crystal-spine direction | 192 oriented skeletons in total
+down: reverse-engineer the remaining candidates from the skeletons
+check: one-directional peeling succeeds, return directly | if both directions fail, the middle column holds two suspended non-pin groups
+branch:
+  ok: manufacturable | 40,711 normalized keys obtain cell-by-cell certificates
+  fail: not manufacturable | 29,033 normalized keys are structurally excluded
+endbranch
+ok: candidate domain closed | all 69,744 normalized keys are resolved and the tail-pin bound tightens to 2
 ```
 
-The caps and three-crystal spine of $H_3$ form the outer group, and the layer-3 cell $(3,q_2)$ is the inner group. The interlocking cycle neither touches ground nor contains a pin, so $H_3$ is stable and outside $\mathcal{K}$. Rotate and swap two copies of $H_3$ to make $V_3$. Cross-seam connections merge the inner and outer groups at layers $2,3,4$ into one suspended group. That group remains after the swap and falls on resettling. Paper I, Theorem 6.3 gives the same unstable output from two acyclic full inputs. Six-quadrant synthesis must therefore keep the raw unstable output.
+## Three-Column Halves and Two Out-of-Closure Witnesses
 
-### 2.2 Treatment of Stable and Unstable Lower Inputs
+### Half Cuts, Halves, and Peeling Directions
 
-**Theorem 2.1 (Complete stack reduction).** At six quadrants and five layers, stable lower inputs allow direct layerwise additions. Unstable lower inputs are precisely swaps of two pin-free skeletons of the same orientation. A pure crystal feed triggers one settling pass, after which layerwise additions suffice.
+At six quadrants a half cut splits the ring along two opposite seams into the two consecutive three-column segments `q0–q2` and `q3–q5`, each called a **true half**. A true half is real machine output: it passes the fusion-group check and then $F$ on its own, so it is stable and makes every column satisfy rule A.
 
-**Proof.** In a cycle within two layers of a six-column ring, every group needs a vertical crystal edge. These edges are pairwise nonadjacent, so at most three groups occur. Two edges leave at most one column for support contacts, which cannot give both directed support edges. Three groups use all available positions. Thus every fixed group during Pin can reach ground or a pin. Layer 1 has new ground pins beneath it. Crystals at layer 2 retain their old ground support. Only layers 3 and 4 can be suspended, and they cannot form a pin-free cycle.
+Whether a stable half can be produced by deleting columns alone is decided by the **peeling direction**: peeling from the left succeeds exactly when, reading only the middle and right columns, every non-pin group confined to the middle column touches ground or has a nonempty cell directly beneath its lowest cell; peeling from the right takes the mirror condition (Reference Volume 03, Section 03-11). A half that fails in both directions **fails bidirectional peeling**; deleting columns is then no route, and only a local preimage remains.
 
-By Theorem 1.1, columns occupied by the pin-free cycle of a true post-cut half reach layer 4. When a swap destroys a cycle, either a support path from the other half holds the group or two cycles of the same orientation merge into one unsupported group. In the second case, one settling pass destroys all high crystals and the remaining cells reach ground. In a stable lower input, every group that cannot reach ground or pins occupies only full-height columns. Added material cannot land on top of supports in those columns, so it reaches ground or a pin. New adhesion preserves old support, and groups still lacking a path remain in full-height columns. Layerwise additions preserve this condition, and induction over the manufacturing tree covers every legal lower input. Q.E.D.
+The bidirectional failure domain is also deduplicated up to reflection: taking the edge column that catches the lower suspended group as the left fixes the mirror direction uniquely, and each reflection-normalized representative is a **normalized key**. The number of pins at the tail of a full-shape reverse search that lift retained crystals is the **tail-pin count**.
 
-**Proposition 2.2 (Lower inputs that stay supported under addition).** In the safe addition class $\mathcal{K}_{\mathrm{add}}$ of Paper I, any one stack can be reconstructed from its surviving horizontal ordinary blocks and individual pins in order from low to high. The same reconstruction works from $D$ if one settling pass $F(D)$ of the original lower input $D$ is nonempty and enters this class.
+### The Suspended Pin-Free Cycle $H_3$
 
-**Proof.** A harmful new connection can only merge groups that originally lack ground support. Assign the same label to old groups that additions could connect. If each ungrounded group can reach a support cycle crossing different labels, then after each addition it still reaches ground or a cycle. The old cells remain fixed, and direct support for each added block is already in place at a lower layer. In the second case, first add a pure crystal layer to trigger a legal settling pass and obtain $F(D)$. In the landing decomposition of the stack input, the old lower input and new feed are processed in order of source height in the same pass. Settling the old lower input first and then placing the surviving blocks gives the same landings. Q.E.D.
+The smallest witness comes from one ordinary half cut. In the figure below the left half retains `q3–q5` and the right half retains `q0–q2`; the input is a stable full shape, and the three-column half output at the right branch is $H_3$.
 
-**Proposition 2.3 (Completeness at six quadrants and five layers).** For every nonempty target, a finite closure that records actual operation outputs by cell accepts exactly the manufacturable targets and returns their manufacturing trees.
+```shapegrid
+width: 300pt
+meta: n = 6, H = 5
+caption: The suspended pin-free cycle H3 obtained by taking the right half of a half cut (Cut 1 in, 2 out; the three-crystal pillar of the input reaches ground through column q3)
+cols: q0 q1 q2 q3 q4 q5
+z4: C@1 N@1 N@1 .   .   N@1
+z3: C@1 .   N@1 .   .   N@1
+z2: C@1 N@1 N@1 N@1 .   N@1
+z1: .   .   .   N@1 .   P@1
+z0: N@1 .   .   N@1 .   N@1
+SPLIT Cut (left half) + F | Cut (right half) + F
+wrap: off
+cols: q3 q4 q5
+z4: .   .   N@1
+z3: .   .   N@1
+z2: N@1 .   N@1
+z1: N@1 .   P@1
+z0: N@1 .   N@1
+---
+wrap: off
+cols: q0 q1 q2
+z4: C@1 N@1 N@1
+z3: C@1 .   N@1
+z2: C@1 N@1 N@1
+z1: .   .   .
+z0: N@1 .   .
+```
 
-**Proof.** Apply Paper I, Theorem 2.3 with $(n,H)=(6,5)$ to obtain the closure with at most $4^{30}-1$ structural encodings. Include compact shapes manufacturable column by column among the seeds. The closure stores each operation's raw cell positions and parent recipe. This catalog closure is an existence baseline. Sections 3 and 4 give a full-shape algorithm that generates halves on demand. Q.E.D.
+Split the cells of $H_3$ into two blocks: the outer frame $G$ consists of the three-crystal run `z2..z4` of `q0` together with the two ordinary strips at `z4` and `z2`, and the single cell $B$ is the ordinary corner at $(z_3, q_2)$. Directly below $(z_4, q_2)$ of $G$ sits $B$, and directly below $B$ sits $(z_2, q_2)$ of $G$, so the two blocks block each other; and below the lowest `z2` row of $G$ lies a full empty row, while the `z0` ordinary corner of `q0` is separated from $G$ by `z1` and only two crystals adhere vertically, so this ordinary corner makes no contact. Hence $G$ and $B$ form a directed cycle in the support graph that contains neither ground nor a pin: $H_3$ is stable and $H_3 \notin \mathcal{K}$.
 
-## 3. Local Decision of Halves Failing Both Peeling Directions
+### Merging Same-Orientation Skeletons Gives the Unstable Full Shape $V_3$
 
-**Theorem 3.1 (Catalog-free half decision).** At six quadrants and five layers, the bidirectional peeling failure domain has $69\,744$ stable candidates normalized under reflection. The local constructions in this section produce $40\,711$ of them, and $29\,033$ are not manufacturable. The constructions check column prefixes and bounded final-cut preimages within one half, so they need no half catalog.
+Send $H_3$ and a copy rotated by three quadrants into Swap as two complete inputs. One pre-cut on each input gives two cycles that stay in place and two empty outlets in total; `MergeHalves` merges cells outright when it cross-assembles (Paper I, Mechanism 1). The cross-seam contacts after merging join the two outer frames over the `z4` and `z2` rows, and the two inner cells at `z3` each attach to the opposing crystal spine, so `z2..z4` fuse into a single non-pin group while `z1` stays entirely empty.
 
-### 3.1 Domain of Bidirectional Peeling Failure
+```shapegrid
+width: 440pt
+meta: n = 6, H = 5
+caption: Pre-cut and cross-assembly of two same-orientation skeletons: layers 2 to 4 of the right outlet V3 fuse into one group, and the left outlet is empty
+cols: q0 q1 q2 q3 q4 q5
+z4: C@1 N@1 N@1 . . .
+z3: C@1 . N@1 . . .
+z2: C@1 N@1 N@1 . . .
+z1: . . . . . .
+z0: N@1 . . . . .
+---
+cols: q0 q1 q2 q3 q4 q5
+z4: . . . C@2 N@2 N@2
+z3: . . . C@2 . N@2
+z2: . . . C@2 N@2 N@2
+z1: . . . . . .
+z0: . . . N@2 . .
+SPLIT Cut (left half) + F | Cut (right half) + F | Cut (left half) + F | Cut (right half) + F
+wrap: off
+cols: q3 q4 q5
+z4: . . .
+z3: . . .
+z2: . . .
+z1: . . .
+z0: . . .
+---
+wrap: off
+cols: q0 q1 q2
+z4: C@1 N@1 N@1
+z3: C@1 . N@1
+z2: C@1 N@1 N@1
+z1: . . .
+z0: N@1 . .
+---
+wrap: off
+cols: q3 q4 q5
+z4: C@2 N@2 N@2
+z3: C@2 . N@2
+z2: C@2 N@2 N@2
+z1: . . .
+z0: N@2 . .
+---
+wrap: off
+cols: q0 q1 q2
+z4: . . .
+z3: . . .
+z2: . . .
+z1: . . .
+z0: . . .
+XMERGE Merge | Merge
+cols: q0 q1 q2 q3 q4 q5
+z0: . . . . . .
+---
+cols: q0 q1 q2 q3 q4 q5
+z4: C@1 N@1 N@1 C@2 N@2 N@2
+z3: C@1 . N@1 C@2 . N@2
+z2: C@1 N@1 N@1 C@2 N@2 N@2
+z1: . . . . . .
+z0: N@1 . . N@2 . .
+```
 
-Cut outputs are stable and every column satisfies $A$. Success in either peeling direction gives a manufacturing tree directly, including all $192$ half structures outside $\mathcal K$. Upon failure in both directions, the [peeling criterion](../../proofs/03-general-construction.md#s03-11) requires two different suspended non-pin groups in the middle column, each contacting one outer column. Each group has an empty cell immediately below it. At five layers at most two such groups occur, and their possible base-layer pairs are $(1,3),(1,4),(2,4)$. Taking the side supporting the lower group as the left uniquely fixes reflection.
+This group has neither ground nor pin support, so one pass of pure gravity settlement on $V_3$ drops the whole block, every crystal inside shatters through `DestroyOnFallDown`, and the ordinary corners that land back pick up support from below. $V_3$ and its material variants are exactly the full outputs of merging same-orientation skeletons (Reference Volume 04, Section 04-21), so **manufacturable shapes that are themselves unstable** appear for the first time in `6q5l`, and the four-quadrant habit of demanding a stable lower input first does not transfer directly.
 
-The finite count uses only column rules and the stationary test. Enumerate $4^5$ material columns and keep the $476$ columns, including the empty one, that satisfy $A$. Try each as middle column $M$. List the middle-column non-pin groups $I_1,I_2$ in ascending layer order, with no ground contact or support beneath their lowest cell. A column $L$ can contact $I_j$ exactly when $L$ has a non-pin cell at a layer of that group. Enumerate combinations in which $L$ contacts only $I_1$ and $R$ contacts only $I_2$. Count only those in which all cells of the three-column shape are stationary. There are $69\,744$ candidate keys with the low group on the left, and $139\,488$ counting both orientations.
+## Skeleton Classification of Non-$\mathcal{K}$ Halves and the $192$ Count
 
-### 3.2 Initial Constructions and Exclusions
+**Theorem 3.1 (Unique skeleton of a non-$\mathcal{K}$ half).** Let $X$ be a true half of `6q5l` with $X \notin \mathcal{K}$. Then, up to reflection, every cell of $X$ lies in one of the positions listed in the table below; conversely, every table entry satisfying rule A has a true half-cut certificate.
 
-Let $a,b$ be the base layers of the two suspended groups in the middle column. Use the four-layer preparation orientation. First manufacture a half consisting of an outer pillar, a modified $L$, and a modified $M$. Then swap in $R$ with its outward helper. The first half must satisfy column condition $A$, be stationary, and pass one-sided peeling. Finally cut along the target outer edge and check the actual cell positions. Retained cells must match the target exactly, apart from missing pins above column tops that can be supplied by layer. Generate preimages using the following changes.
+| Layer | Crystal-spine column | Middle column | Opposite column |
+|---|---|---|---|
+| `z4` | `C` | `N` or `C` | `N` or `C` |
+| `z3` | `C` | empty | `N` or `C` |
+| `z2` | `C` | `N` or `C` | `N` or `C` |
+| `z1` | empty | empty | empty |
+| `z0` | `N` | constrained by rule A | constrained by rule A |
 
-1. If $M_b,R_b$ are both ordinary and neither column has retained crystal from $b$ upward, first try removing both suffixes starting at $b$. If the prefix is stable, passes peeling, and $R_{b-1}$ is occupied, add the pair and other high feed in layer order.
-2. If $M_b$ is ordinary, fill $L_b$ and a segment of empty or pin positions below it with auxiliary crystal. Put the corresponding crystal segment at the same levels of the outer pillar and ordinary cells elsewhere. The auxiliary segment is separated from all low retained crystal. The cut triggers deletion through the outer pillar and leaves the target upper ordinary group.
-3. If $L_a,M_a$ are both ordinary, lift the pair to the gap before the next middle-column group. It passes only empty positions or pins in the left column so that the left column still satisfies $A$. The outer pillar is full-height ordinary. If $(a,b)=(1,4)$ and layer 2 of the middle column has an ordinary cell or a pin, lift it too. An ordinary cell or pin at layer 2 in the left column can rise with it. Pins with no retained material above can also be added last.
+When the opposite column takes `C` at `z3`, both `z2` and `z4` there are `N`; the color and subtype of crystals and ordinary corners are arbitrary. The crystal spine sits in the left or in the right column, and the two orientations are mirror images.
 
-**Forbidden patterns in which the low ordinary cell cannot come from layer 2.** Normalize the three columns with the low group on the left and the high group on the right. In the middle column $M_0$ is empty and $M_1$ is ordinary. Suppose $R$ is continuous below the specified retained crystal and $R_1=P$. The extra conditions in any row below exclude the structure. An asterisk permits any material at its layer. The last column applies to the entire corresponding row.
+**Proof.** Take the set $U$ of groups in a stable half that cannot reach ground or any pin along support edges. This set is closed under outgoing edges and every group in it has an outgoing edge, so it contains a pin-free directed cycle; ground-touching groups are not in it.
 
-| Middle column from ground up | Specified retained crystal in the right column | Additional conditions |
-|---|---|---|
-| `· N · C *` | $R_3=C$ or $M_4=R_4=C$ | At least one of $L_1=C$, $L_2=C$, or non-pin $R_2$ |
-| `· N N · C` | $R_4=C$ | $R_3$ is non-pin, and at least one of $L_1=C$, $L_2=C$, or non-pin $R_2$ |
-| `· N · · C` | $R_4=C$ | Both $R_2,R_3$ are non-pin, and at least one of $L_1,L_2$ is crystal |
+Fix the layers first. If a group in $U$ holds a `z1` crystal, rule A3 demands a nonempty cell directly below it, and a cell directly below a crystal cell is ground, so the group owns a support edge to ground, a contradiction; and if a group occupies only ordinary cells at `z1` without a crystal in the group, stability likewise requires a nonempty cell directly below its lowest cell, which again supplies support. Hence all groups in $U$ lie in `z2..z4`.
 
-**Proof.** All cells of the continuous prefix below the crystal in the right column must be in place before settling. Otherwise the fixed crystal and within-column order leave too few cells to fill the prefix. For Pin, account for one new ground pin, after which the remaining cells are all stationary at their lifted positions. In the first two rows a moving $M_1$ can only come from layer 2. It cannot pass a higher retained crystal or ordinary cell of its column. If $L_2=C$ holds or $R_2$ is non-pin, the source ordinary cell adheres to a fixed cell. Otherwise $L_1=C$ and $R_2=P$, and the layer-2 ordinary block must reach layer 1 through the left column, but $L_1$ occupies that position. In the second row $M_2$ cannot come from layer 3 either, since $R_3$ is fixed and non-pin. In the third row $M_1$ may come from layer 2 or 3, both with fixed non-pin cells on the right preventing descent. Therefore $M_1$ must stay in place. A Pin lifting a ground ordinary cell into $M_1$ would leave a pin at $M_0$, a contradiction.
+Fix the skeleton next. For two distinct non-pin groups within three columns of width to span one pair of adjacent layers at the same time, each needs a vertical crystal edge, and the contact column of the two groups cannot be adjacent to either vertical edge. Three columns leave only three usable layer indices, so take the group $G$ with the lowest base along the cycle: it spans the three layers `z2..z4`, and the other group $B$ occupies only `z3`. On $z_3$ the two groups take one end each, so the two crystal edges of $G$ share one column and form the crystal spine; the support contacts above and below both lie at the other end, so $G$ fills continuously from one end to the other over the `z2` and `z4` rows. When $B$ takes a crystal it does not fuse with $G$ above and below, so those two cells are ordinary corners; if the middle column carried a pin at `z3`, an extra cycle containing a pin would appear between the two rows of $G$, so that cell is empty; if `z1` were nonempty, the full `z2` row would reach ground through it, so the whole `z1` row is empty; and rule A3 forces the `z0` cell of the crystal-spine column to be `N`.
 
-Before Cut, $M_1$ can only be supported by the same-layer $L_1$, because $R_1$ is a pin and $M_0$ is empty. Thus $L_1$ is stationary. An extra ground crystal at $M_0$ is enclosed by retained cells on both sides and an ordinary cell above, and cannot be removed by fusion deletion. Any crystal filling a gap immediately below the high crystal would fuse with it. An additional ordinary cell or pin cannot disappear. An extra crystal at $M_2$ in the third row is supported by $M_1$ below. Any crystal on its right is retained. Any crystal on its left is the retained $L_2$ or fuses with $L_1=C$, and any crystal above it would fuse with the retained $M_4$. There is therefore no fusion deletion path for it either. Any non-pin cell to the left of the high crystal segment would survive with it, so the high group can only receive support from the right before the cut as well.
+Conversely, when the table and rule A hold, $G$ and $B$ block each other and the upper part is completely cut off from ground; peel along the crystal-spine side, complete the high ordinary pillar at the other end, then peel the middle column away step by step, where the remaining cells still touch the helper, and finally cut out the half along the outer edge (column-by-column scaffolding in Reference Volume 03, Section 03-04). Q.E.D.
 
-If Swap splits the three columns internally, its middle-column output loses all support for $M_1$ or the high crystal group, contradicting half-cut stability. If the three columns are in one outlet, the Cut argument applies. The lower input to Stack already contains the retained crystals and feed cannot enter below them. The low group is stationary, and old cells already attached beside the high crystal survive, leaving the pattern in the lower input. Crystallization cannot leave an empty ground cell and an isolated high crystal segment in the middle column. Basic feed has only one layer. Induction on the manufacturing tree excludes all three rows. Q.E.D.
+The count reads directly off the table. With the crystal spine fixed on one side, the middle column has $8$ forms: when `z2` and `z4` are both ordinary corners, `z0` ranges over all four materials; when `z2` is a crystal, `z0` can only be an ordinary corner and `z4` cannot take a crystal; when `z4` is a crystal while `z2` is an ordinary corner, `z0` may be empty, a pin, or an ordinary corner. The opposite side has $12$ forms: with `z3` an ordinary corner, the `z2`, `z4` pairs `NN`, `NC`, `CN`, `CC` allow $4$, $3$, $1$, $1$ ground cells respectively, $9$ in total; with `z3` a crystal there are $3$ further forms. Multiply the two blocks and count both mirror directions:
 
-### 3.3 Initial Screening Counts
+$$2 \times 8 \times 12 = 192$$
 
-At a fixed reflection, check each of the $69\,744$ keys. The rows below are disjoint, counting the first successful construction in table order. For 128 successful structures, Python additionally expanded the corners, scaffolding, swaps, final cut, and additions from basic feed and checked every output cell.
+```shapegrid
+width: 300pt
+meta: n = 6 (only q0–q2 shown), H = 5
+caption: Two oriented instances of the skeleton: the three-crystal spine and the middle-column empty cell at z3 are fixed, and the opposite side takes an ordinary corner or a crystal at z3
+wrap: off
+title: Opposite z3 is an ordinary corner
+cols: q0 q1 q2
+z4: C N N
+z3: C . N
+z2: C N N
+z1: . . .
+z0: N P .
+note: the ground cells of the middle column and the opposite side take values according to rule A
+---
+wrap: off
+title: Opposite z3 is a crystal
+cols: q0 q1 q2
+z4: C N N
+z3: C . C
+z2: C N N
+z1: . . .
+z0: N P .
+note: when the opposite z3 is a crystal, z2 and z4 must be ordinary corners
+```
 
-| Screening result | Structures |
-|---|---:|
-| High ordinary additions | 26,694 |
-| Half cut triggered by a top crystal | 6,039 |
-| Reverse lift of an ordinary pair | 1,776 |
-| Reverse lift including next-layer material | 84 |
-| Forbidden patterns | 4,576 |
-| Passed to three-column projection closure | 30,575 |
+The solver need not store a table for such halves. Once the rotation is aligned, [solver6.py :: `_spine`](../../../synthesis/solver6.py#L24-L34) performs three slices only, first requiring the middle-column `z3` to be empty and the `z2`, `z4` rows to contain neither empty cells nor pins, and then trying only the left and right edge columns as the three-crystal spine:
 
-### 3.4 Extended Final Cuts and Three-Column Projection Closure
+```python
+# File: shapez2_tmam/synthesis/solver6.py :: Solver6._spine (L24–L34)
+    @staticmethod
+    def _spine(rows, start: int) -> int | None:
+        """Return the edge-column offset of the crystal spine, or None."""
+        low, middle, high = (rows[z][start:start + 3] for z in (2, 3, 4))
+        if middle[1] != EMPTY:
+            return None
+        if any(c in (EMPTY, PIN) for c in (*low, *high)):
+            return None
+        for side in (0, 2):          # left or right column as the spine
+            inner = 2 - side
+            spine = all(row[side][0] == "c" for row in (low, middle, high))
+            if not spine or middle[inner] in (EMPTY, PIN):
+                continue
+            # opposite z3 bonded to same-column crystals above and below:
+            # the interlock of the two groups disappears
+            if middle[inner][0] != "c" or (
+                low[inner][0] != "c" and high[inner][0] != "c"
+            ):
+                return side
+        return None
+```
 
-#### 3.4.1 Search Space for Local Constructions
+[solver6.py :: `_unstable`](../../../synthesis/solver6.py#L36-L46) wraps it: the target must have five layers with the whole `z1` row empty, and after enumerating the three starting column alignments, two half faces whose crystal spines point the same way are judged a same-orientation skeleton merge and the recipe is returned directly.
 
-**Final cut across the assembly orientation.** Let $Q$ be the intended post-cut half. Each retained crystal occupies the same position in the preimage. Preserve $N/P$ order, labels, and the position above or below every retained crystal within each column, while allowing ordinary cells and pins to be raised. Other cells are empty or auxiliary crystals. Check $A$ in all columns and forbid fusion edges between auxiliary and retained crystals. If the lower or higher side alone can support all suspended middle-column groups, assemble across the seam separating that side from the other side. The halves contain an outer pillar, the side column, and the middle column, and the other side column, an outer pillar, and an empty column. Each outer pillar is full height. It contains a crystal at a layer with an auxiliary crystal on its side, and ordinary cells elsewhere. Both prepared halves are stable and pass peeling in one direction. Swap and cut the outer edge of $Q$, checking the actual result. The outer pillars trigger deletion of all auxiliary components connected to the outside. An auxiliary crystal disconnected from the outside can disappear only by shattering during descent. This covers both orientations and reverse lifts of multiple cells.
+## The Bidirectional Peeling Failure Domain: Closing the $69,744$ Normalized Keys
 
-**Crystal-preserving prefixes and additions with outer pillars.** Truncate each column to a prefix preserving all crystals, then try one-sided peeling or the final cut above. Alternatively add an ordinary pillar of height $0$ through $5$ at each side of the projected prefix, and obtain the prefix and pillars along the cross-assembly cut orientation. Add new ordinary blocks and pins with internal supports in ascending order of layer. If a horizontal ordinary block lacks an internal support but reaches an end column, raise the adjacent outer pillar to just below that layer, then feed the block together with a new cell on the pillar. Pins can use only support in their own column. Try two initial outer-pillar heights and verify every step. A final cut removes the all-ordinary pillars. The target is stable, so removal preserves its cells and labels.
+### Counting the Candidate Domain
 
-**Preparation with one pin operation.** In the `· · N · C` class with $(2,4)$, the candidate has ground pins at both sides. Shift everything above the target ground down by one layer to form the preimage, manufacture it by the cross-assembly final cut, then Pin and cut the target side. In the `· N · · C` class with $(1,4)$, also try keeping the middle ordinary cell at layer 1 of the preimage. Use a sacrificial ground crystal with two target ordinary cells above it in the left column, and place a full-height crystal tower outside it. Shift the right column's non-ground material down one layer as well. Pin deletes the ground crystal and outer tower, letting the left-middle ordinary pair land on the new ground pin. Check the exact Pin positions and post-cut output. This branch provides $14$ certificates among the remaining candidates, with $12$ for the first preimage and $2$ for ground-crystal release.
+Taking the edge column that catches the lower suspended group as the left fixes the mirror direction; the stable candidates of the bidirectional peeling failure domain are exactly $69,744$ normalized keys, or $139,488$ counting both orientations. The count uses only column rules and the stationarity criterion and constructs no recipe: enumerate the $4^5$ material columns and keep the $476$ columns, the empty column included, that satisfy rule A; take each of them in turn as the middle column $M$ and write out, from low to high, the middle-column non-pin groups $I_1, I_2$ whose lowest cell is suspended and does not touch ground; an edge column contacts $I_j$ exactly when a layer occupied by that group holds a non-pin cell; enumerate only combinations in which the left column contacts $I_1$ alone and the right column contacts $I_2$ alone; finally keep only the combinations in which all cells of the three columns belong to the stationary set.
 
-#### 3.4.2 Necessary Closure of Manufacturable Projections
+### Local Constructions
 
-Project onto any three consecutive columns, allowing cells outside the window. Exterior cells can support the edge columns, so enumeration includes unstable bare three-column projections. A suspended middle-column group with no lateral non-pin contact would remain an independent pure crystal group or single-layer ordinary group in the full shape. It would have no support, violating the [group support condition for true outputs](../../proofs/01-foundations.md#s01-07). Actual bidirectional failures can therefore be normalized by reflection according to the side supporting the low group.
+The $192$ skeletons return directly through one-directional peeling, and the remaining keys may not be tabulated. [half5.py :: `FiveLayerHalf.build`](../../../synthesis/half5.py#L72-L78) first screens once with rule A and the stationarity criterion, then tries the local constructions in order:
 
-Build a reverse graph. Each vertex is a normalized three-column projection with material classes $·,N,P,C$. A projection passing the middle-column support check in either direction may serve as a search terminal, as may a projection with no crystal above ground or no crystal at all. The reverse edges below may include extra candidates. The requirement is that each true manufacturing step has a projected edge or has already reached a terminal. Skip identity projections.
+```python
+# File: shapez2_tmam/synthesis/half5.py :: FiveLayerHalf.build (L72–L78)
+    def build(self, target: Shape) -> Recipe | None:
+        columns = self._columns(target)
+        cells = self.rules.cells(target)
+        # screen: all three columns obey rule A and the half is stationary
+        admissible = all(CornerBuilder.admissible(c) for c in columns)
+        if not admissible:
+            return None
+        if self.rules.stationary(cells) != cells.keys():
+            return None
+        # local constructions: crystal release, safe append, internal pin
+        return (
+            self._release(target, columns)
+            or self._append(target)
+            or self._one_pin(target, columns)
+        )
+```
 
-1. **Half cuts and swaps.** If Swap splits the window internally, the true output missing one side contains a suspended middle-column group without support, contradicting half-cut stability. Otherwise all three columns occur in one true post-cut half and must form a stable half there. Enumerate retained-side preimages by the order-preserving rules in 3.4.1. An auxiliary crystal component reaching outside the window must first touch an edge column. Each such component may be deleted before settling. In the actual source, any auxiliary crystal at the edge that is spared by fusion deletion must shatter when its mobile group falls. By the [mobile-crystal erasure lemma](../../proofs/02-four-quadrants.md#s02-13-h12), removing these crystals early preserves the stationary set and the ordinary landing heights. Interior crystals not touching the edge are settled normally. Filter by the exact Cut output and add the full three-column preimage with its original auxiliary crystals to the reverse graph.
+- **`_release` (crystal release by switching the cut direction).** When neither inside of the three columns peels, first lend support to the other half and assemble the two halves from the other cut direction; the final cut runs along the target outer edge, the fusion edges between the temporary crystals on the outer pillar and the retained crystals fire, the whole auxiliary crystal chain is destroyed, and the target stays in place.
+- **`_append` (safe appends).** Truncate each column to a prefix that keeps all crystals, take a prefix that already peels in one direction, and then restore the truncated column tops layer by layer from low to high. In the initial screening the "ordinary high additions" class alone matches $26,694$ keys.
+- **`_one_pin` (internal pin).** When the middle column suspends a single crystal at `z4` with empty cells in between and the bottom layers of both edge columns are pins, shorten all three columns by one layer, lift them with one Pin while refilling the bottom pins, and then cut out the half along the outer edge of the three-column target.
 
-2. **Stacking.** Old cells of a stable lower input survive, so reverse edges only enumerate column prefixes keeping all crystals. Each new pin needs a blocker immediately beneath it. A new ordinary block that does not touch ground, has no direct support inside the window, and has no cell at either window edge cannot use outside support and is excluded. Include all other cases. If the lower input is an unstable swap of aligned skeletons, the first triggered settling pass shatters every high crystal and the output is in the terminal class whose crystals are all at ground level.
+```shapegrid
+width: 250pt
+meta: n = 6 (only q0–q2 shown), H = 5
+caption: Preimage and output of a local construction (Pin 1 in, 1 out): Pin truncates the cell at z4, every remaining cell rises one layer, and the bottom layers that were nonempty receive a new pin
+wrap: off
+cols: q0 q1 q2
+z3: N   C@1 N
+z2: N   N@1 N
+z1: N   N@1 N
+z0: N@1 .   N@1
+VVV Pin + F
+wrap: off
+cols: q0 q1 q2
+z4: N   C@1 N
+z3: N   N@1 N
+z2: N   N@1 N
+z1: N@1 .   N@1
+z0: P@new . P@new
+```
 
-3. **Pin operations.** Use the [order-preserving source relation](../../proofs/01-foundations.md#s01-13-h4) to enumerate column preimages. Retained crystals are one layer lower, ground pins determine old ground occupancy, and the old top layer may contain any material. Lift the old cells at the candidate source positions and temporarily erase auxiliary crystals. Mark as fixed or mobile according to whether lifted source and target height agree. Fixed cells must support one another within the window or receive exterior support through non-pin edge cells. Adjacent mobile ordinary cells at the same layer must fall together. They cannot adhere to fixed non-pin cells or be directly blocked by fixed cells. At their landings, mobile pins and ordinary blocks not reaching a window edge require ground or direct support inside the window. Search the auxiliary-crystal fusion edges from the old top layer and the two edge columns. Auxiliary crystals outside that reach cannot be deleted by top-contact fusion. If they adhere to fixed non-pin cells or have direct fixed support, they cannot shatter by falling and the preimage is excluded. Add every preimage passing these necessary conditions to the reverse graph.
+### Complete Decision
 
-Basic feed and crystallization do not produce a middle column failing both peeling directions. Rotation changes only the selected window and coloring leaves the material classes unchanged. Every actual recipe traced backward along its manufacturing tree therefore reaches a graph terminal. Compute the set of projections that reach a terminal. Those outside the set have no true manufacturing tree. This calculation allows extra outside support and uses only some necessary conditions on Pin for exclusion. For each key within the set, obtain an actual recipe using 3.4.1.
+**Theorem 4.1 (Complete decision of the `6q5l` bidirectional failure domain).** Of the $69,744$ reflection-normalized keys, $40,711$ receive cell-by-cell manufacturing certificates from the three-step constructions of `FiveLayerHalf`, $29,033$ are not manufacturable, and the unresolved count is zero.
 
-#### 3.4.3 Clusters and Completeness Check
+**Proof.** The manufacturable side only needs cell-by-cell evidence: the four direct construction classes of the initial screening match $26,694$, $6,039$, $1,776$, and $84$ keys, crystal-preserving prefix appends and cross-direction final cuts then supply $315$ and $3,051$ certificates, and the projection closure adds $2,752$ more. Every certificate is a real machine sequence, checked cell by cell against the target.
 
-The remaining candidates form $22$ clusters by $(a,b,M)$. Extended crystal-preserving prefix additions give $315$ certificates and cross-assembly final cuts add $3\,051$. For the remaining keys, projection closure visits $35\,477$ normalized projections. It excludes $24\,457$ target keys outside the closure. All $2\,752$ targets in the closure obtain certificates: $2\,651$ use a final cut to a stable prefix followed by additions, $87$ use prefix additions with outer pillars, and $14$ use a one-Pin preparation. The complete counts after the initial screening are below.
+The initial screening excludes $4,576$ keys. In the corresponding forbidden patterns, the solid prefix below the retained crystal on the right locks the low cells of the right column in place. Comparing the available source layers of the middle ordinary cell one at a time, a fixed non-pin cell would keep a raised ordinary cell adhered in place or block it from reaching the target layer, so this ordinary cell must be retained in place. When Pin lifts an old ground ordinary cell it must add a ground pin, which contradicts the empty ground cell of the middle column. Before Cut the low middle group can only be caught by the same-layer cell on the left, and a potential middle ground crystal is isolated by the retained cells on both sides and the ordinary cell above, leaving no fusion deletion. An internal Swap removes the support of one suspended group; Stack can only trace the same structure back to the lower input. Together with the height and continuity constraints of base feed and crystallization, induction along the manufacturing tree excludes them. The exact additional conditions of the three forbidden patterns are in [local constructions and exclusions](../../proofs/03-general-construction.md#s03-14-local).
 
-| Base-layer pair $(a,b)$ | After screening | Newly certified | Newly excluded | Unresolved |
-|---|---:|---:|---:|---:|
-| $(1,3)$ | 13,088 | 2,214 | 10,874 | 0 |
-| $(1,4)$ | 10,308 | 3,348 | 6,960 | 0 |
-| $(2,4)$ | 7,179 | 556 | 6,623 | 0 |
+The remaining keys are decided on the reverse graph of reflection-normalized three-column projections. A projection reaches a terminal when it passes the middle-column support check in either direction, or when it holds only ground crystals or no crystal at all. Cut reverse edges keep crystals in place and preserve the within-column order of ordinary cells and pins, erase auxiliary crystals that can reach the window edge first, and then filter by the actual settlement; an internal Swap inside the window removes the support of the suspended group. Stack reverse edges of a stable lower input enumerate column prefixes that keep all crystals, and a new ordinary block may use a blocker inside the window, or borrow a blocker outside it when it touches the window edge. Pin reverse edges check the order-preserving source, the support of fixed groups, and the landings of mobile blocks; auxiliary crystals are traced from the top edge and from both sides of the window, and auxiliary crystals that cannot be deleted by top contact may still vanish by shattering as they fall. Once edge columns are allowed to take auxiliary support from outside the window, every true projection step has a matching reverse edge or has already reached a terminal. Hence a projection that cannot reach a terminal is not manufacturable. The [projection closure](../../proofs/03-general-construction.md#s03-14-closure) visits $35,477$ normalized projections and excludes $24,457$ keys; all $2,752$ keys inside the closure take separate concrete certificates, of which $2,651$ take a final-cut prefix and then append, $87$ append with outer pillars, and $14$ use a one-Pin preparation. Hence $40,711 = 34,593 + 6,118$ and $29,033 = 4,576 + 24,457$, with nothing unresolved. Q.E.D.
+
+The $30,575$ keys after the initial screening form $22$ clusters by $(a,b,M)$; the table below aggregates them by base-layer pair $(a,b)$, and all three classes have zero unresolved keys:
+
+| Base-layer pair $(a, b)$ | After screening | Newly manufacturable | Newly excluded | Unresolved |
+|---|---|---|---|---|
+| $(1, 3)$ | 13,088 | 2,214 | 10,874 | 0 |
+| $(1, 4)$ | 10,308 | 3,348 | 6,960 | 0 |
+| $(2, 4)$ | 7,179 | 556 | 6,623 | 0 |
 | Total | 30,575 | 6,118 | 24,457 | 0 |
 
-Among the keys with $M_b=N,R_b=C$, $6\,755$ remain after screening. Obtain $1\,636$ certificates and exclude $5\,119$. For example, take the three columns `N N N C ·`, `· · N · N`, and `P P P N C` from ground upward. Solid prefixes under retained crystals on both sides fix all low cells. The layer-2 ordinary cell in the middle would adhere to the fixed left crystal if it came from layer 3. The layer-4 ordinary cell is already at the top. Neither gap can be connected outward to trigger fusion deletion, and stacking cannot insert either middle ordinary cell beside preset crystal. A Pin preimage would need to fit three ordinary cells below the left crystal lowered by a layer, which leaves too little room. Cut can only preserve the previous projection, and an internal swap loses support for one group. The structure is excluded.
 
-Combining these counts with the initial screening gives $40\,711$ manufacturable and $29\,033$ non-manufacturable, with zero unresolved keys. At runtime enumerate only the local preimages of 3.4.1 and execute each actual cut, addition, or one-pin step. All three initial constructions lie in this range. The finite check certifies coverage. Runtime needs neither the projection closure nor a catalog of recipe keys.
+## Full-Shape Reverse Search and the Tight Two-Tail-Pin Bound
 
-## 4. Full-Shape Reverse Search and the Tight Two-Tail-Pin Bound
+### Reverse Search for Stable Targets
 
-### 4.1 Exact Reverse Search in Three Cut Orientations
+With `FiveLayerHalf` in place, `Solver6(Rules(6, 5))` from Paper III can run the full-shape reverse search. The order is: if a five-layer target is itself unstable, first require the whole `z1` row to be empty and let `_unstable` recognize a same-orientation skeleton merge and return the recipe directly; stable crystal-free targets are built layer by layer; the remaining crystal-bearing targets are reversed for tail-pin counts $0, 1, 2$ over column prefixes that keep all crystals, and only the first two levels are tried when `z4` holds no retained crystal. The tail budget enters as `pin_bound = min(2 if 4 in crystal_layers else 1, ...)`: it takes $2$ only when a retained crystal touches `z4`, and $1$ in every other case.
 
-**Theorem 4.1 (Complete decision for stable and unstable targets).** Every unstable manufacturable target is a swap of two skeletons of the same orientation. Stable targets are decided by crystal-preserving prefixes, at most two pin inverse images, and true post-cut halves.
+### Witness Targets for Two Tail Pins
 
-**Proof.** Identify unstable swaps of aligned skeletons directly. Make stable crystal-free targets by layers. For other stable targets, search backward with $0,1,2$ tail pins, using at most one when layer 4 has no retained crystal. The [tight tail-pin bound](../../proofs/07-reductions.md#s07-14-five) supplies a target requiring two. In every reverse run enumerate crystal-preserving column prefixes. First force in any added block without direct support and then enumerate optional column tops. Stack adds to a stable prefix and preserves its crystals. If the original swap starting state is an unstable variant of $V_3$, a stable finished target has a [zero-tail-pin replacement with a stable starting state](../../proofs/04-stacking.md#s04-21). Hence only stable swap starting states need checking. Pin outputs always lie in $\mathcal K$. Enumerate inverse images by columnwise order-preserving sources and exact settling.
+**Theorem 4.2 (The minimum tail-pin count for `6q5l` full shapes is tightly 2).** For every stable manufacturable `6q5l` target: when the highest layer `z4` holds no retained crystal, a recipe with at most $1$ tail pin exists; when it holds a retained crystal at `z4`, at most $2$ tail pins suffice, and some target necessarily uses two.
 
-At a starting state, check the true halves for each of three orientations using column condition $A$, stability, one-sided peeling, and the constructions of Section 3.4.1. Halves containing pin-free cycles serve directly in stable starting states using the safe addition result. A successful search expands the two halves and each tail segment, retaining target labels. For pin inverse images use the [maximal upper-layer crystal and contact-set criterion](../../proofs/02-four-quadrants.md#s02-06). For fixed lower four layers, first check the largest permitted crystal mask at the top, then recover smaller masks that pass the contact condition, with their empty cells, ordinary cells, and pins. If crystals restored by a smaller mask have no direct support from or adhesion to stationary cells, they still shatter by the [pin support result for six columns and five layers](../../proofs/04-stacking.md#s04-21), with the same landings for surviving blocks. Each recovered state still needs a manufacturing tree. Q.E.D.
+**Proof.** Prove the upper bound first. Crystal-free targets are built layer by layer; when the tail needs at least four pins the retained crystals all come from the ground, and the [zero-tail-pin rewrite](../../proofs/01-foundations.md#s01-08) applies. A three-pin route draws its retained crystals at most from layer 1 of the starting point; the case where all of them come from the ground is eliminated in the same way. For the remaining routes, [the low-source normal form](../../proofs/07-reductions.md#s07-08) records the moment each non-crystal block first enters the low part and its landing. Independent crystals awaiting deletion at layer 1 appear at most at $q_2,q_4$, so one of the three time slots has no low deletion. Raise the old low part by one layer, refill pins according to the old ground occupancy, preset the cells that already began to touch ground or refill their pins during the replay; the remaining crystal towers are lengthened according to the new deletion order. The two low cells on each side still have a blocker in their own column, and ordinary cells lacking a same-column blocker still have their original same-layer support, so the two new halves can be peeled and manufactured separately. After replaying the retained low material and the ordinary cells and pins of layer 4, the tail needs at most two pins ([global lifts and first landings](../../proofs/07-reductions.md#s07-14)).
 
-### 4.2 Tail-Pin Upper Bound and a Target Attaining Two
+If the target `z4` holds no retained crystal while the route above still uses two pins, the retained crystals again come only from layers 0 and 1 of the starting point. When one of the two pins has a time slot free of low deletion, a global lift removes that pin; if both pins delete low crystals, split the low part after the first Pin along $(q_5,q_0,q_1)$ and $(q_2,q_3,q_4)$ into two separately peelable halves, rebuild the Swap starting point directly, and then replay the remaining upper feed and the last pin. Both cases give at most one pin.
 
-**Theorem 4.2 (Tight tail-pin bound).** The worst-case minimum is exactly two tail pins. At most one is needed when layer 4 contains no retained crystal.
+The lower bound is given by the target $T$ below: it is obtained by two Pins, and both the zero-pin and the one-pin manufacturing trees are excluded. Take $n = 6$ and $m = 3$, write $I = (q_1, q_2)$, $a = q_3$, $J = (q_4, q_5)$, and $u = q_4$; the starting point $D$ is assembled in Swap from two three-column halves along the two cut directions $(q_0, I)$ and $(a, J)$.
 
-**Proof.** The prefix lemma of Paper I replaces four or more tail pins by zero. With exactly three pins the retained crystals originate only at layers 0 and 1. Low crystals adjacent to retained ones cannot be deleted separately, so at most two top-contact events delete low crystal. Use independent towers timed to the original top contacts to replay low deletion, and move one lift into the starting preparation. Preset each earlier first landing in the low part or supply one additional ground pin. Feed entering the low prefix is stacked at the same landing heights. The two preparation halves have only one possibly suspended middle-column ordinary cell, so at least one peeling direction constructs them.
-
-If target layer 4 contains no crystal, a route with at most two pins likewise needs to replay retained crystals only from layers 0 and 1. With a time slot free of low deletion, apply the preceding rewrite. Otherwise let $q_0$ hold a layer-1 retained crystal and reflect so that $q_2$ is deleted first and $q_4$ later. The standard form $X_1$ after the first pin has within-column support in layers 0 and 1. The only layer-2 anchors are crystals at $q_0,q_4$. Divide along $(q_5,q_0,q_1)/(q_2,q_3,q_4)$ to keep each anchor in its own half. The late tower at $q_4$ is one layer taller than in the four-layer case and has the same support below. Manufacture both halves, continue with the feed and final pin after $X_1$, and add the high ordinary cells and pins last. Example 4.3 supplies the lower bound of two. Q.E.D.
-
-**Example 4.3 (Two-pin lower bound for six quadrants).** Three-column halves let the four-quadrant construction retain one more low crystal column and one more high ordinary column. Take the starting state $D$ below. Two consecutive Pin operations produce $T$.
-
-```text
-D = --CuCuCu----:Cucrcr------:cr----crCuCu:------crP---:------crCu--
-T = --P-P-P-----:--P-P-P-----:--CuCuCu----:Cucrcr------:cr------CuCu
+```shapegrid
+width: 250pt
+meta: H = 5
+caption: The two-tail-pin target T (n = 6, m = 3): the two halves of the starting point D are each stable, and no Stack occurs between the two Pins
+cols: q0 q1 q2 q3 q4 q5
+z4: .   .   .   C@1 N@1 .
+z3: .   .   .   C@1 P@1 .
+z2: C@1 .   .   C@1 N@1 N@1
+z1: N@1 C@1 C@1 .   .   .
+z0: .   N@1 N@1 N@1 .   .
+VVV Pin + F: delete the crystal pillar of column a and z4 of column u
+cols: q0 q1 q2 q3 q4 q5
+z4: .   .   .   .   P@1 .
+z3: C@1 .   .   .   N@1 N@1
+z2: N@1 C@1 C@1 .   .   .
+z1: .   N@1 N@1 N@1 .   .
+z0: .   P@new P@new P@new . .
+VVV Pin + F: truncate the old pin and refill ground pins for I and a
+cols: q0 q1 q2 q3 q4 q5
+z4: C@1 .   .   .   N@1 N@1
+z3: N@1 C@1 C@1 .   .   .
+z2: .   N@1 N@1 N@1 .   .
+z1: .   P@1 P@1 P@1 .   .
+z0: .   P@new P@new P@new . .
 ```
 
-**Proof.** Use the cut orientation $(q_0,q_1,q_2)/(q_3,q_4,q_5)$ for $D$. The first half remains supported by the ground cells of $q_1,q_2$ after the cut. In the second half a layer-4 ordinary cell, a layer-3 pin, and the crystal pillar suspended at layer 2 form a support cycle. Each half admits one-sided peeling. The first pin removes the crystal pillar, and the high ordinary cells of $q_4,q_5$ rise to layer 3 and attach across the ring edge to the retained crystal at $q_0$. The second pin truncates the old high pin and preserves within-column support at the two low layers, giving $T$.
+The first pin deletes the crystal pillar of column $a$ (`q3`) hanging over the `z1` empty cell and the `z4` ordinary cell of column $u$ (`q4`); after the `z2` ordinary cell of $J$ rises to `z3` it adheres across the ring edge `q5`–`q0` to the retained crystal, the `z2` ordinary cell of $q_0$ is still held by the crystal group of $I$, and the pin originally at layer 3 of column $u$ rises to `z4`. The second pin truncates this pin, every other cell rises one layer, and a bottom pin layer is added for $I$ and $a$, giving $T$.
 
-By Theorem 2.1, an unstable swap starting state loses every high crystal on the first operation. A single pin could then never produce crystals at layers 3 and 4 of $T$. It remains to exclude stable starting states. With zero pins, the ordinary cell in $q_0$ below its crystal and the high ordinary block in $q_4,q_5$ lacking direct support must be preset. The low cell needs the crystal in $q_1$ and the high block needs the crystal in $q_0$. The four columns cannot fit within one three-column half.
+A zero-pin plan requires the `z3` ordinary cell of $q_0$ and the `z4` ordinary cells of the right half to sit in the Swap starting point from the outset. That cell at $q_0$ has nothing below it in its own column and can only be caught by the crystal at $q_1$; the `z4` ordinary cells of the right half can only stand in their halves by borrowing the same-layer crystal at $q_0$. The two supports span $m + 1$ columns together, while a half has only $m$ columns, so they do not fit.
 
-Let $W$ be the sole Pin input. The low ordinary cell in $q_0$ must come from layer 2 and the high ordinary cells in $q_4,q_5$ from layer 3. They stay fixed after lifting. In $W$, no ordinary cells or pins lie below them, since they would survive as excess cells. Crystals there would violate the gap invariant below crystals. Layer 3 of $q_1,q_2$ cannot contain crystal, as it would fuse with a retained crystal, or an ordinary cell or pin, which would remain in an empty target site. Layer 2 of $q_3$ cannot contain crystal or ordinary material, because it would be kept by fusion or ordinary adhesion, respectively. A layer-3 ordinary cell would likewise adhere to the fixed ordinary cell in $q_4$ and survive. If an auxiliary crystal occupies that layer, it cannot be supported by a layer-2 pin, since the continuous bottom pin prefix plus the new ground pin exceeds the two pins in the target.
+A one-pin plan takes $W$ as the input of the single Pin. The `z3` ordinary cell of $q_0$ must come from `z2` of $W$: a lower source cannot reach the landing, a higher one is blocked by a retained crystal, so it stays fixed after the Pin; the `z4` ordinary cells of the right half cannot be added by tail Stack and can only come from `z3` of $W$, so they are fixed after the Pin as well. Then, by within-column order preservation and the origin of ground pins, neither fixed cell may have an ordinary cell or a pin below it; the middle column `z3` can hold neither a crystal (it would fuse with a retained crystal) nor an ordinary cell (it would adhere to the fixed group), leaving only empty cells and pins that must belong to the continuous ground-pin prefix, and the latter would add an extra old pin conflicting with the two bottom pin layers of $T$. If $q_0$ and all of $J$ lie in one half, that half is full and lacks the $q_1$ that supports $q_0$; if some column of $J$ lies in the other half, layer 3 of that half can only borrow the auxiliary crystal of column $a$ for lateral support, yet that crystal has an empty cell directly below it and layer 4 has no usable blocker outside its group. Every cut direction therefore violates the stability of a true half cut. The reference volume gives the [complete lower bound and manufacturing certificate](../../proofs/07-reductions.md#s07-14-five), the six-quadrant certificate has $181$ steps, and the one-pin reverse search enumerates $4$ crystal-preserving prefixes and $1,536$ physical preimages. Q.E.D.
 
-These conditions force the low ordinary cell of $q_0$ and the high ordinary cells of $q_4,q_5$ to be preset in the swap output. If the last two columns and $q_0$ lie in one half, they fill its three columns and the low ordinary cell lacks support from $q_1$. Every other orientation leaves at least one high ordinary cell in the other half. It can only be supported there by an auxiliary crystal at layer 3 of $q_3$. The cell immediately below that crystal is empty, and attached cells above have no independent supports. This half fails to remain stationary during the cut. All orientations are excluded. Q.E.D.
-
-### 4.3 Cell-by-Cell Verification
-
-Python checked the production constructor on each of the $69\,744$ normalized keys. All $6\,118$ additional positive cases have actual recipes. From basic feed, it replayed $192$ oriented halves outside $\mathcal{K}$ and the corresponding $192$ unstable full shapes made with the same orientation. It also checked $86$ reflection and alternate-label examples among the newly certified keys, including all $14$ one-pin preparation cases. The complete solver entry point checked $50$ stable examples and $5$ non-manufacturable ones.
-
-For the two-pin lower bound in Example 4.3, reverse search exhausted $4$ crystal-preserving stacking prefixes and $1\,536$ physical one-pin preimages. The two-pin manufacturing tree has $181$ steps. The low-origin reduction replayed $600$ six-quadrant recipes rewritten from two pins to one, covering both low-crystal deletion orders.
+At this point the four major modes on the main line (`4q4l`, `4q5l`/`4qHl`, `6q4l`, `6q5l`) are all closed. Paper V turns to the panoramic map and general framework for arbitrary quadrants and arbitrary layers, and Papers VI and VII descend into wider widths and operation lower bounds.
 
 ## References and Proof Volume Index
 
-| Scope in this paper | Full proofs |
-|---|---|
-| Skeletons and unstable swaps | [03-13 Skeletons with pin-free cycles](../../proofs/03-general-construction.md#s03-13), [03-02 Raw unstable swap outputs](../../proofs/03-general-construction.md#s03-02) |
-| Stacking and complete coverage | [04-21 Five-layer stack reduction](../../proofs/04-stacking.md#s04-21), [04-02 Safe additions](../../proofs/04-stacking.md#s04-02), [04-04 Additions after settling](../../proofs/04-stacking.md#s04-04), [03-01 Closure coverage](../../proofs/03-general-construction.md#s03-01) |
-| Half and full-shape decision | [03-14 Three-column halves and full shapes](../../proofs/03-general-construction.md#s03-14), [03-14 Final cuts and projection closure](../../proofs/03-general-construction.md#s03-14-closure), [07-14 Tight five-layer tail-pin bound](../../proofs/07-reductions.md#s07-14-five) |
+| Module and symbol | Content in this paper | GitHub source location |
+|---|---|---|
+| `Rules.stationary` | maximal stationary set on the support graph | [`physics.py` L105–L131](../../../synthesis/physics.py#L105-L131) |
+| `Rules.collapse` | single settlement $F$ and the column-top scan | [`physics.py` L133–L154](../../../synthesis/physics.py#L133-L154) |
+| `Rules.cut/stack/pin/swap` | half cut, Stack, Pin, and merge without recomputation | [`physics.py` L163–L204](../../../synthesis/physics.py#L163-L204) |
+| `CornerBuilder.admissible` | single-pass decision of rule A | [`corners.py` L25–L57](../../../synthesis/corners.py#L25-L57) |
+| `in_support_class` | support decision for the grounded and pin classes | [`support.py` L8–L30](../../../synthesis/support.py#L8-L30) |
+| `Solver6._spine/_unstable` | full-shape recognition of same-orientation pin-free-cycle skeletons | [`solver6.py` L24–L46](../../../synthesis/solver6.py#L24-L46) |
+| `FiveLayerHalf.build` | dispatch of the local constructions | [`half5.py` L72–L78](../../../synthesis/half5.py#L72-L78) |
+
+| Scope in this paper | Topics | Full reference proof volume |
+|---|---|---|
+| Chapter 1 | the three support classes, rule A, and the five-layer window | [Volume 01 `s01-01-h1`](../../proofs/01-foundations.md#s01-01-h1), [Volume 01 `s01-07`](../../proofs/01-foundations.md#s01-07) |
+| Chapter 2 | construction of $H_3$ and the $V_3$ output of a same-orientation merge | [Volume 03 `s03-02`](../../proofs/03-general-construction.md#s03-02), [`s03-02-h5`](../../proofs/03-general-construction.md#s03-02-h5), [Volume 04 `s04-21`](../../proofs/04-stacking.md#s04-21) |
+| Chapter 3 | skeleton classification and the $192$ count, column-by-column scaffolding | [Volume 03 `s03-13`](../../proofs/03-general-construction.md#s03-13), [Volume 03 `s03-04`](../../proofs/03-general-construction.md#s03-04) |
+| Chapter 4 | peeling criteria and closure of the $69,744$ normalized keys | [Volume 03 `s03-11`](../../proofs/03-general-construction.md#s03-11), [`s03-14`](../../proofs/03-general-construction.md#s03-14), [`s03-14-local`](../../proofs/03-general-construction.md#s03-14-local), [`s03-14-closure`](../../proofs/03-general-construction.md#s03-14-closure) |
+| Chapter 5 | full-shape reverse search, stack reduction, and the tight two-tail-pin bound | [Volume 07 `s07-14-five`](../../proofs/07-reductions.md#s07-14-five), [Volume 04 `s04-21`](../../proofs/04-stacking.md#s04-21), [`s04-02`](../../proofs/04-stacking.md#s04-02), [`s04-04`](../../proofs/04-stacking.md#s04-04) |

@@ -1,175 +1,468 @@
-# TMAM Theory II: Four-Quadrant Synthesis at Four Layers, Five Layers, and Arbitrary Height
+# TMAM Theory II: Four Quadrants at Four Layers, Five Layers, and Arbitrary Height
 
-**Abstract.** At four layers, column conditions and stability suffice to decide two-column halves. The worst-case minimum for a full shape is one tail pin. At five layers, halves also admit local constructions. The tight tail-pin bound is two, or at most one when layer 4 has no retained crystal. At arbitrary shared height, a criterion for columns with support pillars and at most one reverse lift of an ordinary pair give a complete reverse search without a catalog.
+**Abstract.** Paper I compressed the manufacturable set at four quadrants into the outer bound $\mathcal{R}(4,H) \subseteq \mathcal{K} \cap \mathcal{A}$: every four-quadrant shape that can be manufactured contains no suspended pin-free cycle, and every column obeys rule A. This paper supplies the constructive set $\mathcal{C}(4,H)$ from the other end and closes both directions into a decidable equivalence. Three questions land in order: whether the manufacturability of a two-column half shape can be decided only by "each column satisfies column condition A and the two columns are stable as a whole"; how many pin pushes the tail of a full shape really needs; and how, at an arbitrary shared height, to reverse every recipe step from the target cells alone without building a half-shape catalog. The conclusions follow in order: at four layers the two-column criterion degenerates into a per-column check plus one in-corner top break, and at five layers the same landing parameters cover it uniformly; the worst-case tail push count is exactly one at four layers and exactly two at five layers, and both tiers exhibit explicit witnesses attaining the bound; at arbitrary height a complete reverse derivation exists with depth bound $b(T)$, and a manufacturable target within five layers moreover has a manufacturing tree of at most 616 nodes. The full-shape criterion is strictly stronger than $\mathcal{K} \cap \mathcal{A}$, witnessed by a five-layer forbidden pattern that occupies three layers.
 
-**Keywords:** four quadrants, half shapes, column invariants, stack reduction, tail pins
+**Keywords:** two-column half criterion; column condition A; tail pin pushes; tight bounds; forced prefix closure; catalog-free reverse derivation
 
-## 1. Minimal Criterion for Four Quadrants and Four Layers
+## From the outer bound to the constructive set
 
-This paper uses the materials, cell positions, and settling rules of Paper I. Preparation and the finished shape share the height cap $H$. The tail begins at the final swap output. For an empty side, use an input whose corresponding cut output is empty. Ordinary shapes, pins, and crystals are denoted by $N,P,C$, respectively.
+### The outer bound already established
 
-**Definition 1.1 (Column condition $A$).** A pin touches ground or has direct support beneath it. Every pin below the highest crystal lies in the grounded pin prefix. When the base of a crystal segment has a gap beneath it, the nearest occupied cell below is ordinary. A gap between consecutive crystals requires at least two ordinary cells between them and an occupied cell immediately above the lower crystal.
+Write $H$ for the shared manufacturing cap and $\mathcal{R}(4,H)$ for the set of four-quadrant shapes already obtained by legal machine sequences. Paper I gives two necessary conditions: at any height a manufacturable four-quadrant shape belongs to the stable controllable class $\mathcal{K}$ (grounded, or supported through pin pushes), and every column satisfies rules A1–A4 (write $\mathcal{A}$ for the whole set). Together they give
 
-**Theorem 1.2 (Two-column halves at four layers).** Two adjacent columns can be obtained by a true cut if and only if each satisfies $A$ and the half is stable.
+$$\mathcal{R}(4,H) \subseteq \mathcal{K} \cap \mathcal{A} \qquad (H \ge 2).$$
 
-**Proof.** Necessity follows from the column invariants and narrow-strip stability in Paper I. For sufficiency, manufacture the two target columns independently, each with an outward ordinary support pillar. A crystal base with a gap at layer 3 cannot start a run of three crystals within the height cap. When there is neither a bottom pin nor room for two empty cells below the lowest crystal, an ordinary cell at layer 0 gives an endpoint for restoration. A gap between two crystals in one column requires at least two further ordinary cells, which cannot fit at four layers. Thus every gap can be restored within its own column with a pillar. A joint reverse lift would require a fixed group at layer 2 or higher whose suspended pin cycle spans at least three layers, again exceeding the cap. Swap the two columns with their pillars and cut away the non-crystal helpers along the outer edges. The two target columns are internally supported and retain their positions. See `02-11` in the index for the specific lifting and cutting steps. Q.E.D.
+This inclusion only excludes shapes that cannot be manufactured; it says nothing about whether a shape falling inside it can be manufactured. What this paper supplies is precisely the reverse direction: real manufacturing steps, tightening the constructive capability to the same set as $\mathcal{R}(4,H)$.
 
-**Theorem 1.3 (Full shapes and tail pins at four layers).** Exhausting the inverse images with zero or one tail pin in both cut orientations decides manufacturability and returns a recipe. One tail pin is the tight bound.
+We naturally ask whether column conditions together with whole-shape stability suffice to guarantee manufacturability. At four and five layers the two-column half shapes satisfy this necessary-and-sufficient criterion; for a full shape one must additionally check two true sources and the tail operations. Chapter 3 gives a five-layer forbidden pattern that satisfies both the column conditions and the stability constraint.
 
-**Proof.** The four-layer support closure in Paper I permits layer-by-layer addition of ordinary blocks and pins to a stable lower input. In reverse, enumerate the column prefixes retaining every crystal. Generate pre-pin states by lowering retained crystals by one layer and preserving the within-column order of ordinary cells and pins. Verify every step against the actual physical output and apply Theorem 1.2 at each starting state. If all retained crystals originate at the ground of the starting state, Theorem 5.10 of Paper I gives a zero-tail-pin replacement. In a two-pin route the surviving crystals can come only from original layers 0 and 1. If layer 1 contains a retained crystal, only its opposite column can contain a separate crystal that will be deleted. Low crystals can therefore be deleted in at most one time slot. Move a lift without low crystal deletion into half preparation. Raise the low part by one layer, add bottom pins according to original occupancy, preset cells whose first landing has already taken place on the ground, and select temporary tower heights for the remaining time slots. Each column is continuous below its crystals, low support from neighboring cells is retained, and both new halves are manufacturable. Replay the remaining landings to obtain a one-tail-pin route.
+### Three tiers of questions and their routes
 
-The example uses a temporary crystal tower filling all four layers of $q_2$. After the pin operation the ordinary cells in $q_1,q_3$ are supported by the crystal in $q_0$. A zero-pin starting state must preset both upper ordinary cells, because each lacks a direct support and later feed cannot attach them above an old crystal. Either cut orientation can retain only one of them. Q.E.D.
+The difficulty of the four-quadrant question is decided only by the shared height cap $H$. We cut the work into three tiers, each removing one independent obstacle:
 
-```text
-D = Cu--cr--:crCucrCu:----cr--:----cr--
-T = P---P---:Cu------:crCu--Cu
+```flow
+caption: Three difficulty tiers, their obstacles, and the corresponding positive constructions
+start: R(4,H) is known to lie inside the intersection of K and A, so the reverse direction needs real recipes
+down: Four layers: a half occupies only 2 x 4 cells
+check: Do per-column compliance and whole-shape stability suffice?
+ok: Yes, but a corner containing a crystal column still needs one top break | the criterion degenerates, the construction does not
+down: Five layers: more suspended landing forms appear
+check: Can a stable two-column half shape be built layer by layer?
+ok: Yes, the landing parameters (r, m) unify every hard form | the tail separately needs one or two pin pushes
+down: Arbitrary height: starts and inverse images grow with the layer count
+check: Does two-column stability still equal manufacturability?
+fail: No longer equivalent, requires columns with ordinary pillars or one pair reverse lift
+ok: The forced prefix closure gives the unique minimal start | crystal positions of the target bound the push count
 ```
 
-## 2. Local Halves and Full-Shape Reverse Search at Five Layers
+The criteria, pin-push bounds, and main construction mechanisms of the three tiers are summarized below:
 
-### 2.1 Lower-Input Support, Stacking Runs, and Pin Inverse Images
+| Specification | Two-column half criterion | Worst-case tail pin pushes | Main construction mechanism |
+|---|---|---|---|
+| 4 quadrants, 4 layers | Per-column condition A plus two-column stability | Exactly $1$ | Direct release; the unique suspended landing uses one in-corner top break |
+| 4 quadrants, 5 layers | Same as above; suspended landings go to the landing parameters | Exactly $2$; at most $1$ when layer 4 holds no retained crystal | The landing parameters $(r, m)$ unify the top break |
+| 4 quadrants, arbitrary layers | Column-with-pillar criterion, or one descent after a pair reverse lift | Computed from the target crystal positions | Forced prefix closure plus bounded pin inverse images |
 
-The four-quadrant support closure of Paper I puts every node of the manufacturing tree in $\mathcal{K}$, so all lower inputs are stable. Layers below are numbered $0,\ldots,4$ and the set of legal outputs is $\mathcal{R}(4,5)$.
+### Four terms
 
-#### 2.1.1 Exact Landing Heights of Basic Blocks
+The objects used repeatedly below come from a single source: the local structure obtained by splitting the target into columns, and what remains after peeling off the last manufacturing segment.
 
-Let the lower input satisfy $D \in \mathcal{K}$. Write $h_D(q)$ for the column top and use $-1$ for an empty column. A horizontal ordinary block or a single pin stacked on the column set $J$ lands at
+**Definition 1.1 (Standard half shape and two-column stability).** A nonempty shape occupying only columns $q_0, q_1$ and leaving the other columns empty is called a **standard half shape**. If a half shape $T$ is unmoved by one settlement ($F(T) = T$), it is called **two-column stable**.
 
-$$
-z=1+\max_{q\in J}h_D(q).
-$$
+**Definition 1.2 (Columnwise prefix).** Let $D$ and $T$ be two shapes at the same shared height. If for every column $q$, listing the nonempty cells of that column from bottom to top, the sequence of $D$ equals a prefix of the sequence of $T$ (same layer, same material, same label), then $D$ is a **columnwise prefix** of $T$.
 
-If $z\ge5$, truncation removes the entire block. At a fixed orientation let $S(D,T)$ mean that a finite sequence of basic stacking operations manufactures $T$ from $D$, including the empty sequence.
+**Definition 1.3 (Starting family, standard tail form, and tail push count).** Let $\mathcal{B}$ (the **starting family**) be the set of the following shapes: a single layer of basic feed; a compact shape (filled completely by `N` and `C` within the current height); a single manufacturable standard half shape; and a four-column shape formed by swapping two complementary manufacturable standard half shapes. Call
 
-**Theorem 2.1 (Stacking run criterion).** $S(D,T)$ holds if and only if all old positions and labels are preserved, every added cell is ordinary or a pin and lies above its original column top, and each horizontal ordinary block or single pin formed from added cells alone either touches ground or has at least one cell with direct support in the target.
+$$A \to S \to (\Pi \to S)^{k}$$
 
-**Proof.** Since $D \in \mathcal{K}$, old cells remain stationary. Upper-feed crystals shatter when they first move, and the others remain above the height cap. Thus even a complex stack adds only ordinary blocks and pins falling from above the original column tops. Their supports lie one layer lower and survive truncation. Conversely, feed the basic blocks in increasing order of target height. Each intended support is already in place, so the landing formula gives the specified height. Distinct blocks at one layer share no columns. Induction over the layers yields $T$ in at most twenty effective additions. Q.E.D.
+the **standard tail form**, where $A \in \mathcal{B}$, $S$ is a stacking segment that appends only `N` and `P`, and $\Pi$ is one pin push; net rotation is absorbed into the orientations of the start and the feed. The integer $k$ is the **tail push count** and counts only the pin pushes after the start; the corner construction inside the start carries its own top break and does not count toward $k$.
 
-**Corollary 2.2 (Reverse truncation).** The old cells of each column form a prefix of that target column. Five layers and the empty prefix give at most six truncation positions, so there are at most $6^4=1296$ old shapes to check. Retention of crystals, manufacturability of the old shape, and Theorem 2.1 reduce this set further.
+**Proposition 1.1 (Depth bound on tail pin pushes).** Let the four-quadrant manufacturable target $T$ contain a crystal, with its highest crystal on layer $h$ (zero-based). Then $T$ has a standard tail form with
 
-#### 2.1.2 Three Sources of Deletion in a Pin Operation
+$$k \le \max(0, h - 1) \le H - 2 .$$
 
-Let $\Pi(D)$ denote the result of an actual pin operation. The old top layer is truncated first, and lower crystals fused to top-layer crystals are also deleted. The remaining cells are raised, pins are added according to the old ground occupancy, and settling is performed. Crystals in initially mobile groups can also shatter on their first descent. Reverse reconstruction must therefore account for top truncation, fusion deletion, and shattering during descent.
+The earlier coarse bound placing $k$ at $h$ loses one layer.
 
-**Proposition 2.3 (Finite generation of manufacturable pre-pin states).** The target ground pins occupy exactly the columns occupied at the input ground. Each target crystal requires a source crystal one layer lower in its column. After removing new pins, the retained ordinary cells and pins in each column correspond, in order, to ordinary cells and pins in its original layers 0 through 3.
+**Proof.** A crystal that survives to the finished shape never moves downward during settlement; only a pin push raises its whole column by one layer (Property 4 of Volume I). A crystal therefore needs at most $h$ pin pushes to rise from its generation position to layer $h$, and the ordinary cells and pins above layer $h$ can be appended layer by layer in the tail without spending pin pushes, so $k \le h$.
 
-**Proof.** Retained crystals never descend and rise exactly one layer per pin operation. Old ordinary cells and pins within the cap survive shattering and can only descend in their own column. Assign their source heights $r$ in within-column order, requiring their targets to lie no higher than $r+1$. Fill each remaining low cell with either an empty site or a sacrificial crystal, and try all four materials at each old top-layer position. Filter by the original ground mask and the exact equality $\Pi(D)=T$. This generates every true preimage. The forward equality and a manufacturing certificate for the preimage give sufficiency. There are at most 32 choices for the low part of each column and four choices at its top, giving at most $32^4\,4^4=2^{28}$ in total. Q.E.D.
+The way to gain one layer is to use the two things a pin push has to do anyway. Suppose some tail route uses $h$ pin pushes (that is, $h = k$): every retained crystal starts from the ground and rises one layer per push, the last pin push raises the whole lower part together with the newly added bottom pins, and the target has no retained crystal above layer $h$. By the prefix lemma of Volume I, the `N`/`P` in layers $0$ through $t$ then form a stable prefix after $t$ pin pushes, so preplacing this lower prefix and the ground occupancy of every column into the start yields a compact-pillar start $U$ with the following properties: the two half shapes of $U$ are each manufacturable, the supports of the remaining `N`/`P` are provided by that prefix, and every added cell lies above the original column top in $U$. The same target therefore has a standard tail with $k = 0$. Layer-by-layer appending does not change this argument either, so one can always take $k\le\max(0,h-1)$. Q.E.D.
 
-#### 2.1.3 Two Kinds of Crystal Loss in a Single Pin Operation
+## A minimal criterion at four quadrants and four layers
 
-Top-contact fusion deletion and shattering during gravitational descent can remove separate crystal components in one pin operation. With 0-indexed layers $z \in \{0, \dots, 4\}$ and columns $q_0 \sim q_3$, consider the following compact manufacturable preimage $D$.
+### Necessary and sufficient conditions for a two-column half shape
 
-```text
- z   q0 q1 q2 q3
- 4    C  N  N  N
- 3    C  N  C  N
- 2    C  N  N  N
- 1    C  C  C  C
- 0    C  N  N  N
+A half at four layers has only $2 \times 4 = 8$ cells. This scale brings good news: the delicate assembly that first appears at five layers—a crystal suspended above a cavity, held temporarily by an adjacent sacrificial column—does not fit at four layers. The criterion therefore degenerates into two independent local checks, and the construction needs only one additional device.
+
+**Theorem 1.2 (Two-column half criterion at four layers).** Let $T$ be a nonempty standard half shape of height at most four layers. Then $T$ is manufacturable if and only if $T$ is two-column stable and both columns $q_0, q_1$ satisfy column condition A.
+
+**Proof.** Both necessity claims come from Paper I: a manufacturable shape must belong to $\mathcal{R}(4,4) \subseteq \mathcal{K}$, so one settlement leaves it unmoved; and every column of a manufacturable shape satisfies rules A1–A4, so both columns are compliant.
+
+For sufficiency we build $T$ in four steps. Assume $T$ is two-column stable and both columns are compliant.
+
+1. **A column without crystals.** Attach an outward pillar of the same height made entirely of `N` and stack layer by layer. The support of a pin inside the column is provided by the cell directly below, guaranteed by rule A1; the pillar is all `N`, does not bond to any pin, and is unaffected by any crystal fusion.
+2. **Columns with crystals, where every crystal has a nonempty cell directly below.** Fill the vacancies below the lowest crystal with auxiliary crystals to form a continuous grounded compact `N`/`C` prefix that can be built layer by layer; the pillar stays all `N`. Then apply one half cut to the main column together with the external crystal column on the other side, so that the filler crystals of the main column fuse across the seam with the external crystal column and the whole group is destroyed in the same settlement, while the target crystals do not cross the seam and stay in place. The fact that no filler component contains a target crystal follows from rules A3 and A4: the upper end of the empty run below a crystal must be `N`, and the empty run between two target crystals is likewise separated by `N`, so every filler crystal component is cut off by `N` and by target crystals.
+3. **A column with crystals, where some crystal has an empty cell directly below.** Rule A at four layers permits only this form: `· N · C` from bottom to top. The reason is an inequality rather than an enumeration. The crystal at the upper end of the gap is on layer 3, with an empty cell immediately below it; A3 requires the first nonempty cell downward along the column to be `N`, so that single `N` can only lie on layer 1, and layer 0 is excluded as `N` by A1 together with the position of the lower edge of the gap. If the same column held a second gap, the lower crystal with a gap would be at most on layer 2, and it would need "two `N` cells enclosing an empty run" plus one more crystal, four or more layers in total, which conflicts with the cap. This column is built with one in-corner top break, as shown in the next section.
+4. **Joint of the two corners.** The corner for the target column $q_0$ puts its pillar in $q_3$, and the corner for the target column $q_1$ puts its pillar in $q_2$. A swap joins the two corners into four columns, and a half cut retains $q_0, q_1$. The pillars contain only `N` and `P`, and the seam crosses no target crystal, so no fusion deletion is triggered; the retained cells are exactly $T$. Settlement groups the cells according to $T$, and the stability of $T$ keeps every cell in place. Materials and colors are restored along the retained cells.
+
+Q.E.D.
+
+In the implementation the first column check is a single bottom-to-top pass of a state machine, and the second is a layer-by-layer group support scan; together [corners.py :: CornerBuilder.accepts_half](../../../synthesis/corners.py#L59-L66) takes only a few lines:
+
+```python
+# File: shapez2_tmam/synthesis/corners.py :: CornerBuilder.accepts_half (L59–L66)
+def accepts_half(self, target):
+    """Two-column half criterion: column condition A plus stability."""
+    if any(cell != EMPTY for row in target.layers for cell in row[2:]):
+        raise ValueError("accepts q0/q1 only; rotate other directions first")
+    if any(not self.admissible(tuple(row[q] for row in target.layers))
+           for q in (0, 1)):
+        return False
+    return self.stable_half(tuple(row[:2] for row in target.layers))
 ```
 
-In $D$, the five-layer crystal tower at $q_0$ and the full crystal row at $z = 1$ form the fusion group $E$, which is deleted because it touches the highest layer $z = 4$. The isolated crystal at $(3, q_2)$ is separated by the surrounding ordinary cells $N$ and lies outside $E$. The other three $N$ cells of the original top layer $z = 4$ are truncated directly.
+The criterion itself is local, but how local it is deserves a side-by-side comparison. Both figures below pass the column conditions: in the left one the two columns are individually compliant and stable when joined together, while in the right one the top two cells of the right column have no landing point at all and the whole group falls as soon as settlement begins.
 
-The surviving cells all rise one layer, and new pins $P$ fill all four columns at $z = 0$. The four new pins at $z = 0$ and the ordinary cells of $q_1 \sim q_3$ at $z = 1$ form the grounded stationary set $F$. The horizontal ordinary triple raised to $z = 3$ and the mixed `N-C-N` group raised to $z = 4$ both lie outside $F$ because $z = 2$ is empty. The ordinary triple falls together to $z = 2$. When the mixed group starts to descend, the crystal at $(4, q_2)$ shatters. Its ordinary cells at $q_1, q_3$ each fall to $z = 3$. The resulting $\Pi(D)$ is shown below.
-
-```text
- z   q0 q1 q2 q3
- 3    .  N  .  N
- 2    .  N  N  N
- 1    .  N  N  N
- 0    P  P  P  P
+```shapegrid
+meta: n = 4 (two-column half shape), H = 4
+caption: Side-by-side comparison of the criterion for two-column half shapes at four layers: both figures pass every column condition A, and the difference lies only in how the two columns land as a whole
+wrap: off
+cols: q0 q1
+z3: .  .
+z2: .  .
+z1: C  N
+z0: N  .
+note: the N of the right column bonds with the crystal of the left column on the same layer and is then held by the ground cell
+---
+wrap: off
+cols: q0 q1
+z3: .  C
+z2: .  N
+z1: N  .
+z0: N  .
+note: the crystal group has no same-layer edge to the left column; the N below the gap belongs to another group
 ```
 
-This example includes top-layer truncation, fusion deletion across layers, shattering outside that fusion group, and movement of ordinary cells. Reverse enumeration that restores only the top-contact fusion group $E$ and ignores shattering outside the stationary set $F$ misses the legal preimage $D$.
+### The unique suspended landing at four layers: one in-corner top break
 
-### 2.2 Local Decision for Two-Column Halves
+The `· N · C` form mentioned in step 3 is the only column form at four layers that needs a top break. Its corner is assembled in the following order: the main column takes `· N C`, the adjacent near column takes `C N`, the far side takes a pin column `P P N`, and the opposite side takes a full-height crystal column. The opposite crystal column is same-layer adjacent to the bottom crystal of the near column and belongs to one crystal fusion component; after the pin push truncates the top layer on the opposite side that component is no longer complete, and the two vanish together; the two `N` cells of the main column and of the near column then rise one layer together with the target crystal, and the target crystal is held by head-to-tail ring bonding through the `N` on layer 3 of the far column. After that we stack the layer-2 pin and the layer-3 `N` of the near column, cut away the far column and the opposite column, and what remains is exactly the target column with a compliant pillar.
 
-**Theorem 2.4 (True post-cut halves through five layers).** Two adjacent columns can be obtained by a half cut if and only if both satisfy $A$ and the combined target is stable.
-
-**Proof.** The local conditions on pins and crystals follow from the column invariants of Paper I. True two-column cut outputs are stable. For the converse, manufacture the two given columns and their outward non-crystal support pillars independently. Gaps beneath crystals can be filled with sacrificial crystals and cleared by cutting away an outer trigger pillar. If an ordinary cell must descend to a suspended position, only one gap may need restoration at five layers. A full-height crystal tower on the opposite side triggers top-contact deletion and transfers support. The endpoints of the gap determine the two corner constructions. Swap the corners together and remove the two outer pillars. The target already has internal support, so settling preserves it. When only one column is needed, cut away its helper directly. See `02-03` in the reference index for the column-by-column construction. Q.E.D.
-
-An earlier existence proof repeatedly registered true post-cut halves over a domain of $4^{10}$ material encodings. The local criterion constructs only the halves needed during reverse search.
-
-### 2.3 Full-Shape Reverse Search and the Two-Tail-Pin Bound
-
-**Theorem 2.5 (Complete synthesis for four quadrants and five layers).** For a nonempty target $T$ with legal material labels, a finite algorithm returns a manufacturing tree producing $T$ cell for cell exactly when $T$ is manufacturable.
-
-**Proof.** Follow the main branch of the manufacturing tree back to the last half cut, swap, basic feed, or crystallization, and use it to obtain a swap starting state. The halves of a basic layer or compact crystallized shape can be prepared separately. Theorem 2.1 reduces each later stacking run. Work backward from the target using crystal-preserving column prefixes, then enumerate exact pin inverse images by Proposition 2.3. At a starting state, check the actual halves for both cut orientations. Theorem 2.4 gives manufacturing certificates. The prefixes and inverse images are finite and the origins of retained crystals bound the depth. Each successful branch executes forward from the basic halves and retains the labels. A crystal-free target is checked for support and constructed layer by layer. Q.E.D.
-
-**Theorem 2.6 (Tight tail-pin bound at five layers).** For four quadrants and five layers the worst-case minimum is two tail pins. At most one is needed when layer 4 contains no retained crystal.
-
-**Proof.** Theorem 5.10 of Paper I gives a zero-pin replacement for four or more tail pins or when all retained crystals originate at the starting ground. With exactly three pins, all retained crystals originate at layers 0 and 1. A retained layer-1 crystal cannot have a crystal to be deleted on either side, so low crystal deletion occupies at most one time slot. Move the old low part and a lift without low crystal deletion into half preparation. Preset earlier landings and set the deletion tower to the height required by the new time slot. Within-column supports and surviving same-layer neighbors keep both halves stable, so Theorem 2.4 applies. When target layer 4 has no crystal and the original tail uses two pins, retained crystals again originate at layers 0 and 1. Remove one time slot by the same argument and add the upper ordinary cells and pins last. The construction in Section 2.5 with a gap and pin cycle attains the lower bound. See `07-14` in the index for the full rewrite. Q.E.D.
-
-**Corollary 2.7 (Tail-pin search depth for full shapes).** Check both cut orientations for direct addition to the starting state. If both fail, try one pin and then two. The second pin only needs to be checked when layer 4 contains crystal.
-
-### 2.4 Necessity of One Tail Pin
-
-**Example 2.8 (Two ordinary cells that no cut orientation can retain together).** The five-layer preparation and the target after one pin operation are given below. Shape codes list layers from ground upward.
-
-```text
-D = Cu--cr--:crCucrCu:----cr--:----cr--:----cr--
-T = P---P---:Cu------:crCu--Cu
+```shapegrid
+meta: H = 4
+caption: Corner construction for a suspended-landing column at four layers: the top break lifts the target crystal, and the temporary columns are cut away after the pin column is added
+title: Four-column assembly before the top break
+cols: q0 q1 q2 q3
+z3: .  .  C  .
+z2: C  .  C  N
+z1: N  N  C  P
+z0: .  C  C  P
+VVV Pin + F
+cols: q0 q1 q2 q3
+z3: C . . N
+z2: . . . P
+z1: N N . P
+z0: . P@new P@new P@new
 ```
 
-| 0-indexed layer $z$ | $q_0$ | $q_1$ | $q_2$ | $q_3$ |
-|---|---|---|---|---|
-| $2$ | $C$ | $N$ | Empty | $N$ |
-| $1$ | $N$ | Empty | Empty | Empty |
-| $0$ | $P$ | Empty | $P$ | Empty |
+The near column first stacks one pin and then one ordinary corner; each of the two feeds supplies a single layer. Then the right half is cut out, and the left half leaves through the other output at the same time.
 
-In the preparation $D$, a ground ordinary cell supports the $q_0, q_1$ half, and a continuous grounded five-layer crystal tower supports the $q_2, q_3$ half. Both halves can be manufactured independently. A pin operation removes the tower in $q_2$. An ordinary cell separates the crystal at $(1, q_0)$ from the deleted tower. The original ground occupancy adds one pin in each of $q_0, q_2$, and the remaining material rises to give $T$ exactly.
-
-**Proof.** Suppose that a swap of two post-cut halves followed only by basic stacking gives $T$. The layer-$2$ crystal at $(2, q_0)$ must already be in the swap output, as must the material below it in its column, since subsequent feed cannot pass through the crystal. The ordinary cells at $(2, q_1)$ and $(2, q_3)$ each have an empty cell immediately below them. As added cells they would be nonadjacent and lack direct support, violating Theorem 2.1. Both must therefore be preset. Either cut orientation places the crystal at $(2, q_0)$ in the same half as only one of these cells, and the ordinary cell on the other side would fall alone during the cut. This contradiction shows that $T$ requires at least one tail pin. Q.E.D.
-
-### 2.5 Lower Bound of Two Tail Pins
-
-**Example 2.9 (Deleting a tower supported by a pin cycle first).** The starting state and target are given below.
-
-```text
-D = --CuCu--:Cucr----:cr--crCu:----crP-:----crCu
-T = --P-P---:--P-P---:--CuCu--:Cucr----:cr----Cu
+```shapegrid
+meta: H = 4
+caption: The first single-layer stack supplies the layer-2 pin of the near column
+cols: q0 q1 q2 q3
+z3: C . . N
+z2: . . . P
+z1: N N . P
+z0: . P P P
+---
+cols: q0 q1 q2 q3
+z3: . . . .
+z2: . . . .
+z1: . . . .
+z0: . P@2 . .
+MERGE Stack + F
+cols: q0 q1 q2 q3
+z3: C . . N
+z2: . P@2 . P
+z1: N N . P
+z0: . P P P
 ```
 
-**Proof.** Obtain $D$ by swapping the halves $q_0,q_1$ and $q_2,q_3$. The ground cell and layer-1 crystal in $q_1$ support the left half. The crystal tower in the right half has an empty cell beneath it and is held by a cycle involving two ordinary cells and a pin in $q_3$. Both halves pass Theorem 2.4. The first pin operation deletes the crystal tower. The ordinary cell in layer 2 of $q_3$ rises and attaches to the retained crystal in $q_0$. The second operation truncates the original pin, raises the remaining cells, and adds another ground pin in each of $q_1,q_2$, giving $T$.
+```shapegrid
+meta: n = 4, H = 4
+caption: After the top cell of the near column is stacked, the target and the pillar are cut out
+cols: q0 q1 q2 q3
+z3: C . . N
+z2: . P . P
+z1: N N . P
+z0: . P P P
+---
+cols: q0 q1 q2 q3
+z3: . . . .
+z2: . . . .
+z1: . . . .
+z0: . N@2 . .
+MERGE Stack + F
+cols: q0 q1 q2 q3
+z3: C N@2 . N
+z2: . P . P
+z1: N N . P
+z0: . P P P
+SPLIT Cut (left half) + F | Cut (right half) + F
+wrap: off
+cols: q2 q3
+z3: . N
+z2: . P
+z1: . P
+z0: P P
+---
+wrap: off
+cols: q0 q1
+z3: C N@2
+z2: . P
+z1: N N
+z0: . P
+```
 
-With zero pins, the ordinary cell below the crystal in $q_0$ is already in the starting state. The top ordinary cell in $q_3$ has no direct support and also has to be preset. Together they require $q_0$ to be in the same half as $q_1$ and $q_3$, exceeding the half width.
+The lower right figure is `· N · C` with its `P N P N` pillar. The next chapter generalizes this construction, taking the crystal gap and the landing of the ordinary cell as parameters.
 
-Let $W$ be the input to a single pin operation. Both target crystals are one layer lower there. The ordinary cell in $q_0$ must come from layer 2 and the one in $q_3$ from layer 3. Both remain fixed after the lift. In $W$ the ground of these columns is empty. An ordinary cell or pin lower than either source would survive as an extra cell, while a crystal would violate the invariant for gaps below crystals. At layer 3 of $q_1$, a crystal would fuse with the retained crystal and survive. An ordinary cell or pin could not pass through the retained crystal and would also survive outside the target. This cell must be empty.
+### One tail push is exactly necessary in the worst case at four layers
 
-A crystal at layer 2 of $q_2$ would fuse with the crystal in $q_1$. An ordinary cell there would adhere and remain in an empty target site. An ordinary cell at layer 3 of $q_2$ would likewise attach to the fixed ordinary cell in $q_3$. An auxiliary crystal there cannot have a pin directly below it, since the old pin prefix and the new ground pin would total at least four. Thus neither target ordinary cell in $W$ can come from upper feed, and both are preset in the swap output. If $q_0,q_3$ are in one half, the layer-2 ordinary cell in $q_0$ lacks support from $q_1$. If $q_0,q_1$ are in one half, the layer-3 ordinary cell in $q_3$ can only use an auxiliary crystal in $q_2$. The cell beneath it is empty and any attached layer-4 cell has no independent support. Neither orientation can be obtained by a true cut. Q.E.D.
+The criterion settles the half shape, but a full shape still needs a tail segment. The first intuition at four layers is that pure appending stacks suffice; they do not: sometimes the tail cannot avoid one pin push, and exactly one suffices.
 
-Complete reverse search in Python exhausted zero and one pin and found a two-pin manufacturing tree with $105$ steps. It also replayed $300$ low-origin recipes rewritten from two pins to one.
+**Theorem 1.3 (Tight bound on tail pin pushes at four layers).** At four quadrants and four layers every manufacturable target has a manufacturing recipe with tail push count at most $1$; and there exists a target that no recipe can build without one tail pin push. The worst-case minimum tail push count is therefore exactly $1$.
 
-## 3. Four Quadrants at Arbitrary Height
+**Proof.** By Proposition 1.1, $h \le 3$ at four layers gives $k \le 2$. Only $k = 2$ has to be excluded.
 
-### 3.1 Columns with Ordinary Pillars and the Two Half Preimages
+Take a two-push route for a crystal-bearing target. If all retained crystals come from the ground, Proposition 1.1 rewrites it directly to zero tail pushes. Otherwise one retained crystal sits on layer 1 of the start; rotate it to $q_0$. Using the [low-source standard form](../../proofs/07-reductions.md#s07-08), every ground crystal to be deleted fuses with one layer-1 crystal to be deleted. Same-layer crystals in $q_1$, $q_3$ would fuse with the retained crystal, so only $q_2$ can carry an independent component to be deleted, and at least one of the two pin pushes has no low deletion. A crystal-free target can be stacked layer by layer directly.
 
-A half cut at $n\ge6$ can retain three columns, namely the main column with an inner and an outer helper. Four quadrants ($n=4$) can retain only two and lack room for the outer trigger pillar, but all legal outputs still belong to the pin-cycle support class $\mathcal{K}$ of Paper I. The output of a column construction is the target column next to an all-ordinary pillar. Condition $D$ is the presence of at least one of three bottom resources: a crystal-free column, a ground pin, or at least two empty cells below the lowest crystal. Condition $E$ gives an endpoint for each crystal segment. If the cell directly beneath the segment is empty, then either the segment begins with three or more consecutive crystals or a vertically adjacent ordinary pair lies strictly between its base and the nearest crystal below. If no lower crystal exists, a ground ordinary cell may also serve as the endpoint.
+Take that pin push with no low crystal deletion. Raise the old lower part by one layer in advance: preplace bottom pins wherever the original ground was occupied, move the cells whose "first ground contact" happened early into the ground of the new start, and let the remaining ordinary cells that can descend be supplied in order by the landing records—if they adhered to a fixed ordinary cell they would fall together with it and carry no support for a fixed cell, so removing them breaks no support. After renumbering the deletion time slots, extend each crystal column to the new aligned height; the tower base stays on layer 2, at least one layer higher. Since this pin push deletes no low crystal and lifts the whole lower part by one layer, its effect is "one whole lift performed early", replaying the remaining records omits it, and the cell-by-cell correspondence is preserved. Every recipe with $k = 2$ therefore rewrites to one with $k \le 1$.
 
-**Theorem 3.1 (Column-and-pillar and half criteria).** A column can be manufactured with an ordinary support pillar in four quadrants if and only if it satisfies $A$ and at least one of $D, E$. For a specified half of two adjacent columns, there are exactly two kinds of candidate preimages to check.
+The lower bound comes from the start and the target given below: any zero-push recipe requires some two-column half shape to retain an `N` with no landing point, which contradicts the stability that half shape must have. Q.E.D.
 
-1. If both columns pass the column-and-pillar criterion independently and the target half stays stable after removing the outer pillars, use the two target columns directly.
-2. If both columns contain crystals and their highest crystals lie at different heights, take the maximal adhesive group containing the lower of those two crystals. Let its bottom layer be $m$. Find the highest occupied layer $r$ below it. Require a horizontal ordinary pair in that layer, $r+1<m$, and two empty cells at layer $m-1$. Raise the pair to $m-1$ and check that both columns can be made independently and that a single joint descent restores the target exactly.
+The witness takes a three-layer target; the start consists of two individually stable half shapes, and after they are joined one pin push reaches the target cell for cell:
 
-**Proof outline.** With a bottom resource, one pin operation restores the raised ordinary cells together. Preliminary descents and final steps all fit within the same cap. Without a bottom resource, a weak descent must encounter a support, or a cycle formed by three crystals and pins must set the stopping height. Condition $E$ gives a recursive endpoint for each segment. In the assembly of two columns, an ordinary cell falling alone after a cut leaves a support in its own column. Thus only a horizontal ordinary pair can remove an original endpoint of a column. The fixed group above it is suspended by an internal pin cycle. The groups in two columns have disjoint height intervals, so every lost endpoint corresponds to the bottom of the same group. This determines the unique reverse lift in the second candidate. If either candidate passes, manufacture the columns with outward pillars, swap them together, and cut away both pillars to let the retained columns settle jointly. Apply the criterion at both possible orientations to check swap origins for a divisible full shape. The reference index gives the full induction on manufacturing trees and temporary-crystal elimination (`02-11` through `02-14`). Q.E.D.
+```shapegrid
+meta: H = 4
+caption: Tight witness for one tail pin push at four layers: both half shapes are individually stable and columnwise compliant, and one pin push after the swap into a start gives the target; no zero-push route exists
+title: Start of two half shapes
+cols: q0 q1 q2 q3
+z3: .  .  C  .
+z2: .  .  C  .
+z1: C  N  C  N
+z0: N  .  C  .
+VVV Pin + F
+title: Target
+cols: q0 q1 q2 q3
+z2: C  N  .  N
+z1: N  .  .  .
+z0: P  .  P  .
+```
 
-### 3.2 Crystal-Preserving Prefixes and Bounded Tail-Pin Search
+The pin push truncates the top layer of the opposite full-height crystal column, the whole fusion component is destroyed with it, and $q_2$ keeps only the newly added ground pin; the other three columns rise one layer as a whole, and the two `N` cells that were on the ground or against a neighboring column land on layers 1 and 2, completing the target exactly. Zero tail pushes are impossible: the layer-2 crystal of $q_0$ must already exist in the start, so layers 0 and 1 of $q_0$ are in the start as well; the layer-2 `N` cells of $q_1$ and $q_3$ each have an empty cell directly below them and cannot be merged into one added block (the retained crystal and an empty column lie between them), so they must also be in the start. But any two-column split puts the crystal of $q_0$ together with only one of these `N` cells in the same half shape, and the `N` of the other half has neither a same-layer non-pin neighbor nor a blocker directly below, so it is not a manufacturable half shape. Both cut directions contradict.
 
-**Theorem 3.2.** In four quadrants at arbitrary shared height cap $H\ge2$, reversing from the target to manufacturable swap starting states gives a complete decision. Let $h_{\min},h_{\max}$ be the lowest and highest crystal layers of a crystal-bearing target. In crystal-bearing column $q$, let $c_q$ be its lowest crystal layer, let $m_q$ be the number of ordinary cells below it, and set $\delta_q=1$ if a gap also occurs there, or zero otherwise. The required tail-pin search depth is at most
+## Local half shapes and full-shape reverse derivation at four quadrants and five layers
 
-$$
-\min(h_{\min},\max(0,h_{\max}-1),\min_q(c_q-m_q-\delta_q)).
-$$
+### Peeling the last appending segment: the reverse stacking criterion
 
-**Proof.** The four-quadrant support closure of Paper I extends Theorem 2.1 to arbitrary height, so each reverse stacking run tries at most $(H+1)^4$ column-prefix combinations. The reverse pin step still uses Proposition 2.3 to restore ordinary cells and pins in column order and insert candidate auxiliary crystals. Any auxiliary crystal adjacent to a required retained crystal would survive with it, so exclude such positions. Check every inverse image by exact forward equality. At depth zero, use the arbitrary-height zero-tail-pin closure and Theorem 3.1 to validate both true post-cut halves.
+Once the height reaches five layers the first step is no longer "find a half shape" but "see how much of the last manufacturing segment can be peeled off". A pure `N`/`P` appending segment (several stacks) is the easiest to peel, because its inverse images can be enumerated column by column.
 
-The main branch of any manufacturing tree can be expressed from a legal swap starting state obtained from basic feed, crystallization, a half cut, or a swap. Crystals then preserve their positions or rise one layer per pin operation. Column counts give the bound $c_q-m_q-\delta_q$. If the pin count equals the highest crystal layer, all retained crystals originally touched ground, and Theorem 5.10 of Paper I gives a zero-tail-pin replacement. Enumeration therefore covers the required depths. A successful branch executes step by step from true post-cut halves and supplies the manufacturing tree. Q.E.D.
+**Theorem 2.1 (Reverse stacking criterion).** Let the lower input $D$ belong to $\mathcal{K}$. If $T$ is obtained from $D$ by one appending segment of single-layer `N`, `P` feed, then
+
+1. $D$ is a columnwise prefix of $T$ and retains every crystal of $T$;
+2. write $\Delta = T \setminus D$. $\Delta$ contains only `N` and `P`; after grouping $\Delta$ by same-layer horizontally adjacent `N`, every block touches the ground in $T$ or has at least one member with a nonempty cell directly below, and every $P$ likewise touches the ground in $T$ or has a direct blocker below.
+
+Conversely, if $D \in \mathcal{K}$ and both conditions hold, one segment of layer-by-layer appending reproduces $D$ to $T$.
+
+**Proof.** Consider necessity first. Appending moves no old cell, creates no new crystal, and deletes no cell, and feed can only stop above an existing column top after landing; the old cells therefore keep their original layer numbers and labels, the sequence of every column of $T$ extends the sequence of the same column of $D$—that is, $D$ is a columnwise prefix—and every crystal of $D$ stays in $T$. Condition 2 comes from the landing: one feed segment settles as a whole according to horizontal adhesion groups, and a new block with no grounded member and no member with a nonempty cell directly below would land lower; a pin adheres to no cell, so every new $P$ must obtain ground contact or a direct blocker on its own.
+
+Consider sufficiency. Stack $\Delta$ layer by layer in increasing layer number, one single-layer feed per layer: the landing blocker of each block in that layer is provided either by $D$ or by a lower layer, so the block stays entirely on that layer; a layer without `N` receives only isolated $P$ cells, each directly supported by a target cell already in place. After the layers are executed in order, the output of every layer agrees cell for cell with that layer of $T$, and the final state is $T$. Q.E.D.
+
+This criterion is independent of the height cap, and the five-layer implementation needs only four prefix cursors: write $n_q$ for the number of nonempty target cells in column $q$, of which $r_q$ cells run from the bottom up to the highest crystal, and $r_q=0$ when the column holds no crystal. A prefix retains the first $p_q$ cells with $r_q\le p_q\le n_q$. The number of combinations is at most $6^4 = 1296$, and the forced prefix closure tightens the actual candidates further (Chapter 4).
+
+### Five-layer half shapes: one parameter set for suspended landings
+
+All the extra difficulty of five layers over four gathers in one place: once a cavity appears directly below a crystal, the static recipe "fill with auxiliary crystals and then cut them away" no longer holds, because the ordinary cells below the cavity must reach a specified layer through one top break. The minimal five-layer instance has a crystal on layer $r$ of the main column with an empty run below it, and the nearest `N` below landing on layer $m$.
+
+**Theorem 2.2 (Two-column half criterion at five layers).** Let $T$ be a nonempty standard half shape of height at most five layers. Then $T$ is manufacturable if and only if $T$ is two-column stable and both columns $q_0, q_1$ satisfy column condition A.
+
+**Proof.** Necessity is the same as in Theorem 1.2: $\mathcal{R}(4,5) \subseteq \mathcal{K}$, and every column satisfies rules A1–A4.
+
+Sufficiency keeps the four-step skeleton and replaces only step 3 by a general construction. Suppose the main column has a crystal on layer $r$ with an empty cell directly below it, and the nearest `N` target landing below it is on layer $m$. Five layers and rule A together force $r \in \{3, 4\}$ and $1 \le m \le r - 2$: the gap needs one cell, its lower edge must be an `N`, room must remain below for "a landing below $m$", and no second target crystal may lie below $m$, since otherwise the lower crystal, the adjacent `N`, another `N` with an empty cell below it, the gap, and the upper crystal would need at least six layers.
+
+The whole construction is thus decided by three parameters: the layer $r$ of the upper end of the gap, the landing layer $m$, and whether the ground target is empty, `N`, or `P`. The shape, the length, and the crystal deletion mask of the main column and the near-anchor column are written out directly from these three parameters, and the near-anchor column uniformly takes
+
+$$A = N^{\,m-1}\, C^{\,r-m-1}\, N ,$$
+
+The adjacent column chooses its pin slot position from $r, m$, and a full-height crystal column stands on the opposite side. The assembly order is fixed: first build the independent crystal prefix of the main column (including its filler crystals), add `N`/`P` helpers layer by layer, connect the near-anchor column and the pin-slot column, perform one top break, and finally append the `N`/`P` tail above the highest crystal layer by layer and half cut away the temporary support columns. The top break lifts the suspended ordinary cells of the main column and of the near-anchor column to layer $r-1$ together, and both then land on layer $m$ by the same landing formula: the highest blocker supplied by the near-anchor column is exactly $m - 1$, so the landing is uniquely determined; when the ground target is `N`, its pre-state is placed on layer $r-3$ and falls back to the ground on its own after the top break; when the ground target is `P`, the bottom sacrifice crystal of the main column is deleted, and the ground pin produced by the bottom occupancy before that deletion is kept; when the ground target is empty, no pin is added. The landing, the pin insertion, and the fusion separation depend only on $r, m$ and the ground material, and do not depend on color labels.
+
+Finally the two corners are joined, a half cut retains $q_0, q_1$, and settlement groups by $T$ itself, as in step 4 of Theorem 1.2. Q.E.D.
+
+This parameterization removed a historical burden. The early implementation branched on the complete five-cell column string and produced eight distinct "hard modes"; they are in fact different values of one $(r, m)$ construction. The current implementation keeps only two mechanisms: direct release without a suspended landing, and one top break with a suspended landing; a crystal-free column uses the same two-corner flow, and the corresponding corner is skipped when the target column is empty. The criterion, the labels, and the output are unchanged, and the branch count drops from "matching a string" to "reading three parameters".
+
+### Pin inverse-image families: classified only by the top-layer crystal mask
+
+Pin inverse images at five layers are no longer enumerated cell by cell. The physical effect of one pin push is "delete the top layer, raise everything one layer, insert pins where the old ground was nonempty", so almost all the freedom of an inverse image sits in the top layer.
+
+**Definition 2.1 (Pin inverse-image family).** Fix the output $P$. The inputs $D$ satisfying the following four conditions are grouped into families by their top-layer crystal mask:
+
+1. every retained crystal of $P$ comes from the cell one layer lower in the same column, and its label is restored unchanged;
+2. the `N`/`P` cells other than the new ground pins are restored into the first four layers preserving column order, with source layer $a$ and output layer $z$ satisfying $a + 1 \ge z$;
+3. every unoccupied source cell is either empty or holds an auxiliary crystal that finally vanishes, and an auxiliary crystal must not be adjacent to a mandatory crystal (vertically in the same column or horizontally on the same layer), since it would then belong to the same fusion component as a retained crystal and share its fate; the input ground occupancy agrees with the ground-pin mask of the output;
+4. the fifth layer affects only fusion deletion, so one first decides with the largest permitted crystal cap and then filters on its submasks.
+
+If a column has $f$ mandatory crystals and $a$ non-crystal cells to place, the candidates in the first four layers number at most $\binom{H-1-f}{a} 2^{\,H-1-f-a}$; more cells to place than free slots is rejected at once. The top layer allows at most one choice out of four per column. The number of physical inverse-image families of one parent target therefore has a loose upper bound of order $2^{24}$, and the actual number of members in a family is decided by the cap mask.
+
+The third and the fourth of these conditions are necessary rather than technical tricks. As soon as an auxiliary crystal is adjacent to a retained crystal it enters the same fusion component, and deleting that component inevitably destroys the retained crystal; the top-layer mask decides which fusion components are truncated, and only components reached by the cap vanish.
+
+### Two tail pushes are exactly necessary in the worst case at five layers
+
+**Theorem 2.3 (Tight bound on tail pin pushes at five layers).** At four quadrants and five layers every manufacturable target has a manufacturing recipe with tail push count at most $2$; if layer 4 of the target holds no retained crystal, the count is at most $1$. There exists a target that must use both. The worst-case minimum tail push count is therefore exactly $2$.
+
+**Proof.** By Proposition 1.1, $h \le 4$ at five layers gives $k \le 3$. Only one more push has to be saved.
+
+In a three-push route the retained crystals can only come from layers 0 and 1 of the start. If all come from the ground, Proposition 1.1 gives a zero-push route. Otherwise take one retained crystal on layer 1, rotate it to $q_0$ as in the four-layer proof, and construct the low-part standard form. Four quadrants admit only one deletable low crystal column, so at least one of the three time slots can be rewritten by the whole-lift argument of Theorem 1.3. The remaining crystal columns at five layers can be extended by one more layer, and the supports and first-landing records after the lift stay valid, so at most two pushes are needed. If layer 4 of the target holds no retained crystal and the chosen route still uses two pushes, its retained crystals again come only from layers 0 and 1 of the start; when all touch the ground the route becomes zero pushes, and in the remaining cases at most one low deletion is left, so the same argument saves one push and at most one remains.
+
+The lower bound is given by the figure below. The two half shapes are individually stable: the ground `N` of the first half holds the layer-1 crystal, which in turn holds the layer-2 crystal of $q_0$; the crystal column of the second half is suspended above an empty cell on layer 1 and forms a pin-containing interlocking ring through the far `N` on layer 4, the pin on layer 3, and the `N` on layer 2, stable inside a true half cut. The first push deletes the crystal column together with the far `N` on layer 4, and the layer-2 `N` of $q_3$ rises to layer 3 and stops there, adhering to the retained crystal through head-to-tail ring bonding; the second push truncates the pin that has become layer 4, lifts the remaining cells, and adds one bottom pin to each of the two middle columns. No stacking is needed between the two pushes.
+
+Zero pushes and one push are both excluded. Zero pushes require the start to contain all retained crystals and both `N` cells without a blocker below, while the two supports require $q_1, q_0, q_3$ to sit in one half, and a half has only two columns; with one push the layer-3 ordinary cell of $q_0$ must come from layer 2 of the input and the highest ordinary cell of $q_3$ from layer 3 of the input, both are fixed after that push, the remaining lower cells can only be empty or pins, and the columnwise check yields the contradiction "the cell below an auxiliary crystal must be empty, yet the grounded pin prefix gains one more cell", so both cut directions violate half-cut stability. Two pushes are therefore tight. Q.E.D.
+
+```shapegrid
+meta: H = 5
+caption: Tight witness for two tail pin pushes at five layers: the second half of the first panel contains a suspended crystal column and a pin ring, and two pin pushes reach the target cell for cell with no stacking between them
+title: Start of two half shapes
+cols: q0 q1 q2 q3
+z4: .  .  C  N
+z3: .  .  C  P
+z2: C  .  C  N
+z1: N  C  .  .
+z0: .  N  N  .
+VVV Pin + F
+title: After the first pin push
+cols: q0 q1 q2 q3
+z4: .  .  .  P
+z3: C  .  .  N
+z2: N  C  .  .
+z1: .  N  N  .
+z0: .  P  P  .
+VVV Pin + F
+title: Target
+cols: q0 q1 q2 q3
+z4: C  .  .  N
+z3: N  C  .  .
+z2: .  N  N  .
+z1: .  P  P  .
+z0: .  P  P  .
+```
+
+### Five-layer completeness and manufacturing-tree size
+
+**Theorem 2.4 (Five-layer completeness and node bound).** The decision procedure at five layers runs as follows: first check the column conditions and $\mathcal{K}$ of the target, and test the candidate swap starts with the two-column half criterion; then enumerate the finite sequences of "reverse stacking plus one pin inverse-image family" up to the depth bound, lowering the lowest retained crystal by one layer at every step; when the remaining depth is zero, finish with the starting family and the criterion of Theorem 2.2. This procedure returns a manufacturing tree equal to the target cell for cell exactly when the target is manufacturable, and negates it only after every branch is exhausted. Moreover every manufacturable target has a manufacturing tree with at most
+
+$$573 + 3 + 4 \times 10 = 616$$
+
+nodes.
+
+**Proof.** Termination: the prefixes of every layer, the members of every family, and the choices of every appending segment are finite; every pin inverse image strictly lowers the lowest retained crystal, and the search ends once the lowest crystal touches the ground; the inverse-image families available to one parent target have a loose upper bound of order $2^{24}$ but still form a finite set.
+
+Soundness: every leaf comes from a direct construction with a real certificate—the half shapes of the starting family are given by the corner construction of Theorem 2.2, a compact shape by columnwise crystallization followed by a cut, and basic feed by direct use; upward we execute only real pin pushes and layer-by-layer appending and compare the complete result at every step, so each returned step is a machine sequence executable in game and the final state is exactly the target.
+
+Completeness: take the manufacturing tree of any manufacturable target. Trace back along the stacking lower-input branch and the inputs of pin pushes and rotations until the last cut, swap, crystallization, or basic input node. A stacking segment is restored to a columnwise prefix by the inverse relation of Theorem 2.1; a crystallization output is a compact shape whose subtree can be replaced wholesale by a columnwise construction; a cut output is an independent half shape, and a swap output is joined from two half shapes—exactly the starting family. Beyond the start only rotations, appending, and pin pushes remain, net rotation merges into the end of the segment, and the depth is bounded by Proposition 1.1. The procedure therefore has a candidate that hits the target. Conversely, if every branch is exhausted without a hit, assuming the target manufacturable would produce an already traversed candidate through the rewrite above, a contradiction.
+
+Node bound: every manufacturable standard half shape has at most $2 \times 140 + 4 + 1 = 285$ nodes, where a simple corner without a suspended landing takes at most $61$ (crystal prefix and `N`/`P` suffix at most $33$, outer independent pillar at most $20$, joint at most $4$, half cut and orientation restoration at most $4$), and a corner with a suspended landing takes the loose upper bound $140$ (initial three-column manufacture and joint $51$, first half cut $3$, outer ordinary pillar and support handover $16$, near-anchor column and handover $20$, crystal spine and temporary pin column $35$, pin push with helper feed and final cut $13$, summing to at most $138$). Two half shapes plus orientation and swap form the start, at most $573$. A standard tail has at most three pin pushes and at most four appending segments, each with at most five single-layer feeds and five stacks, that is at most $10$ nodes. The total upper bound is $573 + 3 + 40 = 616$. This is an existence bound, neither a shortest step count nor a performance estimate. Q.E.D.
+
+### The sum of local conditions is not enough
+
+The criterion is tight at the half-shape level and not at the full-shape level. The three-layer target below is columnwise compliant and belongs to $\mathcal{K}$ as a whole, yet it cannot be manufactured.
+
+**Example 2.1 (A three-layer non-manufacturable target that passes both the column conditions and the stable class).** Its cells are shown in the figure below.
+
+Every column satisfies rule A; the large group on layer 3 reaches the ground through layers 1 and 0 of $q_2$, so the target belongs to $\mathcal{K}$. Yet it cannot be manufactured.
+
+**Proof.** Consider zero tail pushes first. If some manufacturable $D$ yields this target through one appending segment, then the ground `N` of $q_0$ and the layer-2 crystal must both be retained; to keep that crystal, $D$ must retain the layer-2 `N` cells of $q_1, q_2$ (otherwise the group of the crystal loses its direct support), and the columnwise prefix condition of $q_2$ then forces its two lower cells to be retained. The only possible manufacturable appended pre-state is therefore the target itself. But the target does not belong to the starting family: cut along either pair of complementary halves, and the side containing $q_0$ cannot keep the layer-2 crystal—$\{q_0, q_1\}$ lacks the support of $q_2$, and $\{q_3, q_0\}$ has no same-layer helper. The two figures below are these half shapes; the `N` below the gap belongs to another group, so the crystal group has no landing point.
+
+```shapegrid
+meta: n = 4, H = 3
+caption: The three-layer target and its half shapes in both cut directions: the column conditions and the stable class both pass, yet both half shapes lose their landing, so the target is not in the starting family
+cols: q0 q1 q2 q3
+z2: C  N  N  .
+z1: .  .  N  .
+z0: N  .  N  .
+---
+title: Cut direction q0–q1
+wrap: off
+cols: q0 q1
+z2: C  N
+z1: .  .
+z0: N  .
+---
+title: Cut direction q3–q0
+wrap: off
+cols: q3 q0
+z2: .  C
+z1: .  .
+z0: .  N
+```
+
+Now consider one push. If the input of the last pin push is $W$, the layer-2 crystal of $q_0$ forces a crystal on layer 1 of the same column in $W$; the ground target is `N`, so the ground of $W$ must be empty, since otherwise the pin push inevitably adds a ground pin that cannot vanish. The source of the ground `N` must lie below the layer-1 crystal of $W$, and only the ground cell required to be empty remains there; an `N` from above cannot descend through the retained crystal either. Contradiction. Two or more pin pushes would lift the retained crystal above layer 3, contradicting a target that occupies 3 layers. The target is therefore not manufacturable. Q.E.D.
+
+This counterexample sets the boundary: a real gap separates $\mathcal{K} \cap \mathcal{A}$ from $\mathcal{R}(4,5)$, and any criterion built by "summing local conditions" admits such targets. That is also why the arbitrary-height algorithm of Chapter 4 does not stop at $\mathcal{K} \cap \mathcal{A}$ but must continue with a full-shape reverse derivation of the tail.
+
+## Arbitrary shared height: columns with pillars and the forced prefix closure
+
+### Two things that fail as the height grows
+
+When the cap is pushed from five layers to an arbitrary $H$, two conclusions can no longer be carried over directly.
+
+The first is the sufficiency direction for half shapes. A five-layer suspended landing has only the two integer parameters $(r, m)$, and every vertex of the construction stays within layer 4; once $H$ grows, one column can hold more than two crystals with gaps, the landing can lie below two or more runs of ordinary material, and the move "lift the landing cells to layer $r-1$" no longer suffices. We then switch to a construction with an ordinary support column: as soon as the target column satisfies the shared column conditions (pins have direct support, the pins below the crystals form a grounded prefix, a non-highest crystal has a direct cap above, a cavity below a crystal needs ordinary resources, and a gap between two crystals needs at least two ordinary cells), and satisfies either "the ground is a pin, or at least two empty cells lie below the lowest crystal" or "the base of every suspended crystal segment is either three consecutive crystals or a vertically adjacent `NN` pair between it and the nearest crystal below", the target column together with an adjacent all-ordinary pillar can be built within the same $H$.
+
+The second is the division of labor between decision and construction. Once $H$ grows, two-column stability is no longer equivalent to manufacturability: a half shape can stand on an internal pin ring that spans both columns, and that ring does not exist inside a true half cut. The criterion then becomes "either the target itself is stable and both columns pass the column conditions, or the group containing the lower highest crystal determines a unique reverse lift of an ordinary pair, both columns of the pre-state pass the column conditions, and one real descent returns to the target", and the descent after the reverse lift can be checked by local conditions, with no need to rebuild a general physical simulation for every candidate.
+
+Neither change touches the algorithm skeleton; both only change the criterion at the leaves.
+
+### Forced prefix closure: compressing 1296 candidates into the unique minimal start
+
+Even with the criteria complete, a zero-push start still requires enumerating prefixes column by column. As $H$ grows each column offers $H+1$ candidates and the count $(H+1)^4$ is no longer acceptable. The enumeration can be shown to be redundant: the great majority of cells belong to every feasible start.
+
+**Definition 3.1 (Crystal-preserving prefix and forced cell).** Fix a cut direction. A columnwise prefix of $T$ that retains every crystal of $T$ is a **crystal-preserving prefix**. A target cell that belongs to every feasible crystal-preserving prefix of $T$ is a **forced cell**.
+
+**Theorem 3.1 (Minimality of the forced prefix closure).** Fix a cut direction and start from the smallest crystal-preserving prefix $U_0$ that contains every crystal of each column. Repeatedly perform two kinds of cell addition. (i) For every currently unstable crystal group of the two half shapes, add the lowest target `N` witness that can supply an external blocker, together with its column prefix; if such a witness does not exist, reject this cut direction. (ii) Group the difference $\Delta = T \setminus U$ into horizontal `N` blocks and single `P` cells, move every whole block without direct support below it in the target into $U$, and complete the column prefixes. If some round adds no cell, the resulting $U^{*}$ is the unique smallest prefix for this cut direction that is "both halves stable with $\Delta$ appendable"; if some required witness is missing during the process, this cut direction has no zero-push source.
+
+**Proof.** Induct on the loop invariant "the current prefix is contained in every feasible source $V$".
+
+The initial value holds: appending can bring in no new crystal and cannot insert a new cell below an old column top, so every feasible $V$ contains the highest crystal of each column and all target cells below it. An addition of kind (i) is necessary: an `N` in the region above a newly added highest crystal can only act as a leaf of another cell on the same layer and cannot merge two existing crystal groups; the column that can add such a leaf must be one whose highest crystal is lower, and since the prefix of that column forms a chain in height, its lowest qualifying leaf belongs to every stable extension. A pure `N` group occupies one layer only, and its only possible new support is an `N` of another column on the same layer together with that cell's blocker below, which again belongs to every stable extension. An addition of kind (ii) is necessary: appending only removes cells from a bad block, the remaining sub-block still has no support below it in the target, and it can never settle.
+
+At termination $U^{*}$ itself satisfies both requirements, so it is a feasible solution; and since every added cell is forced, it is contained in every feasible solution and is the unique minimum. Each round adds at least one occupied target cell, so every cut direction grows at most $4H$ times. The criterion only needs to scan the pin prefix, crystal-segment lengths (saturated at 3), adjacent `NN` endpoints, the count of empty cells before the lowest crystal (saturated at 2), and two-column stability, at $O(H)$ per round and $O(H^{2})$ for the whole decision. Q.E.D.
+
+What matters is how the result is used: the criterion need not be rerun for every larger prefix. Two stable prefixes that contain all crystals and differ only in the `N`/`P` tail above the highest crystal share the same crystal core, so their column conditions, the two highest crystals chosen by the joint candidate, and the reverse lift position all depend only on that core, and they pass or fail together. Whether "some larger prefix can be manufactured" therefore never branches on the tail, and the closure result is the unique verdict.
+
+### Depth bound and complete reverse derivation
+
+Joining reverse stacking, pin inverse-image families, and the start closure gives the decision procedure for arbitrary height. The depth no longer comes from trials but from the target itself.
+
+**Theorem 3.2 (Complete reverse derivation without a half-shape catalog).** Fix four quadrants and shared height $H \ge 2$ with zero-based layer numbers. For a crystal-bearing target $T$, let $h_{-}, h_{+}$ be the lowest and the highest crystal layers of the whole shape; for every crystal-bearing column $q$, let $c_q$ be the lowest crystal layer of that column, $m_q$ the number of ordinary cells below it, and $\delta_q$ whether those layers contain an empty cell. Define
+
+$$b(T) = \min\left( h_{-},\ \max(0, h_{+} - 1),\ \min_{q}( c_q - m_q - \delta_q ) \right).$$
+
+Then the following procedure, which checks reverse stacking and pin inverse images and switches to the start closure and the two-column criterion once the remaining depth is zero, returns a manufacturing tree equal to $T$ cell for cell exactly when $T$ is manufacturable, and strictly negates it once every candidate is exhausted.
+
+**Proof.** Each of the three terms of the depth bound has its own source. $h_{-}$: every pin inverse image lowers the lowest retained crystal by one layer, and nothing lowers further once it touches the ground. $\max(0, h_{+}-1)$: Proposition 1.1. $\min_q (c_q - m_q - \delta_q)$: the ordinary cells and empty cells below the lowest crystal of column $q$ neither move nor increase, and each pin push raises the whole column by one layer, so the pushes stop after these materials are exhausted. Taking the minimum of the three terms gives $b(T)$.
+
+Soundness follows by construction. Reverse stacking is filtered by the criterion of Theorem 2.1 (its proof uses only "old cells do not move" and the landing formula, independent of the height cap, and the prefix count is at most $(H+1)^4$); a reverse pin restores according to the four conditions of Definition 2.1, preserving column order, agreeing on the bottom occupancy and the ground-pin mask, and forbidding auxiliary crystals adjacent to retained ones, and a candidate is kept only after the real forward equality checks out; once the remaining depth is zero, the closure of Theorem 3.1 gives the unique minimal start, and the column-with-pillar construction or the pair reverse lift actually builds both half shapes, which are then joined by a swap. Every step corresponds to a forward machine action and is compared cell by cell on return, so the recipe is real.
+
+Completeness rests on rewriting a real manufacturing tree. Trace back along the lower-input branch and the single inputs until the last cut, swap, crystallization, or basic input node: a stacking segment is restored to a columnwise prefix by Theorem 2.1; a crystallization output is a compact shape whose subtree can be replaced wholesale by a columnwise construction; and the outputs of a cut and of a swap are exactly the two half shapes. Rotations after the start merge into the end of the segment, the tail keeps only appending and pin pushes, and the push count is bounded by $b(T)$. Every manufacturable target therefore lies inside the checked candidate set; conversely, if the candidate set is exhausted without a hit, assuming the target manufacturable produces an already checked candidate, a contradiction. Termination follows from "the prefixes of every layer are finite, the members of every family are finite, and every inverse image strictly lowers the lowest retained crystal". Q.E.D.
+
+**Corollary 3.3 (Equivalence for all four-quadrant shapes).** For every $H \ge 2$ the decision and construction of Theorem 3.2 give
+
+$$\mathcal{C}(4,H) = \mathcal{R}(4,H) .$$
+
+At the same time $\mathcal{K} \cap \mathcal{A}$ is strictly larger: Example 2.1 belongs to $\mathcal{K} \cap \mathcal{A}$ at five layers but not to $\mathcal{R}(4,5)$.
+
+### Boundaries and open ends
+
+Three boundaries must be stated explicitly so that a bound is not mistaken for a conclusion.
+
+First, $b(T)$ bounds the search depth, not the running time. The physical inverse-image families of one parent target reach order $2^{24}$, the actual member count of a family is multiplied by the choice of cap mask, and the candidate count can still be large; a depth of only three or four layers does not mean a short wait.
+
+Second, 616 is an existence bound on nodes and holds only up to five layers. As $H$ grows the corner construction is replaced by the column-with-pillar version, the node bound rises with it, and it has not been compressed back to a constant.
+
+Third, six quadrants do not satisfy the $\mathcal{K}$ closure of four quadrants: the geometric fact of a narrow half shape that "one layer holds at most two non-adhering groups" fails in the half shapes of the three cut directions, so suspended pin-free cycles can really appear. None of the recursions, depth bounds, or closures of this paper carries over to six quadrants, and Theory III starts again from three-column release and two families of forbidden patterns.
 
 ## References and Proof Volume Index
 
-| Scope in this paper | Full proofs |
-|---|---|
-| Four-layer criterion and tight bound | [07-14 Four-layer tail pins and low-region rewrite](../../proofs/07-reductions.md#s07-14-four), [02-08 One-tail-pin witness](../../proofs/02-four-quadrants.md#s02-08) |
-| Stacking and pin inverse images | [01-11 Stack reduction](../../proofs/01-foundations.md#s01-11), [01-12 Four-quadrant support closure](../../proofs/01-foundations.md#s01-12), [01-13 Pin inverse images](../../proofs/01-foundations.md#s01-13) |
-| Five-layer halves, coverage, and the two-pin bound | [02-03 Local construction of five-layer halves](../../proofs/02-four-quadrants.md#s02-03), [02-01 Complete coverage](../../proofs/02-four-quadrants.md#s02-01), [07-14 Tight five-layer bound and two-pin witnesses](../../proofs/07-reductions.md#s07-14-five) |
-| Columns and full shapes at arbitrary height | [02-11 Columns with pillars](../../proofs/02-four-quadrants.md#s02-11), [02-12 Necessary half candidates](../../proofs/02-four-quadrants.md#s02-12), [02-13 Two-column preimages](../../proofs/02-four-quadrants.md#s02-13), [02-14 Zero-tail-pin starting states](../../proofs/02-four-quadrants.md#s02-14), [02-16 Full-shape reverse search](../../proofs/02-four-quadrants.md#s02-16) |
+| Module and symbol | Content in this paper | GitHub source location |
+|---|---|---|
+| `CornerBuilder.accepts_half` | Two-column half criterion at four and five layers | [corners.py L59–L66](../../../synthesis/corners.py#L59-L66) |
+| `CornerBuilder.build` | Branching between direct release and the landing-parameter top break | [corners.py L110–L131](../../../synthesis/corners.py#L110-L131) |
+| `Constructor.paired_halves` | Joint of two corners as a half-shape start | [construct.py L52–L82](../../../synthesis/construct.py#L52-L82) |
+| `Solver4.solve` | Depth bound $b(T)$ and the complete tail search | [solver4.py L37–L61](../../../synthesis/solver4.py#L37-L61) |
+| `Solver4._tail` | Finite recursion over appending segments and pin inverse images | [solver4.py L80–L114](../../../synthesis/solver4.py#L80-L114) |
+| `pin_families` | Pin inverse-image families compressed by the top-layer crystal mask | [inverse.py L201–L261](../../../synthesis/inverse.py#L201-L261) |
+| `minimal_start` | Layer-by-layer cell addition of the forced prefix closure | [prefix_closure.py L118–L159](../../../synthesis/prefix_closure.py#L118-L159) |
+| `pin_prefix_limits` | Source-capacity bound for columns without a ground pin | [pin_constraints.py L8–L14](../../../synthesis/pin_constraints.py#L8-L14) |
+
+| Scope in this paper | Topic | Full proof volume location |
+|---|---|---|
+| Outer bound and terminology | Starting family, standard tail form, depth bound | [07-14 Four-layer tight bound](../../proofs/07-reductions.md#s07-14-four), [01-08 Prefix lemma](../../proofs/01-foundations.md#s01-08) |
+| Four-layer criterion and one tail push | Two-column criterion, corner construction, `· N · C` top break, witness for one tail push | [02-03 Columnwise corner construction](../../proofs/02-four-quadrants.md#s02-03), [02-16 Four-layer half shapes](../../proofs/02-four-quadrants.md#s02-16), [07-14 Four layers](../../proofs/07-reductions.md#s07-14-four) |
+| Five-layer reverse derivation and two tail pushes | Reverse stacking, landing parameters, inverse-image families, tight two-push bound and node bound | [02-06 Catalog-free reverse derivation](../../proofs/02-four-quadrants.md#s02-06), [02-08 One-tail-push counterexample](../../proofs/02-four-quadrants.md#s02-08), [07-14 Five layers](../../proofs/07-reductions.md#s07-14-five) |
+| Closure at arbitrary height | Columns with pillars, pair reverse lift, forced prefix closure, $b(T)$ | [02-11 Columns with pillars](../../proofs/02-four-quadrants.md#s02-11), [02-13 Reduction of two candidates](../../proofs/02-four-quadrants.md#s02-13), [02-14 Zero-tail-push closure](../../proofs/02-four-quadrants.md#s02-14), [02-16 Complete reverse derivation](../../proofs/02-four-quadrants.md#s02-16) |

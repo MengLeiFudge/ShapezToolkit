@@ -1,6 +1,6 @@
 # TMAM 理论论文源码与编写规范
 
-中文版现为**七篇工程技术版**（`zh/`，面向熟悉游戏机制的工程与理论读者，以反编译源码、完整路径过程图、关键代码片段与自包含证明为主轴）；英文版仍保留既有的八篇结构（`en/`），待中文七篇定稿后再行对齐。PDF 见[论文目录](../papers/README.md)。
+理论系列共七篇，中英文源码分别放在 `zh/` 和 `en/`，逐篇对应。PDF 见[论文目录](../papers/README.md)。
 
 ## 论文内容与配图总规矩（全系列强制遵守）
 
@@ -19,17 +19,17 @@
    - 正文凡提及具体 2 层以上反例或见证图形必须配图，`flow` 流程图仅用于阶段概览或决策分支，禁止剧透未定义术语。
 6. **交稿五关自检门禁**：每篇编译后须依次核对：符号隔离（正文无短代码混用）、零前向依赖、配图完整（来源与自动连桥解耦、自上而下正交无箭头、无红框/`×`/重复图例）、代码精简与不跨页撕裂、144 ppi 逐页视觉核验。
 
-## 中文七篇融合版源码
+## 七篇双语源码
 
-| 篇 | 中文源码 | 范围 |
-|---|---|---|
-| I | [游戏物理规则与求解器底座](zh/01-model-and-stability.md) | 网格四角色、单次结算 $F$、三类拓扑、规则 A 与四象限 $\mathcal{K}$ 闭包 |
-| II | [方形全图形：4分4层、4分5层与任意层](zh/02-four-quadrants.md) | `4q4l`、`4q5l` 与任意共同高度无目录逆推全算法 `Solver4` |
-| III | [六边形普通模式（6分4层）：三列释放与无目录求解](zh/03-six-quadrants-4l.md) | 三列剥离、双向失败三条构造/两类禁形、一次尾针紧确界与四列盲区 |
-| IV | [六边形五层（6分5层）：悬空无针环与完整判定](zh/04-six-quadrants-5l.md) | 悬空无针环 $H_3/V_3$、192 个非 $\mathcal{K}$ 骨架、69,744 归一键全闭环与 `FiveLayerHalf` |
-| V | [任意象限与任意层总纲：全景地图与通用框架](zh/05-general-synthesis.md) | $(n,H)$ 相变地图、`10q6l` 半切失稳、奇数不等分、$O(n H)$ 尾部界与 `HalfCatalog` |
-| VI | [任意宽度的深水区：四层条带、五层绕环与六层外柱](zh/06-wide-frontiers.md) | 四层条带/多轮共支点重切、五层 `12q5l` 绕环与一/两晶预算及三晶界、六层外柱下界 |
-| VII | [极限机制与操作下界奇观](zh/07-cascades-and-bounds.md) | 任意轮级联（`18q17l`）、全局强制词、四象限交替 8 针界与 $4m / \alpha$ 容量下界 |
+| 篇 | 中文源码 | 英文源码 | 范围 |
+|---|---|---|---|
+| I | [游戏物理规则与求解器底座](zh/01-model-and-stability.md) | [English](en/01-model-and-stability.md) | 网格四角色、单次结算 $F$、三类拓扑、规则 A 与四象限 $\mathcal{K}$ 闭包 |
+| II | [方形全图形：4分4层、4分5层与任意层](zh/02-four-quadrants.md) | [English](en/02-four-quadrants.md) | `4q4l`、`4q5l` 与任意共同高度无目录逆推全算法 `Solver4` |
+| III | [六边形普通模式（6分4层）：三列释放与无目录求解](zh/03-six-quadrants-4l.md) | [English](en/03-six-quadrants-4l.md) | 三列剥离、双向失败三条构造/两类禁形、一次尾针紧确界与四列盲区 |
+| IV | [六边形五层（6分5层）：悬空无针环与完整判定](zh/04-six-quadrants-5l.md) | [English](en/04-six-quadrants-5l.md) | 悬空无针环 $H_3/V_3$、192 个非 $\mathcal{K}$ 骨架、69,744 归一键全闭环与 `FiveLayerHalf` |
+| V | [任意象限与任意层总纲：全景地图与通用框架](zh/05-general-synthesis.md) | [English](en/05-general-synthesis.md) | $(n,H)$ 相变地图、`10q6l` 半切失稳、奇数不等分、$O(n H)$ 尾部界与 `HalfCatalog` |
+| VI | [任意宽度的深水区：四层条带、五层绕环与六层外柱](zh/06-wide-frontiers.md) | [English](en/06-wide-frontiers.md) | 四层条带/多轮共支点重切、五层 `12q5l` 绕环与一/两晶预算及三晶界、六层外柱下界 |
+| VII | [极限机制与操作下界奇观](zh/07-cascades-and-bounds.md) | [English](en/07-cascades-and-bounds.md) | 任意轮级联（`18q17l`）、全局强制词、四象限交替 8 针界与 $4m / \alpha$ 容量下界 |
 
 正文通过 `../../proofs/卷名.md#sXX-YY` 链接到[参考证明](../proofs/README.md)，PDF 保留参考卷索引。
 
@@ -94,10 +94,10 @@
 
 ```powershell
 .\.venv\Scripts\python.exe main.py tmam2 paper --all --lang all
-.\.venv\Scripts\python.exe main.py tmam2 paper --source shapez2_tmam/docs/theory/en/07-alternating-reductions.md
+.\.venv\Scripts\python.exe main.py tmam2 paper --source shapez2_tmam/docs/theory/en/07-cascades-and-bounds.md
 ```
 
-`--all --lang zh` 编译当前中文 7 篇融合版 PDF；`--all --lang en` 编译既有 8 篇英文版。单篇默认从源码目录识别语言，也可显式传入 `--lang`。文件和标题对应关系由编译器的 `ZH_PAPER_TITLES` 与 `EN_PAPER_TITLES` 注册。
+`--all --lang all` 编译十四份双语 PDF。`--all --lang zh` 与 `--all --lang en` 各编译七篇。单篇默认从源码目录识别语言，也可显式传入 `--lang`。文件和标题对应关系由编译器的 `ZH_PAPER_TITLES` 与 `EN_PAPER_TITLES` 注册。
 
 `typst.compile_with_warnings` 返回警告时保留该篇原 PDF。版式改动后，用 `typst.compile(..., format="png", ppi=144.0)` 渲染并检查首页、图解格网、代码块、公式、三线表和证毕符。编号、范围或标题变化后同步更新[论文目录](../papers/README.md)和对应参考卷的引用，保留已有 `sXX-YY` 锚点。
 

@@ -31,9 +31,8 @@ EN_PAPER_TITLES = (
     ("03-six-quadrants-4l", "III", "三", "Six-Quadrant-Four-Layer-Synthesis"),
     ("04-six-quadrants-5l", "IV", "四", "Six-Quadrant-Five-Layer-Synthesis"),
     ("05-general-synthesis", "V", "五", "General-Quadrant-Height-Synthesis"),
-    ("06-cascades-and-forced-words", "VI", "六", "Cascades-and-Forced-Words"),
-    ("07-alternating-reductions", "VII", "七", "Alternating-Reductions-and-Windows"),
-    ("08-landing-and-capacity-bounds", "VIII", "八", "Landing-Records-and-Capacity-Bounds"),
+    ("06-wide-frontiers", "VI", "六", "Wide-Frontiers-Strips-Rings-and-Outer-Columns"),
+    ("07-cascades-and-bounds", "VII", "七", "Cascades-and-Operation-Lower-Bounds"),
 )
 PAPERS = {
     "zh": {
@@ -170,6 +169,7 @@ TYPST_MATH_KEYWORDS: frozenset[str] = frozenset(
         "cal",
         "bb",
         "bold",
+        "binom",
         "sqrt",
         "overline",
         "hat",
@@ -272,11 +272,11 @@ def _replace_unary_macro(expr: str, macro: str, wrapper: str) -> str:
     return "".join(out)
 
 
-def _replace_frac(expr: str) -> str:
-    """将 \\frac{a}{b} 递归替换为 (a) / (b)。"""
+def _replace_binary_macro(expr: str, macro: str, fmt: Callable[[str, str], str]) -> str:
+    """将 \\macro{a}{b} 递归替换为 fmt(a_conv, b_conv)。"""
     out: list[str] = []
     i = 0
-    needle = r"\frac"
+    needle = "\\" + macro
     while i < len(expr):
         pos = expr.find(needle, i)
         if pos == -1:
@@ -296,7 +296,7 @@ def _replace_frac(expr: str) -> str:
             out.append(needle)
             i = after
             continue
-        num, k2 = first
+        arg1, k2 = first
         while k2 < len(expr) and expr[k2].isspace():
             k2 += 1
         second = _extract_braced(expr, k2)
@@ -304,10 +304,8 @@ def _replace_frac(expr: str) -> str:
             out.append(needle)
             i = after
             continue
-        den, nxt = second
-        num_c = _convert_math_body(num)
-        den_c = _convert_math_body(den)
-        out.append(f"({num_c}) / ({den_c})")
+        arg2, nxt = second
+        out.append(fmt(_convert_math_body(arg1), _convert_math_body(arg2)))
         i = nxt
     return "".join(out)
 
@@ -472,7 +470,8 @@ def _convert_math_body(expr: str) -> str:
     # LaTeX 中的裸 '/' 表示行内斜线，仅 \frac{a}{b} 表示上下分式
     s = s.replace("/", "@@SLASH@@")
 
-    s = _replace_frac(s)
+    s = _replace_binary_macro(s, "frac", lambda num, den: f"({num}) / ({den})")
+    s = _replace_binary_macro(s, "binom", lambda top, bot: f"binom({top}, {bot})")
     s = re.sub(r"\\(mathcal|mathbb|mathbf)\s+([A-Za-z])", lambda m: f"\\{m[1]}{{{m[2]}}}", s)
     for macro, wrapper in (("mathcal", "cal"), ("mathbb", "bb"), ("mathbf", "bold"), ("sqrt", "sqrt"), ("overline", "overline"), ("hat", "hat"), ("tilde", "tilde")):
         s = _replace_unary_macro(s, macro, wrapper)
@@ -518,7 +517,7 @@ def escape_typst_text(text: str) -> str:
     text = text.replace("\\n", "")
     out: list[str] = []
     for ch in text:
-        if ch in ("\\", "#", "*", "_", "`", "$", "<", ">", "@", "[", "]", "~"):
+        if ch in ("\\", "#", "*", "_", "`", "$", "<", ">", "@", "[", "]", "~", ";"):
             out.append("\\" + ch)
         else:
             out.append(ch)
@@ -1668,7 +1667,8 @@ def _render_code_block(code_lines: list[str], lang: str, doc_lang: str = "zh") -
                 break
     elif norm_lang in ("csharp", "cs") and content_lines:
         first = content_lines[0].strip()
-        for prefix in ("// 文件：", "// 文件:", "// 源码：", "// 源码:", "// File:", "// file:"):
+        for prefix in ("// 文件：", "// 文件:", "// 源码：", "// 源码:",
+                       "// File:", "// file:", "// Source:", "// source:"):
             if first.startswith(prefix):
                 header_label = first[len(prefix) :].strip()
                 content_lines = content_lines[1:]
