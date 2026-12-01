@@ -5,7 +5,7 @@ from pathlib import Path
 
 from ..circuit import Literal
 from ..corner_program import CornerProgram
-from . import _write_blueprint, ported_pin_filter, ported_support_hub
+from . import _write_blueprint, ported_factory_closure, ported_pin_filter, ported_pin_source, ported_support_hub
 from . import ported_leaf_packets as packet
 from ._leaf_floor import LeafFloor
 from ._leaf_layout import _graph, _wire
@@ -62,7 +62,7 @@ def models():
                                       'proof', 'skip_start'), _certificate)
 
 
-def wire(scan):
+def wire(scan, *, source_offset=0):
     """接一份真实支撑枢纽，共用预检和 S 端口用作 Pin 请求的优先门控。"""
     bp, interface = orient(scan)
     interface['inputs']['scan_request'] = interface['inputs'].pop('filter_request')
@@ -71,12 +71,14 @@ def wire(scan):
     parts = {'scan': (bp, interface)}
     for groups in ordered_map(_build_part, models()):
         parts.update({name: orient(part) for name, (part, _) in groups.items()})
-    locations = {'scan': (0, 0), 'request': (15, 18), 'returns': (16, -3), 'certificate': (11, 18)}
+    locations = {'scan': (0, 0), 'request': (15 + source_offset, 18),
+                 'returns': (16 + source_offset, -3), 'certificate': (11, 18)}
     placed = {name: (*part, locations[name]) for name, part in parts.items()}
     fields = {name for _, report in parts.values() for name in report['inputs']}
     _, nets = _graph(parts, fields)
+    published = {('scan', 'cap_valid'): 'cap_valid'} if source_offset else {}
     plan = {source: targets for source, targets in nets.items() if source[0] is not None or len(targets) > 1}
-    bp, report = trim_unused_wires(*_wire(placed, plan, {}, (-4, -5, 44, 22), LeafFloor, blank_cost=2,
+    bp, report = trim_unused_wires(*_wire(placed, plan, published, (-4, -5, 44 + source_offset, 23 if source_offset else 22), LeafFloor, blank_cost=2,
                                           route_attempts=48, retries=5,
                                           priority=(('request', 'scan_request'), ('scan', 'scan_ready'), ('scan', 'scan_ok'))))
     replay = BatchReplay(bp, report)
@@ -86,17 +88,43 @@ def wire(scan):
     return bp, report
 
 
+def link_closure(proof, closure):
+    """以同一组原层来源行驱动闭包与图像回报。"""
+    parts = {'pin': (*orient(proof), (0, 0)), 'closure': (*orient(closure, 2), (6, 27))}
+    nets: dict[tuple[str | None, str], list[tuple[str, str]]] = {
+        ('pin', f'source{z}'): [('closure', f'row{z}')] for z in range(4)
+    }
+    nets['pin', 'cap4'] = [('closure', 'row4')]
+    nets[None, 'mode'] = [('pin', 'mode'), ('closure', 'optional_top')]
+    for name in ('chosen', 'exhausted'):
+        nets['closure', name] = [('pin', name)]
+    published = {('pin', name): name for name in ('cap4', *(f'source{z}' for z in range(4)))}
+    published.update({('closure', name): name for name in ('chosen', 'exhausted')})
+    bp, report = trim_unused_wires(*_wire(parts, nets, published, (-42, -7, 52, 64), LeafFloor, blank_cost=2,
+                                          route_attempts=64, retries=3, priority=tuple(nets)))
+    replay = BatchReplay(bp, report)
+    report.update(component='pin-source-closure-proof-wired', dependency_nodes=replay.combinational_depth())
+    return bp, report
+
+
 @compute_scope()
-def build():
+def build(*, source_rows=False, closure=False):
+    if source_rows or closure:
+        filters = ported_pin_filter.build_with_source(ported_pin_source.build())
+        scan = ported_pin_filter.link(ported_support_hub.build(), filters, source_offset=7)
+        proof = wire(scan, source_offset=7)
+        return link_closure(proof, ported_factory_closure.build()) if closure else proof
     return wire(ported_pin_filter.link(ported_support_hub.build(), ported_pin_filter.build()))
 
 
 def main():
     parser = argparse.ArgumentParser(description='生成 Pin 证书回报和共享扫描联测蓝图')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--source-rows', action='store_true', help='实接原色来源行与顶盖生成')
+    parser.add_argument('--closure', action='store_true', help='实接来源、五行闭包与共享扫描')
     args = parser.parse_args()
     try:
-        _write_blueprint(*build(), args.output)
+        _write_blueprint(*build(source_rows=args.source_rows or args.closure, closure=args.closure), args.output)
     except (OSError, ValueError) as error:
         parser.error(str(error))
 

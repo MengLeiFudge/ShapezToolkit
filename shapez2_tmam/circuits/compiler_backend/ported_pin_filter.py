@@ -6,6 +6,8 @@ from pathlib import Path
 from ..circuit import Literal
 from ..corner_program import CornerProgram
 from . import _write_blueprint
+from ._leaf_floor import LeafFloor
+from ._leaf_layout import _wire
 from .ported_assembly import _wire_corridor
 from .ported_closure_logic import _eq, _model
 from .ported_floor_overlay import wire_in_place
@@ -93,7 +95,7 @@ _PLACEMENT = {
 }
 
 
-def _assemble(pieces, placement, bounds, *, blank_cost=4):
+def _assemble(pieces, placement, bounds, *, blank_cost=4, source_rows=None):
     parts = {}
     for name, pair in pieces.items():
         turn, x, y = placement[name]
@@ -103,10 +105,25 @@ def _assemble(pieces, placement, bounds, *, blank_cost=4):
     source, interface, _ = parts['stationary']
     _omit_ports(source, interface['inputs'], ('target0',))
     nets = _signals(parts)
+    published = {}
+    if source_rows is not None:
+        parts['origin'] = (*orient(source_rows), (-7, 1))
+        for z in _LOWER:
+            row = f'source{z}'
+            nets['origin', row] = nets.pop((None, row))
+            published['origin', row] = row
+        for name in ('mask', *(f'target{z}' for z in _ROWS)):
+            nets[None, name].append(('origin', name))
     first = (*[('stationary', f'live{z}') for z in _ROWS], *[('landing', f'stationary{z}') for z in _LOWER],
              (None, 'mask'), ('descent', 'template4'),
              ('stationary', 'stationary_ok'), ('landing', 'landing_ok'))
-    bp, report = wire_in_place(parts, nets, {}, bounds, blank_cost=blank_cost, route_attempts=96, route_first=first)
+    if source_rows is None:
+        bp, report = wire_in_place(parts, nets, published, bounds, blank_cost=blank_cost, route_attempts=96,
+                                   route_first=first)
+    else:
+        priority = (*(('origin', f'source{z}') for z in _LOWER), *first)
+        bp, report = _wire(parts, nets, published, bounds, LeafFloor, blank_cost=blank_cost,
+                           route_attempts=64, retries=10, priority=priority)
     for z, name in enumerate(_REACHED):
         report['inputs'][name] = report['inputs'].pop(f'reached{z}')
     report.update(component='pin-filter-wired', request_modes={'1': 'pin_img', '2': 'pin_desc'},
@@ -117,6 +134,11 @@ def _assemble(pieces, placement, bounds, *, blank_cost=4):
 def build():
     """生成同一原色输入驱动的图像检查和递归准入电路。"""
     return _assemble(_parts(), _PLACEMENT, (-1, -1, 22, 14))
+
+
+def build_with_source(source_rows):
+    """由同一来源件直接扇出四行，省去独立筛选件的中间凹口。"""
+    return _assemble(_parts(), _PLACEMENT, (-10, -4, 25, 18), blank_cost=2, source_rows=source_rows)
 
 
 def hub_connections():
@@ -138,14 +160,14 @@ def hub_connections():
     return dict(sorted(nets.items(), key=rank))
 
 
-def link(hub, filters):
+def link(hub, filters, *, source_offset=0):
     """将两类 Pin 请求、扫描输入和返回短距端口实接到共享枢纽。"""
-    parts = {'filter': (*orient(filters), (0, 0)), 'hub': (*orient(hub, 1), (25, 6))}
+    parts = {'filter': (*orient(filters), (0, 0)), 'hub': (*orient(hub, 1), (25 + source_offset, 6))}
     nets = hub_connections()
     for (module, name) in nets:
         parts[module][1]['observe'][name] = parts[module][1]['outputs'][name]
     first = tuple((None, f's_row{z}') for z in _ROWS)
-    bp, report = wire_in_place(parts, nets, {}, (-3, -3, 44, 32), blank_cost=0.5, route_attempts=96, route_first=first)
+    bp, report = wire_in_place(parts, nets, {}, (-3, -3, 44 + source_offset, 32), blank_cost=0.5, route_attempts=96, route_first=first)
     report['component'] = 'pin-filter-hub-linked'
     pin_inputs = tuple(name for name in report['inputs'] if name.startswith(('source', 'target', 'mask', 'filter_')))
     pin_outputs = ('filter_ready', 'filter_ok')
