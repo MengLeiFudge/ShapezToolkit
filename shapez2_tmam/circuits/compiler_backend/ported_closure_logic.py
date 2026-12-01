@@ -289,9 +289,9 @@ def _support_encoders(level):
     return source, sink
 
 
-def _target_column_reader(level):
+def _target_column_reader(level, *, from_rows=False):
     def make(c, p):
-        lower, row = _bounded_row(c, p['remaining'], level)
+        lower, row = (None, p['row']) if from_rows else _bounded_row(c, p['remaining'], level)
         mark = _marker(c, row)
         at_level = _choose(c, _eq(c, mark, _CRYSTAL), Literal(level), Literal(0))
         if level == 5:
@@ -299,8 +299,9 @@ def _target_column_reader(level):
         else:
             word = c.add('VirtualStacker', mark, p['word'])
             height = _choose(c, p['height'], p['height'], at_level)
-        return {'mark': mark, 'word': word, 'height': height} | ({'remaining': lower} if level > 1 else {})
-    return _model(('remaining',) if level == 5 else ('remaining', 'word', 'height'), make)
+        return {'mark': mark, 'word': word, 'height': height} | ({'remaining': lower} if level > 1 and not from_rows else {})
+    source = 'row' if from_rows else 'remaining'
+    return _model((source,) if level == 5 else (source, 'word', 'height'), make)
 
 
 def _material_column_layer(z):

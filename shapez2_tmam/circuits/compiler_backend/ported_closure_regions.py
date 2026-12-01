@@ -118,19 +118,25 @@ def _rotate_board(bp, report, rotation):
     return dict(bp, BP=dict(bp['BP'], Entries=[entry])), layout
 
 
-def _column_read_board(level):
-    model = _target_column_reader(level)
-    inputs = {'remaining': Notch(2, 9 if level == 5 else 10, 0, 'W')}
+def _column_read_board(level, *, from_rows=False):
+    model = _target_column_reader(level, from_rows=from_rows)
+    inputs = ({'row': Notch(8, 17, 0, 'S')} if from_rows
+              else {'remaining': Notch(2, 9 if level == 5 else 10, 0, 'W')})
     outputs = {'mark': Notch(9 if level == 1 else 10, 2, 0, 'N'), 'word': Notch(17, 10, 1, 'E'),
                'height': Notch(17, 9, 0, 'E')}
     if level < 5:
         inputs.update(word=Notch(2, 10, 1, 'W'), height=Notch(2, 9, 0, 'W'))
-    if level > 1:
+    if level > 1 and not from_rows:
         outputs['remaining'] = Notch(17, 10, 0, 'E')
     profile = ((5, 1), (8, 0), (9, 2))
     lanes = tuple(profile[i % len(profile)] for i in range(len(model.lane_nets)))
-    bp, report = _layout(model, model.units(), 'Foundation_1x1', 0, 1 if level == 5 else 2, lanes,
-                         inputs, outputs, front=1, align_columns=level not in (3, 4), route_budget=425)
+    if from_rows:
+        plans = ((candidate, stride, front, aligned) for candidate in (lanes, ((4, 0), (8, 1), (11, 2)))
+                 for stride, front, aligned in ((1, 1, True), (2, 2, False), (2, 3, True), (3, 4, False)))
+        bp, report = _profile(model, 'Foundation_1x1', 0, inputs, outputs, plans)
+    else:
+        bp, report = _layout(model, model.units(), 'Foundation_1x1', 0, 1 if level == 5 else 2, lanes,
+                             inputs, outputs, front=1, align_columns=level not in (3, 4), route_budget=425)
     return _rotate_board(bp, report, 2)
 
 
@@ -155,20 +161,22 @@ def _column_check_board(z):
     return _rotate_board(bp, report, (-frame) % 4)
 
 
-def target_column():
+def target_column(*, from_rows=False):
     """读 q0 的五个原层。材料向西铺开，列判定向东合拢。"""
     start = perf_counter()
     modules, links = {}, []
     for z in range(5):
         read, check = f'm{z}', f'a{z}'
-        modules[read] = _component(*_column_read_board(z + 1), (z, 0))
+        modules[read] = _component(*_column_read_board(z + 1, from_rows=from_rows), (z, 0))
         modules[check] = _component(*_column_check_board(z), (z, 1))
         links.append((read, 'mark', check, 'mark'))
         if z:
-            links.extend((read, field, f'm{z-1}', field) for field in ('remaining', 'word', 'height'))
+            fields = ('word', 'height') if from_rows else ('remaining', 'word', 'height')
+            links.extend((read, field, f'm{z-1}', field) for field in fields)
             links.extend((f'a{z-1}', name, check, name) for name in _COLUMN_SEAMS[z])
     bp, report = _finish(modules, links, start, templates=len(modules))
-    report['inputs'] = {'target': report['inputs']['m4_remaining']}
+    inputs = report['inputs']
+    report['inputs'] = {f'row{z}': inputs[f'm{z}_row'] for z in range(5)} if from_rows else {'target': inputs['m4_remaining']}
     report['outputs'] = {name: report['outputs'][port] for name, port in
                          (('word', 'm0_word'), ('height', 'm0_height'), ('admissible', 'a4_admissible'))}
     return bp, report
