@@ -3,13 +3,19 @@
 import argparse
 from graphlib import TopologicalSorter
 from pathlib import Path
+from typing import cast
 
+from ...mari.blueprint import Wiring
 from ..circuit import Circuit
 from ..corner_program import CornerProgram
 from . import _write_blueprint
+from ._leaf_floor import LeafFloor
+from ._leaf_layout import _wire
+from .ported_auto_scan import _BITS
 from .ported_direct_root import _inputs
 from .ported_floor_overlay import trim_unused_wires, wire_in_place
 from .ported_floor_wires import orient
+from .ported_pin_enum import _timing as register_timing
 from .ported_layout import Notch, _Netlist
 from .ported_pin_filter import build as build_pin_filter, hub_connections
 from .ported_replay import BatchReplay
@@ -58,19 +64,26 @@ def _networks(parts):
     nets, published = _connections(False)
     for z in _ROWS:
         sinks = nets.pop((None, f'target{z}'))
-        nets[None, f'node_row{z}'] = [*sinks, ('addition', f'target{z}'), ('hub', f'preflight_row{z}')]
+        nets[None, f'node_row{z}'] = [*sinks, ('addition', f'target{z}')]
+        if 'hub' in parts:
+            nets[None, f'node_row{z}'].append(('hub', f'preflight_row{z}'))
         candidate = 'read', f'candidate{z}'
-        nets[candidate] = [('addition', f'candidate{z}'), ('hub', f's_row{z}')]
+        nets[candidate] = [('addition', f'candidate{z}')]
+        if 'hub' in parts:
+            nets[candidate].append(('hub', f's_row{z}'))
         published[candidate] = f's_candidate{z}'
     for q in range(4):
         published['count', f'count{q}'] = f's_count{q}'
-    nets.update({('addition', 'accepted'): [('count', 'addition')], ('hub', 's_ok'): [('count', 'support')],
-                 ('hub', 's_ready'): [('count', 'support_ready')], ('count', 's_req'): [('hub', 's_req')],
-                 ('count', 's_ready'): [('init', 'raw_ready')],
+    nets['addition', 'accepted'] = [('count', 'addition')]
+    if 'hub' in parts:
+        nets.update({('hub', 's_ok'): [('count', 'support')], ('hub', 's_ready'): [('count', 'support_ready')],
+                     ('count', 's_req'): [('hub', 's_req')]})
+    nets.update({('count', 's_ready'): [('init', 'raw_ready')],
                  (None, 's_enable'): [('count', 's_enable'), ('count', 'request_enable'), ('init', 'enable')],
                  (None, 'p2'): [('count', 'p2'), ('init', 'p2')],
                  (None, 'armed'): [('count', 'armed'), ('count', 'request_armed'), ('init', 'armed')]})
-    nets.update(hub_connections())
+    if 'hub' in parts:
+        nets.update(hub_connections())
     for module, name in nets:
         if module in ('hub', 'addition', 'filter', 'bounds', 'init') or (module, name) == ('count', 's_req'):
             report = parts[module][1]
@@ -87,6 +100,8 @@ def _rename(components):
         ('filter', 'inputs', ('filter_request', 'mask', *(f'source{z}' for z in range(4)), *(f'target{z}' for z in _ROWS))),
         ('filter', 'outputs', ('filter_ready', 'filter_ok')),
     ):
+        if part not in components:
+            continue
         prefix = 'pin' if part == 'filter' else 's'
         pins = components[part][1][side]
         for name in names:
@@ -147,12 +162,77 @@ def build():
     return _assemble(_parts(), _PLACEMENT, _FLOOR, blank_cost=1.2, route_first=first)
 
 
+def _s_registers(bp, report):
+    # 端口可能在跨板分支上。切在 A 组保持、装载和复位三个驱动汇合处。
+    wiring = Wiring(bp['BP'])
+    replay = BatchReplay(bp, report)
+    offset = len(wiring.entries)
+    registers = tuple(f'count_register{q}' for q in range(4)) + tuple(
+        f'count_state_register_{name}' for name in ('mode', 'ack'))
+    cuts = {}
+    for name in registers:
+        node = replay.outputs[name]
+        while len(replay.dependencies[node]) == 1:
+            (node,) = replay.dependencies[node]
+        if node < offset or len(replay.dependencies[node]) != 3:
+            raise ValueError(f'S 寄存器 {name} 未接到 A 组汇合线')
+        net = node - offset
+        index = next(i for i, (_, _, wires) in wiring.pins.items() if any(wiring._find(pin) == net for pin in wires))
+        cuts[f'{name}_hold'] = wiring.entries[index]
+    return cuts
+
+
+def build_s_work():
+    """导出只负责 S 枚举和追加许可的运算区，支撑扫描经外口接入。"""
+    pieces = {'addition': build_addition(), 'read': build_readout(merge_counts=True), 'bounds': build_bounds(),
+              'init': _initial_and_ready(), 'count': build_counter(True, shared=True, synchronous=True)}
+    parts = {name: (*orient(pair, _PLACEMENT[name][0]), _PLACEMENT[name][1:]) for name, pair in pieces.items()}
+    _rename(parts)
+    nets, published = _networks(parts)
+    phase_first = tuple((None, name) for name in ('p0', 'p1', 'p2', 'armed', 's_enable'))
+    bp, report = trim_unused_wires(*_wire(parts, nets, published, (13, -6, 44, 19), LeafFloor,
+                                          blank_cost=2, route_attempts=64, retries=8, priority=phase_first))
+    cuts = _s_registers(bp, report)
+    report['observe'].update(cuts)
+    report.update(component='tail-s-work-wired', feedback_cuts=tuple(cuts),
+                  clock=register_timing(bp, report | {'observe': cuts}))
+    return bp, report
+
+
+def link_s_scan(pin, s_work):
+    """将 S 与节点预检接在 Pin 闭环的同一份扫描器上。"""
+    pin = orient(pin)
+    parts = {'pin': (*pin, (0, 0)), 's': (*orient(s_work, 2), (40, 3))}
+    nets: dict[tuple[str | None, str], list[tuple[str, str]]] = {
+        ('s', 's_req'): [('pin', 's_req')], ('pin', 's_ready'): [('s', 'support_ready')],
+        ('pin', 's_ok'): [('s', 'support')],
+    }
+    published = {('s', 's_ready'): 's_ready'}
+    for z in _ROWS:
+        candidate, row = f's_candidate{z}', f'node_row{z}'
+        nets['s', candidate] = [('pin', f's_row{z}')]
+        nets[None, row] = [('s', row), ('pin', f'preflight_row{z}')]
+        published['s', candidate] = candidate
+    nets.update({(None, name): [('pin', name), ('s', name)] for name in _BITS})
+    priority = tuple(sorted(nets, key=lambda src: (src[1] != 'armed', src[0] is not None)))
+    bp, report = trim_unused_wires(*_wire(parts, nets, published, (-6, -17, 82, 64), LeafFloor,
+                                          blank_cost=0.8, route_attempts=96, retries=6, priority=priority))
+    cuts = tuple(f'{part}_{name}' for part, (_, interface, _) in parts.items() for name in interface['feedback_cuts'])
+    clock = register_timing(bp, report | {'observe': {name: report['observe'][name] for name in cuts}})
+    ticks = cast(int, clock['phase_ticks'])
+    if ticks > 3072:
+        raise ValueError(f'S 与共享扫描联装需 {ticks} 刻/相，超过整厂主时钟')
+    report.update(component='tail-s-shared-scan-linked', support_scan_copies=1, feedback_cuts=cuts, clock=clock)
+    return bp, report
+
+
 def main():
     parser = argparse.ArgumentParser(description='生成统一有线尾部搜索运算区')
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--s-work', action='store_true', help='仅导出外接共享扫描的 S 运算区')
     args = parser.parse_args()
     try:
-        _write_blueprint(*build(), args.output)
+        _write_blueprint(*(build_s_work() if args.s_work else build()), args.output)
     except (OSError, ValueError) as error:
         parser.error(str(error))
 

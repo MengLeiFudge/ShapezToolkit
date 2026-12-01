@@ -38,9 +38,15 @@ def _phase_controls(c, p):
     return dict(zip(_BANK, (reset, a_keep, a_load, b_keep, b_load), strict=True))
 
 
-def _clock():
+def _clock(*, synchronous=False):
     def calculate(c, p):
-        bank = _phase_controls(c, p)
+        bank = _phase_controls(c, p | {'enable': p['armed']}) if synchronous else _phase_controls(c, p)
+        if synchronous:
+            n = CornerProgram(c)
+            p0, p1, p2, armed = (p[name] for name in _BITS)
+            bank['a_keep'] = n.and_(armed, n.not_(n.and_(p2, n.not_(p1), p0)))
+            bank['b_keep'] = n.and_(armed, n.not_(n.and_(n.not_(p2), p1, n.not_(p0))))
+            bank['b_load'] = n.and_(bank['b_load'], p['enable'])
         return bank | {f'south_{name}': value for name, value in bank.items()} | {'step': p['step'], 'end': p['end']}
 
     model = _model((*_BITS, 'enable', 'step', 'end'), calculate)
@@ -170,10 +176,11 @@ def _place(spec, width, lanes, stride, front, aligned):
                            align_columns=aligned, route_budget=950))
 
 
-def build_counter(filtered=False, *, shared=False):
+def build_counter(filtered=False, *, shared=False, synchronous=False):
     """两组寄存器交替装载，依次提交 q3 到 q0 的进位。"""
     digit = _place(_digit(shared), 2, _LANES[3 if shared else 1], 1, 2, False)
-    clock = _place(_clock(), 2, _LANES[2], 4, 0, False)
+    stride, front = (1, 2) if synchronous else (4, 0)
+    clock = _place(_clock(synchronous=synchronous), 2, _LANES[2], stride, front, False)
     final = _place(_terminal(shared), 1, _LANES[1], 1, 0 if shared else 2, False)
     control = _place(_control(shared), 1, (*_LANES[1], (14, 2)), 3, 4, True)
     width, lanes, stride, front = (2, _LANES[2], 1, 0) if shared else (
