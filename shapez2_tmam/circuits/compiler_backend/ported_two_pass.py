@@ -1,12 +1,14 @@
 """按八相时钟先回放六槽，从成功的冻结状态发起实体提交。"""
 
 import argparse
+from functools import partial
 from pathlib import Path
 
 from ..circuit import Circuit, Literal
 from ..corner_program import CornerProgram
 from ..factory_assembly.recipe import MAX_STAGES
 from . import _write_blueprint
+from ._leaf_floor import LeafFloor
 from .ported_auto_scan import _BITS
 from .ported_closure_logic import _choose, _eq, _gate, _lt, _model
 from .ported_direct_root import _inputs
@@ -372,7 +374,7 @@ def _connections():
     return nets, published
 
 
-def build():
+def build(*, leaf_ports=False):
     """导出含一份原生组合单步的两遍控制器。"""
     parts, bounds = _components(MAX_STAGES)
     nets, published = _connections()
@@ -381,6 +383,10 @@ def build():
     for name in state:
         ref = parts[name][1]
         ref['observe'] = {'register': ref['outputs']['value']}
+    floor_factory = None
+    if leaf_ports:
+        floor_factory = partial(LeafFloor, faces={'cand_color': 3}, use_jumps=False,
+                                prefer_edge=False)
     _qualify_public(parts, nets)
     priority = ((None, 'method_done'), ('target_input', 'same'), ('publish', 'publish'), ('eligible', 'eligible'),
                 (None, 'cand_address'), (None, 'cand_opcode'), ('last', 'value'), ('length', 'value'),
@@ -389,7 +395,7 @@ def build():
         (f'field_{name}', 'matches') for name in reversed(_FIELDS)) + tuple(
         ('target_store', f'packet_{key}') for key in reversed(_CLOCKS))
     bp, report = wire_in_place(parts, nets, published, bounds, blank_cost=1, route_attempts=96,
-                               route_first=priority, check_single_input=True)
+                               route_first=priority, check_single_input=True, floor_factory=floor_factory)
     for key in _INPUTS:
         if key not in report['inputs']:
             owner = next(name for name, (_, ref, _) in parts.items() if f'{name}_{key}' in ref['inputs'])
@@ -409,9 +415,10 @@ def build():
 def main():
     parser = argparse.ArgumentParser(description='导出有线两遍验收与实体提交主控')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--leaf-ports', action='store_true', help='为板缝合装将候选颜色输入引到开放北边')
     args = parser.parse_args()
     try:
-        _write_blueprint(*build(), args.output)
+        _write_blueprint(*build(leaf_ports=args.leaf_ports), args.output)
     except (OSError, ValueError) as error:
         parser.error(str(error))
 
