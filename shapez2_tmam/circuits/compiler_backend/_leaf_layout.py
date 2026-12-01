@@ -67,10 +67,11 @@ def _distance(a, b):
     return abs(a[0] - b[0]) + abs(a[1] - b[1])
 
 
-def _pack(parts, nets, seed):
+def _pack(parts, nets, seed, *, spacing=1):
     sizes = {name: _size(part) for name, part in parts.items()}
     names = sorted(parts, key=lambda name: (-sizes[name][1], -sizes[name][0], name))
-    width = max(max(w for w, _ in sizes.values()), round(sqrt(sum((w + 1) * (h + 1) for w, h in sizes.values()))))
+    width = max(max(w for w, _ in sizes.values()),
+                round(sqrt(sum((w + spacing) * (h + spacing) for w, h in sizes.values()))))
     x = y = height = 0
     coords, shelves, lanes, adjacent = {}, defaultdict(list), defaultdict(dict), defaultdict(list)
     for (part, field), targets in nets.items():
@@ -85,10 +86,10 @@ def _pack(parts, nets, seed):
     for name in names:
         w, h = sizes[name]
         if x + w > width:
-            x, y, height = 0, y + height + 1, 0
+            x, y, height = 0, y + height + spacing, 0
         coords[name] = x, y
         shelves[w, h].append(name)
-        x += w + 1
+        x += w + spacing
         height = max(height, h)
 
     def cost(name, point, skip):
