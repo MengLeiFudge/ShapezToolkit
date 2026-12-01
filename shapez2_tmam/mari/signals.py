@@ -53,7 +53,7 @@ def merge(values: Iterable[Signal]) -> Signal:
     return result
 
 
-def decode_constant(encoded: str) -> Signal:
+def decode_constant(encoded: str, *, quadrants: int = 4, max_layers: int = shapes.MAX_LAYERS) -> Signal:
     """读取蓝图 C 字段的 SignalSerializer 编码，拒绝未知或截断配置。"""
     raw = base64.b64decode(encoded, validate=True)
     simple = {b"\x01": None, b"\x02": CONFLICT, b"\x04": 0, b"\x05": 1}
@@ -64,7 +64,7 @@ def decode_constant(encoded: str) -> Signal:
     if raw[:3] == b"\x06\x01\x01" and len(raw) >= 5:
         length = struct.unpack("<H", raw[3:5])[0]
         if len(raw) == length + 5:
-            return Shape.from_key(raw[5:].decode("ascii"))
+            return Shape.from_key(raw[5:].decode("ascii"), quadrants=quadrants, max_layers=max_layers)
     if raw[:2] == b"\x07\x01" and len(raw) == 3:
         return Color(raw[2:].decode("ascii"))
     raise ValueError(f"不支持的 Mari 信号配置：{raw.hex()}")
@@ -81,7 +81,8 @@ def describe(value: Signal) -> str | int | None:
     return value
 
 
-def operate(operation: str, inputs: tuple[Signal, ...], config: int = 0) -> tuple[Signal, ...]:
+def operate(operation: str, inputs: tuple[Signal, ...], config: int = 0, *,
+            max_layers: int = shapes.MAX_LAYERS) -> tuple[Signal, ...]:
     """执行一个门的组合方程；输入顺序与游戏端口索引一致。"""
     a = inputs[0]
     b = inputs[1] if len(inputs) > 1 else None
@@ -126,13 +127,13 @@ def operate(operation: str, inputs: tuple[Signal, ...], config: int = 0) -> tupl
     if operation == "rotate_ccw":
         return (shapes.rotate(a, -1),)
     if operation == "cut_right":
-        return (shapes.cut(a)[1],)
+        return (shapes.cut(a, max_layers=max_layers)[1],)
     if operation == "pin":
-        return (shapes.push_pin(a),)
+        return (shapes.push_pin(a, max_layers=max_layers),)
     if operation == "stack":
-        return (shapes.stack(a, b) if isinstance(b, Shape) else None,)
+        return (shapes.stack(a, b, max_layers=max_layers) if isinstance(b, Shape) else None,)
     if operation == "swap":
-        return shapes.swap_halves(a, b) if isinstance(b, Shape) else (None, None)
+        return shapes.swap_halves(a, b, max_layers=max_layers) if isinstance(b, Shape) else (None, None)
     if not isinstance(b, Color):
         return (None,)
     if operation == "paint":

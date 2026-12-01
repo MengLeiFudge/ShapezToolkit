@@ -18,6 +18,7 @@ from ..wired_module import _Board
 from . import _write_blueprint
 from ._lower import Lowering, _Value
 from ._optimize import compact, simplify_null_guards
+from ._native_placement import configured_ranker, rank_placements
 from ._signal_graph import strong_components
 from ._snapshot_router import _join
 
@@ -454,24 +455,19 @@ def _input_slots(ground, interior, x, count, used):
     return tuple(slots[:count])
 
 
-def _proposal(board, model, unit, x, y, z, turn):
-    if not 0 <= z <= 2:
-        return None
+def _unit_geometry(model, unit, turn):
     chain = unit.nodes
-    body = {(x + unit.offset(i), y, z) for i in range(len(chain))}
+    body = {(unit.offset(i), 0, 0) for i in range(len(chain))}
+    grounded = False
     for i, node in enumerate(chain):
         kind = model.gates[node].kind
         if kind in _RADIOS:
-            if z != 0:
-                return None
-            body.update((x + dx, y + dy, level) for dx in (-1, 0, 1) for dy in (-1, 0, 1) for level in range(3))
+            grounded = True
+            body.update((dx, dy, level) for dx in (-1, 0, 1) for dy in (-1, 0, 1) for level in range(3))
         elif kind == 'VirtualHalvesSwapper':
             dx, dy = _rotate(0, -1, turn)
-            body.add((x + unit.offset(i) + dx, y + dy, z))
-    if any(not board.on_ground(a, b) or p in board.occupied or board.traces.get(p) for p in body for a, b, _ in (p,)):
-        return None
-    pads = {}
-    literals = {}
+            body.add((unit.offset(i) + dx, dy, 0))
+    pins = []
     for i, node in enumerate(chain):
         gate = model.gates[node]
         for category, ports in enumerate(PORTS[gate.kind][:2]):
@@ -485,18 +481,40 @@ def _proposal(board, model, unit, x, y, z, turn):
                 side = (facing + turn) % 4
                 dx, dy = DIRECTIONS[side]
                 a, b = _rotate(a, b, turn)
-                p = x + unit.offset(i) + a + dx, y + b + dy, z + level
-                if p in body or p in pads or p in literals or p in board.occupied or not board.on_ground(*p[:2]):
-                    return None
-                wires = board.traces.get(p, {})
-                if isinstance(arg, Literal):
-                    if wires:
-                        return None
-                    literals[p] = (constant(arg.value), (side + 2) % 4)
-                elif wires.keys() - {net}:
-                    return None
-                else:
-                    pads[p] = (net, (side + 2) % 4, category == 1)
+                p = unit.offset(i) + a + dx, b + dy, level
+                pins.append((p, net, (side + 2) % 4, category == 1, arg))
+    sites = {p for p, *_ in pins}
+    if len(sites) != len(pins) or sites & body:
+        return None
+    return grounded, body, pins
+
+
+def _proposal(board, model, unit, x, y, z, turn, *, geometry=None):
+    if geometry is None:
+        geometry = _unit_geometry(model, unit, turn)
+    if geometry is None:
+        return None
+    grounded, cells, pins = geometry
+    if not 0 <= z <= 2 or grounded and z != 0:
+        return None
+    body = {(x + a, y + b, z + c) for a, b, c in cells}
+    if any(not board.on_ground(a, b) or p in board.occupied or board.traces.get(p) for p in body for a, b, _ in (p,)):
+        return None
+    pads = {}
+    literals = {}
+    for (a, b, c), net, side, sink, arg in pins:
+        p = x + a, y + b, z + c
+        if p in board.occupied or not board.on_ground(*p[:2]):
+            return None
+        wires = board.traces.get(p, {})
+        if isinstance(arg, Literal):
+            if wires:
+                return None
+            literals[p] = (constant(arg.value), side)
+        elif wires.keys() - {net}:
+            return None
+        else:
+            pads[p] = (net, side, sink)
     return body, pads, literals
 
 
@@ -648,12 +666,9 @@ class _PlacementError(ValueError):
 def _put_group(board, model, group, ideal, driven, *, rebuild=False):
     unit, _, _ = group[0]
     offsets = tuple((dy, dz) for _, dy, dz in group)
-    tracks = board.tracks
-    tx, ty, preferred_layer = ideal
+    tx, ty, _ = ideal
     xs = sorted({a - board.origin_x for a, _ in board.ground}, key=lambda x: (abs(x - tx), x))
     ys = sorted({b - board.origin_y for _, b in board.ground}, key=lambda y: (abs(y - ty), y))
-    candidates = []
-    distance = {}
     levels = range(-min(dz for _, dz in offsets), 3 - max(dz for _, dz in offsets))
     if not board.wide:
         x_sites, y_sites = xs[:9], ys[:9]
@@ -662,15 +677,36 @@ def _put_group(board, model, group, ideal, driven, *, rebuild=False):
     else:
         x_sites = [x for x in xs if x % 3 == tx % 3][:9]
         y_sites = ys[::2][:7]
+    turns = (0,) if len(unit.nodes) > 1 else (0, 1, 3, 2)
+    geometries = {turn: tuple(_unit_geometry(model, replica, turn) for replica, _, _ in group) for turn in turns}
+    scorer = configured_ranker()
+    native = rank_placements(scorer, board, group, geometries, ideal, x_sites, y_sites, levels) if scorer else None
+    if native is None:
+        count, ranked = _rank_python(board, model, group, ideal, x_sites, y_sites, levels, geometries)
+    else:
+        count, ranking = native
+        ranked = [(rank, site, _proposal(board, model, unit, *site, geometry=geometries[site[3]][0]))
+                  for rank, site in ranking]
+    return _try_group(board, model, group, ideal, driven, rebuild, count, ranked)
+
+
+def _rank_python(board, model, group, ideal, x_sites, y_sites, levels, geometries):
+    tracks = board.tracks
+    distance = {}
+    tx, ty, preferred_layer = ideal
+    unit, _, _ = group[0]
+    candidates = []
     for x in x_sites:
         for y in y_sites:
             for z in levels:
-                for turn in (0,) if len(unit.nodes) > 1 else (0, 1, 3, 2):
-                    plan = _proposal(board, model, unit, x, y, z, turn)
+                for turn, instances in geometries.items():
+                    if any(geometry is None for geometry in instances):
+                        continue
+                    plan = _proposal(board, model, unit, x, y, z, turn, geometry=instances[0])
                     if plan is None:
                         continue
-                    if any(_proposal(board, model, replica, x, y + dy, z + dz, turn) is None
-                           for replica, dy, dz in group[1:]):
+                    if any(_proposal(board, model, replica, x, y + dy, z + dz, turn, geometry=geometry) is None
+                           for (replica, dy, dz), geometry in zip(group[1:], instances[1:], strict=True)):
                         continue
                     score = 0
                     for p, (net, _, _) in plan[1].items():
@@ -693,7 +729,11 @@ def _put_group(board, model, group, ideal, driven, *, rebuild=False):
     alternatives = [c for c in ranked if c[1][2] != preferred_layer][:12]
     ranked = list(dict.fromkeys(c[1] for c in ranked[:24] + alternatives + ranked[24:]))
     geometry = {site: (rank, site, plan) for rank, site, plan in candidates}
-    ranked = [geometry[site] for site in ranked]
+    return len(candidates), [geometry[site] for site in ranked]
+
+
+def _try_group(board, model, group, ideal, driven, rebuild, count, ranked):
+    unit, _, _ = group[0]
     if rebuild:
         budgets = ((True, 4),)
     elif len(group) > 1 and len(model.outputs) == 1:
@@ -731,7 +771,7 @@ def _put_group(board, model, group, ideal, driven, *, rebuild=False):
             return best[1:]
     if len(group) == 1 and not rebuild and len(model.gates) > 50:
         return _put_group(_bare_board(board), model, group, ideal, driven, rebuild=True)
-    raise _PlacementError(f"逻辑器件 {unit.nodes} 在列 {unit.column} 无法摆放并接通，有 {len(candidates)} 个候选")
+    raise _PlacementError(f"逻辑器件 {unit.nodes} 在列 {unit.column} 无法摆放并接通，有 {count} 个候选")
 
 
 def _local_sources(wiring, index, port):

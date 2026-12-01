@@ -9,7 +9,9 @@ from random import Random
 
 from ...mari.blueprint import Wiring, _kind
 from ...mari.ports import OPERATIONS, PORTS
+from ...mari.shapes import MAX_LAYERS, Shape
 from ...mari.signals import Signal, decode_constant, merge, operate
+from ._native_batch import NativeReplay, RadioHistories, configured_replay
 from ._signal_graph import strong_components
 from .ported_assembly import _index
 
@@ -112,7 +114,15 @@ def _reverse_across_registers(group, dependencies, registers):
 class BatchReplay:
     """每批推进 1～4 信号刻，支持原生飞线、本地缓冲和无线历史。"""
 
-    def __init__(self, blueprint, report, *, seed=0, adversarial=False, feedback_cuts=(), feedback_cut_min_nodes=512):
+    def __init__(self, blueprint, report, *, seed=0, adversarial=False, feedback_cuts=(), feedback_cut_min_nodes=512,
+                 quadrants=4, max_layers=MAX_LAYERS):
+        if not isinstance(quadrants, int) or quadrants < 2 or quadrants % 2:
+            raise ValueError('回放需要正偶数个象限')
+        if not isinstance(max_layers, int) or max_layers < 1:
+            raise ValueError('回放层数必须为正整数')
+        self._quadrants, self._max_layers = quadrants, max_layers
+        self._native = None
+        self._native_api = configured_replay()
         wiring = Wiring(blueprint['BP'])
         self.inputs = {name: _index(wiring, i, p) for name, (i, p) in report['inputs'].items()}
         outputs = {**report['outputs'], **report.get('observe', {})}
@@ -147,7 +157,7 @@ class BatchReplay:
             config = 0
             args = arguments(index)
             if kind == 'ConstantSignal':
-                config = decode_constant(entry['C'])
+                config = decode_constant(entry['C'], quadrants=quadrants, max_layers=max_layers)
                 op = 'literal'
             elif kind == 'WireTransmitterReceiver':
                 if index not in shorts:
@@ -226,16 +236,83 @@ class BatchReplay:
             depths[node] = 1 + max((depths[parent] for parent in self.dependencies[node]), default=0)
         return max((depths.get(node, 0) for node in self.outputs.values()), default=0)
 
+    @property
+    def idle(self):
+        """本地缓冲是否稳定。含无线端点时仍需计入在途无线信号。"""
+        return self._native.idle() if self._native else not self._pending
+
     def batch(self, width, values):
-        if not 1 <= width <= _BATCH_MAX or values.keys() != self.inputs.keys():
-            raise ValueError('每批需有 1～4 个信号刻和全部公开输入')
-        start = self.tick
-        stop = start + width
+        """按一次游戏批更新推进 1～4 刻，逐刻返回所有公开和观察信号。"""
+        if not isinstance(width, int) or not 1 <= width <= _BATCH_MAX:
+            raise ValueError('每批需有 1～4 个信号刻')
+        return self.advance(width, values, pattern=(width,), trace=True)
+
+    def advance(self, ticks, values, *, pattern=(4, 1, 4, 1), radio=None, trace=False, outputs=None):
+        """保持输入推进多批，默认返回末刻。`trace='changes'` 记录起始值与变化偏移。"""
+        if not isinstance(trace, bool) and trace != 'changes':
+            raise ValueError('回放追踪需为布尔值或 changes')
+        if not isinstance(ticks, int) or ticks < 1 or self.tick + ticks >= 1 << 63:
+            raise ValueError('推进刻数超出范围')
+        pattern = tuple(pattern)
+        if not pattern or any(not isinstance(width, int) or not 1 <= width <= _BATCH_MAX for width in pattern):
+            raise ValueError('批长必须为 1～4 刻')
+        if values.keys() != self.inputs.keys():
+            raise ValueError('回放需要全部公开输入')
+        radio = {} if radio is None else radio
+        labels = tuple(self.outputs if outputs is None else outputs)
+        for value in (*values.values(), *radio.values()):
+            if isinstance(value, Shape) and (not 1 <= len(value.layers) <= self._max_layers
+                                             or any(len(row) != self._quadrants for row in value.layers)):
+                raise ValueError('回放信号的图形尺寸与网表不一致')
+        if self.tick == 0 and self._native is None and self._native_api:
+            self._native = NativeReplay(self._native_api, self.nodes, self.order, self.inputs, self.outputs,
+                                        self._quadrants, self._max_layers)
+            for channel, events in self.radio.items():
+                for slot, event in events.items():
+                    self._native.send(channel, slot, event)
+            self.radio = RadioHistories(self._native)
+        if self._native:
+            result = self._native.run(self.tick, ticks, pattern, values, labels, radio, trace)
+            self.tick += ticks
+            return result
+        return self._advance_python(ticks, values, pattern, radio, trace, labels)
+
+    def _advance_python(self, ticks, values, pattern, radio, trace, labels):
         external = {i: values[name] for name, i in self.inputs.items()}
-        self._update_batch(start, stop, external)
-        self.tick = stop
-        return [{name: external[idx] if idx in external else self.memory[idx][tick % _BATCH_MAX][0]
-                 for name, idx in self.outputs.items()} for tick in range(start, stop)]
+        points = [(name, self.outputs[name]) for name in labels]
+        start = self.tick
+        stop = start + ticks
+        phase = 0
+        cycle = sum(pattern)
+        rows = []
+        changes = trace == 'changes'
+        wired = not (self._radio_rx or self._radio_tx or radio)
+        unchanged = external == self._external
+
+        def sample(tick):
+            return {name: external[idx] if idx in external else self.memory[idx][tick % _BATCH_MAX][0]
+                    for name, idx in points}
+
+        while self.tick < stop:
+            if wired and unchanged and self.idle and (not trace or changes and rows):
+                self.tick += (stop - self.tick - 1) // cycle * cycle
+            width = min(pattern[phase], stop - self.tick)
+            end = self.tick + width
+            for channel, value in radio.items():
+                for tick in range(self.tick, end):
+                    self.radio[channel][tick % (2 * _RADIO_DELAY)] = tick, value
+            self._update_batch(self.tick, end, external)
+            if changes:
+                for tick in range(self.tick, end):
+                    values_at_tick = sample(tick)
+                    if not rows or rows[-1][1] != values_at_tick:
+                        rows.append((tick - start, values_at_tick))
+            elif trace:
+                rows.extend(sample(tick) for tick in range(self.tick, end))
+            self.tick = end
+            unchanged = True
+            phase = (phase + 1) % len(pattern)
+        return rows if trace else sample(stop - 1)
 
     def _update_batch(self, start, stop, external):
         # 四个缓冲槽都没变化时，读者的结果与批长、槽位和更新顺序无关。
@@ -271,7 +348,7 @@ class BatchReplay:
 
                     signals = tuple(merge(read(src, port) for src, port in arg) for arg in args)
                     result = signals if op in ('merge', 'radio_tx') else operate(
-                        op, signals, config if isinstance(config, int) else 0)
+                        op, signals, config if isinstance(config, int) else 0, max_layers=self._max_layers)
                 slots[tick % _BATCH_MAX] = result
             changed = slots != old
             if slots.count(slots[0]) != _BATCH_MAX:

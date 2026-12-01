@@ -7,7 +7,7 @@ from itertools import count, product
 from random import Random
 
 from ...mari.blueprint import DIRECTIONS, PORTS, _kind
-from ._native_router import configured_router, search
+from ._native_router import configured_router, prepare_search, search
 
 
 _VIAS = (("Backward", 2), ("Forward", 0), ("Left", 3))
@@ -127,18 +127,7 @@ def _find_path(board, net, start, targets, facing, estimate, endpoints, pads, hi
     return point, previous
 
 
-def _path(board, net, start, targets, facing, estimate, flywire, pads, history, preferred_level):
-    if start in targets:
-        return True
-    endpoints = _short_sites(board) if flywire else None
-    route = configured_router(board)
-    if route is None:
-        result = _find_path(board, net, start, targets, facing, estimate, endpoints, pads, history, preferred_level)
-    else:
-        result = search(route, board, net, start, targets, pads, history, facing, flywire, preferred_level,
-                        estimate is not None, endpoints)
-    if result is None:
-        return None
+def _commit_path(board, net, start, result, endpoints):
     point, previous = result
 
     if endpoints is not None:
@@ -245,12 +234,19 @@ def _join(board, net, site, tree, *, direct=False, flywire=False, protect_pads=F
 
         estimate = distance_to_box
 
+    if site in tree:
+        return True
+    endpoints = _short_sites(board) if flywire else None
+    route = configured_router(board)
+    prepared = (None if route is None else
+                prepare_search(route, board, net, site, tree, pads, history, preferred_level, direct, endpoints))
     for direction in range(4):
-        result = _path(board, net, site, tree, direction, estimate, flywire, pads, history, preferred_level)
+        result = (_find_path(board, net, site, tree, direction, estimate, endpoints, pads, history, preferred_level)
+                  if prepared is None else search(prepared, direction))
         # 换方向只改变同代价的选路顺序，搜索穷尽后无需重试。
         if result is None:
             return False
-        if result:
+        if _commit_path(board, net, site, result, endpoints):
             return True
     return False
 

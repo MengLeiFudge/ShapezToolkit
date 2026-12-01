@@ -70,6 +70,10 @@ class Wiring:
 
     def _connect_pins(self):
         """按相邻朝向端口合并导线；桥的两对端口分别成网。"""
+        from ..circuits.compiler_backend._native_wiring import connect_pins
+
+        if connect_pins(self, _kind):
+            return
         positions = defaultdict(list)
         terminals = []
         for i, (pi, entry) in enumerate(self.entries):

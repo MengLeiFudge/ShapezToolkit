@@ -1,16 +1,17 @@
 """向可选的 Rust 寻路器提供板面快照，返回原路由器可复核的路径。"""
 
 from array import array
-from ctypes import CDLL, POINTER, Structure, byref, c_bool, c_int32, c_size_t, c_uint32
-from functools import cache
-from os import environ
+from ctypes import POINTER, Structure, byref, c_bool, c_int32, c_size_t, c_uint32, c_void_p, memmove, sizeof
+from functools import cache, lru_cache
+from threading import local
+from weakref import finalize
 
 from ...mari.blueprint import DIRECTIONS
+from ._native_library import native_library
 
 _BLOCKED, _OWN, _OTHER, _MULTIPLE, _PAD, _GOAL = (1 << n for n in range(6))
 _SOLID = 1 << 18
 _MARGIN = 2  # 凹口飞线端点可能在板内坐标的边界外。
-_ENV = 'SHAPEZ_ROUTER_LIBRARY'
 _I32 = POINTER(c_int32)
 _U32 = POINTER(c_uint32)
 _VIAS = (('Backward', 2), ('Forward', 0), ('Left', 3))
@@ -22,21 +23,33 @@ class _Request(Structure):
 
 
 @cache
-def _load(path):
-    route = CDLL(path).shapez_route_v1
-    route.argtypes = (POINTER(_Request), _U32, _U32, _U32, _I32)
+def _load(library):
+    if not hasattr(library, 'shapez_route_v1'):
+        return None
+    route = library.shapez_route_v1
+    args = (POINTER(_Request), _U32, _U32, _U32, _I32)
+    route.argtypes = args
     route.restype = c_size_t
-    return route
+    if not hasattr(library, 'shapez_route_workspace'):
+        return route, None, None
+    route = library.shapez_route_workspace
+    route.argtypes = (c_void_p, *args)
+    route.restype = c_size_t
+    new, free = library.shapez_router_new, library.shapez_router_free
+    new.argtypes, new.restype = (c_size_t,), c_void_p
+    free.argtypes, free.restype = (c_void_p,), None
+    return route, new, free
 
 
 def configured_router(board):
-    path = environ.get(_ENV)
-    if path and board.ground is not None and getattr(board, 'route_budget', None) is not None:
-        return _load(path)
+    if board.ground is not None and getattr(board, 'route_budget', None) is not None:
+        library = native_library()
+        if _load(library):
+            return library
     return None
 
 
-@cache
+@lru_cache(maxsize=32)
 def _ground(ground, ox, oy):
     width = max(x for x, _ in ground) - ox + 1 + 2 * _MARGIN
     height = max(y for _, y in ground) - oy + 1 + 2 * _MARGIN
@@ -47,20 +60,53 @@ def _ground(ground, ox, oy):
     return width, height, cells
 
 
-def search(route, board, net, start, targets, pads, history, facing, flywire, preferred, heuristic, endpoints):
-    width, height, ground = _ground(board.ground, board.origin_x, board.origin_y)
-    cells = ground[:]
-    count = len(cells)
-    buffer = c_uint32 * count
-    penalties = buffer()
+class RouterWorkspace:
+    def __init__(self, api, ground):
+        self.route, new, free = api
+        self.handle = None if new is None else new(len(ground))
+        if free is not None:
+            finalize(self, free, self.handle)
+        self.ground = (c_uint32 * len(ground)).from_buffer(ground)
+        self.cells = (c_uint32 * len(ground))()
+        self.penalties = (c_uint32 * len(ground))()
+        self.penalized = []
+        self.output = (c_uint32 * (len(ground) * 3))()
+
+    def restore(self):
+        memmove(self.cells, self.ground, sizeof(self.cells))
+        for index in self.penalized:
+            self.penalties[index] = 0
+        self.penalized.clear()
+
+    def search(self, request, bounds):
+        args = (byref(request), self.cells, self.penalties, self.output, bounds)
+        return self.route(*args) if self.handle is None else self.route(self.handle, *args)
+
+
+_workspaces = local()
+
+
+def _create_workspace(library, ground, ox, oy):
+    width, height, cells = _ground(ground, ox, oy)
+    return width, height, RouterWorkspace(_load(library), cells)
+
+
+def _workspace(library, ground, ox, oy):
+    lookup = getattr(_workspaces, 'lookup', None)
+    if lookup is None:
+        lookup = lru_cache(maxsize=32)(_create_workspace)
+        _workspaces.lookup = lookup
+    return lookup(library, ground, ox, oy)
+
+
+def prepare_search(route, board, net, start, targets, pads, history, preferred, heuristic, endpoints):
+    width, height, workspace = _workspace(route, board.ground, board.origin_x, board.origin_y)
+    workspace.restore()
+    cells = workspace.cells
 
     def index(site):
         x, y, z = site
         return ((y + _MARGIN) * width + x + _MARGIN) * 3 + z
-
-    def site(i):
-        y, x = divmod(i // 3, width)
-        return x - _MARGIN, y - _MARGIN, i % 3
 
     for p in board.occupied:
         cells[index(p)] |= _BLOCKED | _SOLID
@@ -80,19 +126,32 @@ def search(route, board, net, start, targets, pads, history, facing, flywire, pr
             for x, y, z, turn in points:
                 cells[index((x, y, z))] |= 1 << (side + turn)
     for p, cost in history.items():
-        penalties[index(p)] = cost
+        i = index(p)
+        workspace.penalties[i] = cost
+        workspace.penalized.append(i)
     for p in targets:
         cells[index(p)] |= _GOAL
 
     xs, ys, levels = zip(*targets, strict=True)
     bounds = (c_int32 * 6)(min(xs) + _MARGIN, min(ys) + _MARGIN, min(levels),
                            max(xs) + _MARGIN, max(ys) + _MARGIN, max(levels))
-    request = _Request(width, height, index(start), facing, board.route_budget,
-                       -1 if preferred is None else preferred, flywire, heuristic)
-    output = (c_uint32 * (count * 3))()
-    size = route(byref(request), buffer.from_buffer(cells), penalties, output, bounds)
+    request = _Request(width, height, index(start), 0, board.route_budget,
+                       -1 if preferred is None else preferred, endpoints is not None, heuristic)
+    return workspace, request, bounds, start
+
+
+def search(prepared, facing):
+    workspace, request, bounds, start = prepared
+    request.facing = facing
+    size = workspace.search(request, bounds)
     if not size:
         return None
+    output = workspace.output
+
+    def site(i):
+        y, x = divmod(i // 3, request.width)
+        return x - _MARGIN, y - _MARGIN, i % 3
+
     previous: dict[tuple, tuple | None] = {start: None}
     for i in range(0, size, 3):
         point, origin, edge = site(output[i]), site(output[i + 1]), output[i + 2]

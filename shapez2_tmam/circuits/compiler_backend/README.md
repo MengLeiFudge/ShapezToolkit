@@ -28,21 +28,22 @@ python -m shapez2_tmam.circuits.compiler_backend append_five --channel-base 1700
 
 飞线把两端纳入本地信号图。用飞线替换前馈中转时须按最终接线重算保持期。固定折叠的状态和计算模块依赖各方向 12 个信号刻的无线延迟，替换它们的往返链路需要重新设计状态推进与采样时序。[本地更新顺序与无线延迟](../../docs/proofs/08-circuits.md#s08-05)
 
-## 可选的 Rust 岛内寻路
+## 单线程 Rust 布线与回放
 
-默认使用 Python 布线。可在仓库根目录构建单线程 Rust 动态库，将有界三维寻路交给它。Python 仍负责候选器件摆放、复核整条路径的占格与飞线配对，并按原生端口复查成图。
-
-Windows PowerShell 命令如下。`rustc` 须支持 Rust 2024。
+在仓库根目录编译一次即可启用。`rustc` 须支持 Rust 2024，库只依赖 Rust 标准库。Windows PowerShell 命令如下。
 
 ```powershell
-New-Item -ItemType Directory -Force .codex/tmp/pin-filters | Out-Null
-rustc --edition=2024 --crate-type cdylib -C opt-level=3 -C codegen-units=1 -C panic=abort `
-  shapez2_tmam/circuits/compiler_backend/_native_router.rs `
-  -o .codex/tmp/pin-filters/shapez_router.dll
-$env:SHAPEZ_ROUTER_LIBRARY = (Resolve-Path .codex/tmp/pin-filters/shapez_router.dll).Path
+New-Item -ItemType Directory -Force .codex/tmp | Out-Null
+rustc --edition=2024 --crate-type cdylib -C opt-level=3 -C codegen-units=1 -C panic=abort shapez2_tmam/circuits/compiler_backend/_native.rs -o .codex/tmp/shapez_native.dll
 ```
 
-在同一终端运行导出命令即可启用。用 `Remove-Item Env:SHAPEZ_ROUTER_LIBRARY` 恢复 Python 寻路。顶盖筛选整件的布局 CPU 时间实测从 14.42 秒降到 3.78 秒，两条路径导出的蓝图结构和接口相同。
+新进程依次查看 `SHAPEZ_NATIVE_LIBRARY`、旧 `SHAPEZ_ROUTER_LIBRARY` 和 `.codex/tmp/shapez_native.dll`。Linux 和 macOS 的默认文件名分别是 `libshapez_native.so` 和 `libshapez_native.dylib`。缺少可加载库时使用 Python。旧寻路库仍可用于寻路。设 `SHAPEZ_PURE_PYTHON=1` 可强制用 Python 对照。
+
+Rust 批量评分候选器件位置、复用板面与寻路工作区、连接原生端口，并逐批更新信号。Python 提交器件和路径，复核飞线配对、整条路径的占格与最终接线。重导沿用同一候选排序和原生格式。
+
+`ported_replay.BatchReplay.batch(width, values)` 按游戏批宽返回 1～4 刻的全部公开和观察信号。长信号窗可用 `advance(ticks, values, pattern=(4, 1, 4, 1))` 一次推进。默认返回末刻，`trace=True` 返回逐刻采样，`trace='changes'` 返回首刻及每次变化的 `(刻偏移, 采样)`，可用 `outputs` 指定观察口。每次调用从给定批长序列的首项开始，末批按剩余刻数截短。有线图在缓冲稳定且无无线活动时可跳过完整批长循环。
+
+回放保持 12 刻无线延迟与同刻多驱动合并。`quadrants`、`max_layers` 默认为 4 和 5，也可用 `quadrants=6, max_layers=4` 核对六象限四层网表。批处理、寻路和端口连接均在调用线程执行。重导和对抗回放按仓库约定逐项串行运行。
 
 ## 共享输入的多字段组合导出
 

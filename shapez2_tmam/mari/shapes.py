@@ -14,17 +14,18 @@ PIN = "P-"
 
 @dataclass(frozen=True)
 class Shape:
-    """保留空底层和空中间层的不可变四象限图形。"""
+    """保留空底层和空中间层的不可变图形。"""
 
     layers: tuple[tuple[str, ...], ...]
 
     @classmethod
-    def from_key(cls, key: str) -> "Shape":
-        """读取四象限五层短代码；语法检查不判断可制作性或稳定性。"""
+    def from_key(cls, key: str, *, quadrants: int = 4, max_layers: int = MAX_LAYERS) -> "Shape":
+        """按指定象限数和层数上限读取短代码；语法检查不判断可制作性或稳定性。"""
         rows = key.split(":")
-        if not 1 <= len(rows) <= MAX_LAYERS or any(len(row) != 8 for row in rows):
-            raise ValueError(f"需要四象限、1～5 层图形：{key}")
-        layers = tuple(tuple(row[q:q + 2] for q in range(0, 8, 2)) for row in rows)
+        width = 2 * quadrants
+        if quadrants < 2 or not 1 <= len(rows) <= max_layers or any(len(row) != width for row in rows):
+            raise ValueError(f"需要 {quadrants} 象限、1～{max_layers} 层图形：{key}")
+        layers = tuple(tuple(row[q:q + 2] for q in range(0, width, 2)) for row in rows)
         for layer in layers:
             for cell in layer:
                 if cell not in (EMPTY, PIN) and not (cell[0] in "CRSWc" and cell[1] in COLORS):
@@ -53,24 +54,24 @@ def _unfold(shape: Shape) -> list[_Part]:
             for q, cell in enumerate(layer) if cell != EMPTY]
 
 
-def _fold(parts: list[_Part]) -> Shape | None:
+def _fold(parts: list[_Part], quadrants: int) -> Shape | None:
     """恢复原层号；没有保留部件时返回空图形。"""
     if not parts:
         return None
-    layers = [[EMPTY] * 4 for _ in range(1 + max(p.z for p in parts))]
+    layers = [[EMPTY] * quadrants for _ in range(1 + max(p.z for p in parts))]
     for part in parts:
         layers[part.z][part.q] = part.cell
     return Shape(tuple(tuple(layer) for layer in layers))
 
 
-def _connected(a: _Part, b: _Part) -> bool:
+def _connected(a: _Part, b: _Part, quadrants: int) -> bool:
     """普通块与晶体水平粘连；垂直只连接相邻晶体；针从不粘连。"""
-    if a.z == b.z and (a.q - b.q) % 4 in (1, 3):
+    if a.z == b.z and (a.q - b.q) % quadrants in (1, quadrants - 1):
         return a.cell != PIN and b.cell != PIN
     return a.cell[0] == b.cell[0] == "c" and a.q == b.q and abs(a.z - b.z) == 1
 
 
-def _groups(parts: list[_Part]) -> list[list[_Part]]:
+def _groups(parts: list[_Part], quadrants: int) -> list[list[_Part]]:
     """保留 ShapeLogic.BuildGroups 的分组和组内遍历次序。"""
     pending = parts.copy()
     groups = []
@@ -79,7 +80,7 @@ def _groups(parts: list[_Part]) -> list[list[_Part]]:
         while True:
             added = False
             for part in pending:
-                if part not in group and any(_connected(other, part) for other in group):
+                if part not in group and any(_connected(other, part, quadrants) for other in group):
                     group.append(part)
                     added = True
             if not added:
@@ -89,25 +90,25 @@ def _groups(parts: list[_Part]) -> list[list[_Part]]:
     return groups
 
 
-def _fused(parts: list[_Part]) -> list[set[_Part]]:
+def _fused(parts: list[_Part], quadrants: int) -> list[set[_Part]]:
     """保存仅由相邻晶体组成的融合组；颜色不参与融合。"""
-    return [set(group) for group in _groups([p for p in parts if p.cell[0] == "c"])]
+    return [set(group) for group in _groups([p for p in parts if p.cell[0] == "c"], quadrants)]
 
 
-def _collapse(parts: list[_Part], fused: tuple | list[set[_Part]] = ()) -> Shape | None:
+def _collapse(parts: list[_Part], quadrants: int, max_layers: int, fused: tuple | list[set[_Part]] = ()) -> Shape | None:
     """融合删除 → 按组逐格下落及碎晶 → 截高，保持源码的结算顺序。
 
     已消失的组不阻挡其他组，其后续运动只影响动画，可从结果计算中移除。
     每次有效下落降低保留部件的层号和，或删除部件，因此循环必定终止。
     """
-    groups = _groups(parts)
+    groups = _groups(parts, quadrants)
     retained = set(parts)
     shattered = set().union(*(group for group in fused if not group <= retained))
     if shattered:
         split = []
         for group in groups:
             keep = [part for part in group if part not in shattered]
-            split.extend(_groups(keep) if len(keep) != len(group) else [group])
+            split.extend(_groups(keep, quadrants) if len(keep) != len(group) else [group])
         groups = split
     while True:
         for index, group in enumerate(groups):
@@ -119,61 +120,65 @@ def _collapse(parts: list[_Part], fused: tuple | list[set[_Part]] = ()) -> Shape
             keep = [part for part in group if part.cell[0] != "c"]
             groups.pop(index)
             # 整组下降后才删掉易碎部件并重新拆分该组；不与其他组重新合并。
-            groups.extend(_groups(keep) if len(keep) != len(group) else [group])
+            groups.extend(_groups(keep, quadrants) if len(keep) != len(group) else [group])
             break
         else:
             break
-    return _fold([p for group in groups for p in group if p.z < MAX_LAYERS])
+    return _fold([p for group in groups for p in group if p.z < max_layers], quadrants)
 
 
 def rotate(shape: Shape, turns: int = 1) -> Shape | None:
     """旋转只改变象限，不结算重力；负数表示逆时针。"""
+    quadrants = len(shape.layers[0])
     parts = _unfold(shape)
     for part in parts:
-        part.q = (part.q + turns) % 4
-    return _fold(parts)
+        part.q = (part.q + turns) % quadrants
+    return _fold(parts, quadrants)
 
 
-def cut(shape: Shape) -> tuple[Shape | None, Shape | None]:
+def cut(shape: Shape, *, max_layers: int = MAX_LAYERS) -> tuple[Shape | None, Shape | None]:
     """依次返回左半与右半；切断任一晶体会删除原融合组并结算下落。"""
+    quadrants = len(shape.layers[0])
+    half = quadrants // 2
     parts = _unfold(shape)
-    fused = _fused(parts)
+    fused = _fused(parts, quadrants)
     # 两侧各用独立部件，避免第一侧下落改变第二侧的坐标和融合信息。
-    left = _collapse([p for p in parts if p.q >= 2], fused)
+    left = _collapse([p for p in parts if p.q >= half], quadrants, max_layers, fused)
     parts = _unfold(shape)
-    right = _collapse([p for p in parts if p.q < 2], _fused(parts))
+    right = _collapse([p for p in parts if p.q < half], quadrants, max_layers, _fused(parts, quadrants))
     return left, right
 
 
-def stack(lower: Shape, upper: Shape) -> Shape | None:
-    """上料整体提高六层后结算，不预删晶体，不按下料实际高度放置。"""
+def stack(lower: Shape, upper: Shape, *, max_layers: int = MAX_LAYERS) -> Shape | None:
+    """上料整体提高层数上限加一层后结算，不预删晶体，不按下料实际高度放置。"""
     parts = _unfold(lower)
     above = _unfold(upper)
     for part in above:
-        part.z += MAX_LAYERS + 1
-    return _collapse(parts + above)
+        part.z += max_layers + 1
+    return _collapse(parts + above, len(lower.layers[0]), max_layers)
 
 
-def push_pin(shape: Shape) -> Shape | None:
-    """先截去原第五层，其余上移并补底针，再按原融合组处理顶破。"""
+def push_pin(shape: Shape, *, max_layers: int = MAX_LAYERS) -> Shape | None:
+    """先截去层数上限所在层，其余上移并补底针，再按原融合组处理顶破。"""
     parts = _unfold(shape)
-    fused = _fused(parts)
-    keep = [p for p in parts if p.z < MAX_LAYERS - 1]
+    quadrants = len(shape.layers[0])
+    fused = _fused(parts, quadrants)
+    keep = [p for p in parts if p.z < max_layers - 1]
     for part in keep:
         part.z += 1
     pins = [_Part(0, p.q, PIN) for p in keep if p.z == 1]
-    return _collapse(keep + pins, fused)
+    return _collapse(keep + pins, quadrants, max_layers, fused)
 
 
-def swap_halves(lower: Shape, upper: Shape) -> tuple[Shape | None, Shape | None]:
+def swap_halves(lower: Shape, upper: Shape, *, max_layers: int = MAX_LAYERS) -> tuple[Shape | None, Shape | None]:
     """先分别切割结算，再交叉拼接；合并两半之后没有第二次重力结算。"""
-    left_a, right_a = cut(lower)
-    left_b, right_b = cut(upper)
+    left_a, right_a = cut(lower, max_layers=max_layers)
+    left_b, right_b = cut(upper, max_layers=max_layers)
     results = []
     for first, second in ((left_b, right_a), (right_b, left_a)):
         parts = ([] if first is None else _unfold(first))
         parts += [] if second is None else _unfold(second)
-        results.append(_fold(parts))
+        results.append(_fold(parts, len(lower.layers[0])))
     return results[0], results[1]
 
 
@@ -181,11 +186,12 @@ def unstack(shape: Shape) -> tuple[Shape | None, Shape | None]:
     """信号拆层：最高层移至底层，其余保持层号，不碎晶、不结算重力。"""
     top = len(shape.layers) - 1
     parts = _unfold(shape)
-    lower = _fold([p for p in parts if p.z < top])
+    quadrants = len(shape.layers[0])
+    lower = _fold([p for p in parts if p.z < top], quadrants)
     upper = [p for p in parts if p.z == top]
     for part in upper:
         part.z = 0
-    return lower, _fold(upper)
+    return lower, _fold(upper, quadrants)
 
 
 def crystallize(shape: Shape, color: str) -> Shape:
@@ -200,7 +206,7 @@ def paint_top(shape: Shape, color: str) -> Shape | None:
     for part in parts:
         if part.z == len(shape.layers) - 1 and part.cell[0] in "CRSW":
             part.cell = part.cell[0] + color
-    return _fold(parts)
+    return _fold(parts, len(shape.layers[0]))
 
 
 def analyze(shape: Shape) -> tuple[Shape | None, str | None]:
@@ -209,4 +215,4 @@ def analyze(shape: Shape) -> tuple[Shape | None, str | None]:
     if cell == EMPTY:
         return None, None
     normalized = PIN if cell == PIN else cell[0] + "u"
-    return Shape(((normalized, EMPTY, EMPTY, EMPTY),)), None if cell == PIN else cell[1]
+    return Shape(((normalized,) + (EMPTY,) * (len(shape.layers[0]) - 1),)), None if cell == PIN else cell[1]
