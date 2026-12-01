@@ -23,6 +23,7 @@
 | [FourClosure](TMAM/FourClosure.lean) | 引理 5.1 的四列融合屏障和定理 5.1 的四象限制造闭包。`four_closure_K`、`make_four_K` 分别覆盖空间格位和带标签图形，适用于任意正高度。 |
 | [StackInverse](TMAM/StackInverse.lean) | 理论 II 定理 2.1。可控下料上的单层追加与保晶列前缀及新增组落点条件等价，适用于任意正宽度和高度。 |
 | [TailNormal](TMAM/TailNormal.lean) | 四象限尾部标准形、接地前缀与三项针数深度界，例 2.1 及四层和五层尾针见证。 |
+| [HalfFourFive](TMAM/HalfFourFive.lean) | 理论 II 定理 1.2、2.2。四象限镜像、任意高度的双角拼合、五层以内角构造与两列半形的空间及带标签制造充要条件。 |
 | [Audit](TMAM/Audit.lean) | 已有定理的独立公理检查入口 |
 
 L1a 已完成。理论 I 的无晶制造充要条件为 `crystal_free_spatialMake_iff`，适用于任意 $n,H\ge1$ 的无晶图形，右侧要求稳定且非空。`tight_constructible` 独立构造紧实带标签图形，`make_iff_spatialMake` 据此推出任意合法标签目标的可制造性等价。
@@ -42,6 +43,8 @@ L1 已完成，覆盖理论 I 的全部主定理。L1b 以 `spatialMake_implies_
 `tailForm_pin_le_column_cap` 追踪保留晶体下方的普通格来源。计数达到上限时，低部由普通格和顶针填满。`pin_clock_prefix_grounded` 给出第 0 层至尾针计数层的无晶接地前缀。若尾针数达到最高晶体层，`four_tailForm_bound_top` 用互补半形重建保留晶柱，再逐层追加其余格位，得到零尾针路线。`four_tailForm_depth_bound` 汇总理论 II 定理 3.2 的三项深度界 $b(T)$。参见[卷 01 的计数前缀证明](../docs/proofs/01-foundations.md#s01-08)。
 
 `spatialMake_four_last_append` 分离末次顶针与之后的追加段。它只合并末次顶针之后的旋转。`ex21_strict_gap` 由此证明例 2.1 在任意 $H\ge3$ 下属于 $\mathcal{K}\cap\mathcal{A}$ 且不可制造。`witness4l_make`、`witness5l_make` 分别在内核重放一针与两针制造树。两个零针排除定理逐列枚举保晶前缀，检查新增组下挡与两半可控性。
+
+理论 II 的 `four_half_make_iff_le5` 刻画四象限前半面上非空且至多五层的目标。必要性来自四象限支撑闭包和规则 A。充分性分别构造两个主列与各自朝外的无晶助手，再通过旋转、交换和切割拼合。单列配方按晶体下空隙的落点分支，分别使用辅助晶体或一次顶针释放；内核重放并检查全部符合规则 A 的非空列。`four_suspended_columns_le5` 给出悬空落点的精确清单，四层一列、五层八列，更低高度为空。`make_four_half_iff_le5` 将同一判据提升到带标签目标。
 
 ## 合作研究笔记
 
@@ -80,6 +83,7 @@ everain 的 `8q8l` 目标稳定可制造，但每棵合法制造树都有某个�
 | L1a（完成） | 结算与机器不变量、支撑定理、紧实多色构造和标签提升。物理入口采用任意 $n,H\ge1$。 |
 | L1b（完成） | 规则 A 的制造树归纳、`C–P–C` 排除、融合屏障与四象限闭包。 |
 | L2a（完成） | 逆堆叠充要条件、四象限尾部标准形、接地前缀和深度界 $b(T)$，例 2.1 与四层、五层见证的制造及零针排除。 |
+| L2b（完成） | 四象限四、五层标准半形充要判据及标签提升。 |
 | L2 | 第 II 篇 `4q4l`、`4q5l` 及任意高度 `Solver4`。形式化强制保晶前缀闭包和逆推的可靠性、完备性与终止性。 |
 | L3 | 第 III、IV 篇 `6q4l`、`6q5l`。以三列释放、双向失败域的证书或严格排除、稳定与失稳两类起点及紧确尾针界为接口。 |
 | L4 | 第 V–VII 篇的任意象限与任意高度结果。包括单象限、奇数 $n=2k+1$ 不等分、精确上料商、半切及联合闭包，保留宽图失稳前驱。 |

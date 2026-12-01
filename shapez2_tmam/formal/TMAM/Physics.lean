@@ -2113,14 +2113,15 @@ theorem collapse_relabel (shift : ColumnRelabel c.n) (a b : Raw c.n Role) (heigh
     collapse c .empty id b height [] z (shift.forward q) = collapse c .empty id a height [] z q :=
   shift.select_map a b height roles ⟨z.val, q⟩
 
-/-- Relabeling preserves whether the fusion component of a site meets a given layer. -/
-theorem fusion_touches_relabel (shift : ColumnRelabel n) (a b : Raw n Role) (H layer : Nat)
-    (roles : ∀ p, b (shift.site p) = a p) (p : Site n) :
-    ((fusionGroups b H).filter (fun g => g.any (·.z == layer))).any (·.contains (shift.site p)) =
-      ((fusionGroups a H).filter (fun g => g.any (·.z == layer))).any (·.contains p) := by
+private theorem fusion_filter_relabel (shift : ColumnRelabel n) (a b : Raw n Role) (H : Nat)
+    (roles : ∀ p, b (shift.site p) = a p) (keepA keepB : Site n → Bool)
+    (keeps : ∀ p, keepB (shift.site p) = keepA p) (p : Site n) :
+    ((fusionGroups b H).filter (fun g => g.any keepB)).any (·.contains (shift.site p)) =
+      ((fusionGroups a H).filter (fun g => g.any keepA)).any (·.contains p) := by
   have forward (x y : Raw n Role) (shift : ColumnRelabel n) (maps : ∀ p, y (shift.site p) = x p)
-      (seed : Site n) (hit : ((fusionGroups x H).filter (fun g => g.any (·.z == layer))).any (·.contains seed) = true) :
-      ((fusionGroups y H).filter (fun g => g.any (·.z == layer))).any (·.contains (shift.site seed)) = true := by
+      (left right : Site n → Bool) (keep : ∀ p, right (shift.site p) = left p)
+      (seed : Site n) (hit : ((fusionGroups x H).filter (fun g => g.any left)).any (·.contains seed) = true) :
+      ((fusionGroups y H).filter (fun g => g.any right)).any (·.contains (shift.site seed)) = true := by
     obtain ⟨g, hg, inside⟩ := List.any_eq_true.mp hit
     obtain ⟨inFusion, onLayer⟩ := List.mem_filter.mp hg
     let crystals (raw : Raw n Role) := (sites n H).filter (fun p => raw p == .C)
@@ -2138,12 +2139,30 @@ theorem fusion_touches_relabel (shift : ColumnRelabel n) (a b : Raw n Role) (H l
     obtain ⟨v, hv, related⟩ := shift.components_map domain edges (symmetric y) inFusion
     obtain ⟨s, hs, level⟩ := List.any_eq_true.mp onLayer
     exact List.any_eq_true.mpr ⟨v, List.mem_filter.mpr ⟨hv, List.any_eq_true.mpr
-      ⟨shift.site s, (related s).mpr hs, level⟩⟩, by simpa using (related seed).mpr (by simpa using inside)⟩
+      ⟨shift.site s, (related s).mpr hs, (keep s).trans level⟩⟩,
+      by simpa using (related seed).mpr (by simpa using inside)⟩
   apply Bool.eq_iff_iff.mpr
   constructor
   · intro seen
     have back (p : Site n) : a (shift.symm.site p) = b p := by rw [← roles, shift.site_right]
-    simpa only [shift.site_left] using forward b a shift.symm back (shift.site p) seen
-  · exact forward a b shift roles p
+    have backKeep (p : Site n) : keepA (shift.symm.site p) = keepB p := by
+      rw [← keeps, shift.site_right]
+    simpa only [shift.site_left] using forward b a shift.symm back keepB keepA backKeep (shift.site p) seen
+  · exact forward a b shift roles keepA keepB keeps p
+
+/-- Relabeling preserves whether the fusion component of a site meets a given layer. -/
+theorem fusion_touches_relabel (shift : ColumnRelabel n) (a b : Raw n Role) (H layer : Nat)
+    (roles : ∀ p, b (shift.site p) = a p) (p : Site n) :
+    ((fusionGroups b H).filter (fun g => g.any (·.z == layer))).any (·.contains (shift.site p)) =
+      ((fusionGroups a H).filter (fun g => g.any (·.z == layer))).any (·.contains p) :=
+  fusion_filter_relabel shift a b H roles _ _ (fun _ => rfl) p
+
+theorem removeBroken_relabel (shift : ColumnRelabel n) (a b lower upper : Raw n Role) (H : Nat)
+    (roles : ∀ p, b (shift.site p) = a p) (masked : ∀ p, upper (shift.site p) = lower p) (p : Site n) :
+    removeBroken upper (fusionGroups b H) (shift.site p) = removeBroken lower (fusionGroups a H) p := by
+  have filters := fusion_filter_relabel shift a b H roles (fun p => lower p == .empty)
+    (fun p => upper p == .empty) (fun p => by rw [masked]) p
+  unfold removeBroken
+  rw [filters, masked]
 
 end TMAM

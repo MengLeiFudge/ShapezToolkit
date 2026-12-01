@@ -610,7 +610,7 @@ theorem ex21_no_positive_tail {H : Nat} (enough : 3 ≤ H) {r : Skeleton ⟨4, H
     have crystal : pin spatial y z2 q = .C := by rw [cells, ite_eq_left high]; rfl
     exact pin_ground_ordinary_excludes_level_two_crystal y z2.isLt q floor crystal
 
-private inductive WitnessPlan where
+inductive WitnessPlan where
   | seed (ordinary pins : Nat)
   | unary (op : Unary) (input : WitnessPlan)
   | binary (op : Binary) (lower upper : WitnessPlan)
@@ -635,7 +635,7 @@ private theorem checkOutput_nonempty {x y : Skeleton c} (valid : checkOutput x =
     exact ⟨Option.some.inj valid, z, q, by simpa [spatial] using material⟩
   · contradiction
 
-private def WitnessPlan.run (c : Config) : WitnessPlan → Option (Skeleton c)
+def WitnessPlan.run (c : Config) : WitnessPlan → Option (Skeleton c)
   | .seed ordinary pins => checkOutput (groundFeed c ordinary pins)
   | .unary op input => do
     let x ← input.run c
@@ -747,7 +747,7 @@ def witness5l : Skeleton ⟨4, 5, by decide, by decide⟩ := fun z q =>
   | 3, 1 | 4, 0 => .C
   | _, _ => .empty
 
-private theorem witnessPlan_matches (plan : WitnessPlan) (x : Skeleton c)
+theorem witnessPlan_matches (plan : WitnessPlan) (x : Skeleton c)
     (same : ∀ z q, ((plan.run c).map (fun grid => grid z q)) = some (x z q)) : SpatialMake x := by
   cases replay : plan.run c with
   | none =>

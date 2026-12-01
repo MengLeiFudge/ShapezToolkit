@@ -355,3 +355,15 @@ end TMAM
 #print axioms TMAM.pin_clock_prefix_grounded
 #print axioms TMAM.four_tailForm_bound_top
 #print axioms TMAM.four_tailForm_depth_bound
+#print axioms TMAM.removeBroken_relabel
+#print axioms TMAM.witnessPlan_matches
+#print axioms TMAM.spatialMake_mirror4
+#print axioms TMAM.four_half_of_corners
+#print axioms TMAM.four_admissible_gaps_le_one
+#print axioms TMAM.four_suspended_columns_le5
+#print axioms TMAM.four_simple_corner_make_le5
+#print axioms TMAM.four_pin_corner_make_le5
+#print axioms TMAM.four_half_make_iff_le5
+#print axioms TMAM.four_half_make_iff_4l
+#print axioms TMAM.four_half_make_iff_5l
+#print axioms TMAM.make_four_half_iff_le5

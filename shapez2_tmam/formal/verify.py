@@ -109,14 +109,16 @@ def verify():
     lake_exe = elan / ("lake.exe" if os.name == "nt" else "lake")
     env["LEAN_NUM_THREADS"] = "1"
 
-    def lake(*args, capture=False):
+    def lake(*args, capture=False, timeout=90):
         return subprocess.run([str(lake_exe), "--wfail", *args], cwd=ROOT, env=env, check=True,
-                              timeout=90, text=True, encoding="utf-8", capture_output=capture)
+                              timeout=timeout, text=True, encoding="utf-8", capture_output=capture)
 
     # Finish each module before requesting another so independent modules cannot build concurrently.
     for module in order:
         if module != "TMAM.Audit":
-            lake("build", f"+{module}")
+            # Kernel replay covers every admissible column at heights one through five.
+            timeout = 900 if module == "TMAM.HalfFourFive" else 90
+            lake("build", f"+{module}", timeout=timeout)
     lake("build")
     output = lake("env", "lean", "-j", "1", "TMAM/Audit.lean", capture=True).stdout
     print(output, end="", flush=True)
