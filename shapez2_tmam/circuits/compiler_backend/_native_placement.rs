@@ -54,9 +54,9 @@ pub unsafe extern "C" fn shapez_rank_placements(
     let footprint = unsafe { slice::from_raw_parts(footprint, req.turns[4]) };
     let tracks = unsafe { slice::from_raw_parts(tracks, req.tracks_count) };
     let score = |xs: &[i32]| score_candidates(req, xs, ys, grid, footprint, tracks);
-    // 引脚距离评分随候选数和已布线点数增加。小批次留在调用线程。
+    // 按候选平面坐标和引脚线点数估算工作量，小批次留在调用线程以摊销线程启动成本。
     let distance_work = xs.len() * ys.len() * tracks.len();
-    let mut candidates = if distance_work >= 12_000 {
+    let mut candidates = if distance_work >= 1_000_000 {
         ordered_chunks(xs, score).into_iter().flatten().collect()
     } else {
         score(xs)

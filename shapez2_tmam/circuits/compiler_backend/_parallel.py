@@ -108,7 +108,7 @@ def budget():
                    for number, mask in core.masks if number == group.group and mask & allowed.value]
     # 子池已有父进程限定的掩码和预算。重复保留会让每层调用进一步缩小预算。
     nested = os.environ.get('SHAPEZ_POOL_WORKER') == '1'
-    reserve = 0 if nested else max(1, (len(performance) + 4) // 5)
+    reserve = 0 if nested else max(1, len(performance) // 5)
     selected = performance[:len(performance) - reserve] if len(performance) > reserve else ()
     if not selected:
         raise RuntimeError('当前 Windows 处理器组没有可用 P 核，无法同时保留桌面余量')

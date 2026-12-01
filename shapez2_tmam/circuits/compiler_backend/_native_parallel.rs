@@ -89,7 +89,7 @@ mod windows {
             .filter(|core| core.0 == fastest && core.1 == group.group)
             .map(|core| core.2)
             .collect();
-        let reserve = masks.len().div_ceil(5).max(1);
+        let reserve = (masks.len() / 5).max(1);
         Some(
             masks
                 .iter()
