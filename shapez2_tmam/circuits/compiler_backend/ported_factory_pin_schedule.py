@@ -81,7 +81,7 @@ def wire(scan, control, *, target_entry=False):
     return bp, report
 
 
-def _close(pin, closure):
+def close_dispatch(pin, closure, *, column_offset=0):
     fields = (*_ROWS, 'closure_start')
     start = ported_pin_sample.build(fields, forward_clock=True)
     result = ported_pin_sample.build(_VERDICTS, local_clock=False)
@@ -106,8 +106,18 @@ def _close(pin, closure):
     nets.update({('sample', name): [('result', name)] for name in _BANK})
     published = {('pin', name): name for name in ('cap4', *source[:4], 'mode')}
     first = tuple(sorted(nets, key=lambda src: src[0] is not None))
-    bp, report = trim_unused_wires(*_wire(parts, nets, published, (-40, -8, 64, 65), LeafFloor,
-                                          blank_cost=1.5, route_attempts=80, retries=4, priority=first))
+    bounds, retries = (-40, -8, 64, 65), 4
+    if column_offset:
+        for name, (bp, interface, (x, y)) in tuple(parts.items()):
+            if name != 'pin':
+                parts[name] = (bp, interface, (x, y + column_offset))
+        parts['clock'] = (*orient(ported_pin_filter._side_lines(_BITS)), (1, 26))
+        for name in _BITS:
+            nets['clock', name] = nets.pop((None, name))
+        first = (('sample', 'row2'), *(('clock', name) for name in _BITS))
+        bounds, retries = (-40, -8, 86, 85), 10
+    bp, report = trim_unused_wires(*_wire(parts, nets, published, bounds, LeafFloor,
+                                          blank_cost=1.5, route_attempts=80, retries=retries, priority=first))
     cuts = tuple(f'pin_{name}' for name in pin[1]['feedback_cuts'])
     cuts += tuple(f'{part}_{name}' for part, item in (('sample', start), ('result', result))
                   for name in item[1]['observe'])
@@ -115,14 +125,17 @@ def _close(pin, closure):
     return bp, report
 
 
-@compute_scope()
-def build(*, with_s_work=False):
+def build_dispatch(*, with_s_work=False):
     filters = ported_pin_filter.build_with_source(ported_pin_source.build())
     scan = ported_pin_filter.link(ported_support_hub.build(sampled=True), filters, source_offset=7)
     dispatch = wire(scan, ported_factory_pin.build(), target_entry=with_s_work)
-    if with_s_work:
-        dispatch = link_s_scan(dispatch, build_s_work(), feed_pin_target=True)
-    bp, report = _close(dispatch, ported_factory_closure.build())
+    return link_s_scan(dispatch, build_s_work(), feed_pin_target=True) if with_s_work else dispatch
+
+
+@compute_scope()
+def build(*, with_s_work=False):
+    dispatch = build_dispatch(with_s_work=with_s_work)
+    bp, report = close_dispatch(dispatch, ported_factory_closure.build())
     if with_s_work:
         report.update(component='factory-pin-s-linked', support_scan_copies=1)
     return bp, report

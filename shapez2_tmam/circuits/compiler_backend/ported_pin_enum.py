@@ -157,7 +157,7 @@ def _synchronous_overlap(c, p):
             'b_keep': n.and_(armed, n.not_(b_write))}
 
 
-def _components():
+def _components(*, synchronous=False):
     parts = {'table': (*build_table(), (2, 1)), 'unpack': (*build_unpack(), (7, 5))}
     peel_ports = {'page': (8, 0), 'rank': (9, 0), 'selected': (10, 0), 'next': (11, 1)}
     for i in range(5):
@@ -171,11 +171,16 @@ def _components():
     phase_pins = dict(zip((*_BITS, 'enable'), (Notch(8 + i % 4, 2, i // 4, 'N') for i in range(5))))
 
     def clock(c, p):
-        fields = _overlap_controls(c, p)
+        decode = _synchronous_overlap if synchronous else _overlap_controls
+        fields = decode(c, p)
         return fields | {f'column_{name}': value for name, value in fields.items()}
 
     clocks = clock_pins | {f'column_{name}': Notch(2, y, z, 'W') for name, (y, z) in clock_pins.items()}
-    parts['phases'] = (*_place(_model((*_BITS, 'enable'), clock), width=2, inputs=phase_pins, outputs=clocks), (1, 0))
+    stride, front = (1, 1) if synchronous else (2, 2)
+    if synchronous:
+        phase_pins['enable'] = Notch(10, 2, 1, 'N')
+    parts['phases'] = (*_place(_model((*_BITS, 'enable'), clock), width=2, inputs=phase_pins, outputs=clocks,
+                               stride=stride, front=front), (1, 0))
     across = {name: Notch(17, y, z, 'E') for name, (y, z) in clock_pins.items()}
     north = {name: Notch(y, 2, z, 'N') for name, (y, z) in clock_pins.items()}
     south = {name: Notch(y, 17, z, 'S') for name, (y, z) in clock_pins.items()}
@@ -284,9 +289,29 @@ def _timing(bp, report):
                 local_feedback_flywires=len(local), local_feedback_components=sorted(len(g) for g in groups if len(g) > 1))
 
 
-def build():
+def column_register_sites(bp, report):
+    """在四列 A 组实际回授汇合线上标出采样切点。"""
+    wiring = Wiring(bp['BP'])
+    replay = BatchReplay(bp, report)
+    offset = len(wiring.entries)
+    result = {}
+    for q in _COLUMNS:
+        name = f'col{q}'
+        node = replay.outputs[name]
+        while replay.nodes[node][0] == 'merge' and len(replay.dependencies[node]) == 1:
+            (node,) = replay.dependencies[node]
+        drivers = replay.dependencies[node]
+        if node < offset or len(drivers) != 3 or any(replay.nodes[i][0] != 'if' for i in drivers):
+            raise ValueError(f'四列寄存器 {name} 未接到 A 组汇合线')
+        net = node - offset
+        index = next(i for i, (_, _, pins) in wiring.pins.items() if any(wiring._find(pin) == net for pin in pins))
+        result[f'column_register{q}'] = wiring.entries[index]
+    return result
+
+
+def build(*, synchronous=False):
     """导出四列共享查询器及外接八相位时钟接口。"""
-    parts = _components()
+    parts = _components(synchronous=synchronous)
     for q in _COLUMNS:
         report = parts[f'read{q}'][1]
         report['inputs'][f'word{q}'] = report['inputs'].pop('target')
