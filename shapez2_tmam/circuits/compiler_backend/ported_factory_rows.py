@@ -28,21 +28,18 @@ def _fanout(c, p):
     return {'q0': _gate(c, 'If', row, _ONE), **{f'q{q}': _rotate(c, row, q) for q in range(1, 4)}}
 
 
-def _upper(c, p):
-    lower, z4 = _split(c, p['word'])
-    low, z3 = _split(c, lower)
-    n = CornerProgram(c)
-    return {'low': low, 'high_crystal': n.or_(_eq(c, z4, _CRYSTAL), _eq(c, z3, _CRYSTAL)),
-            'empty3': _eq(c, z3, _EMPTY)}
-
-
 def _bound(c, p):
-    lower, z2 = _split(c, p['low'])
+    below4, z4 = _split(c, p['word'])
+    below3, z3 = _split(c, below4)
+    lower, z2 = _split(c, below3)
     z0, z1 = _split(c, lower)
     n = CornerProgram(c)
     a, b, d = (_eq(c, row, _EMPTY) for row in (z0, z1, z2))
-    room = n.or_(n.and_(a, b), n.and_(d, p['empty3']), n.and_(n.or_(a, b), n.or_(d, p['empty3'])))
-    bound = packet.call(c, 'pin_prefix', '_pin_prefix_limit', p, base_crystal=_eq(c, z0, _CRYSTAL),
+    e = _eq(c, z3, _EMPTY)
+    room = n.or_(n.and_(a, b), n.and_(d, e), n.and_(n.or_(a, b), n.or_(d, e)))
+    high_crystal = n.or_(_eq(c, z4, _CRYSTAL), _eq(c, z3, _CRYSTAL))
+    bound = packet.call(c, 'pin_prefix', '_pin_prefix_limit', p, high_crystal=high_crystal,
+                        base_crystal=_eq(c, z0, _CRYSTAL),
                         base_pin=_eq(c, z0, _PIN), crystal1=_eq(c, z1, _CRYSTAL),
                         crystal2=_eq(c, z2, _CRYSTAL), empty1=b, room=room)
     return {'bound': bound, 'possible': _lt(c, Literal(-1), bound)}
@@ -56,12 +53,12 @@ def _summary(c, p):
             'eligible': n.and_(admissible, has_crystal, *(p[f'possible{q}'] for q in _QUADRANTS))}
 
 
-def _model_tasks():
+def _model_tasks(with_bounds):
     yield 'rows', packet.part(('row',), _fanout)
-    yield 'upper', packet.part(('word',), _upper)
-    yield 'bound', packet.part(('low', 'high_crystal', 'empty3'), _bound)
-    yield 'summary', packet.part(tuple(f'{name}{q}' for name in ('admissible', 'h', 'possible') for q in _QUADRANTS),
-                                 _summary)
+    if with_bounds:
+        yield 'bound', packet.part(('word',), _bound)
+        yield 'summary', packet.part(tuple(f'{name}{q}' for name in ('admissible', 'h', 'possible') for q in _QUADRANTS),
+                                     _summary)
 
 
 def _add(parts, template, name, mapping):
@@ -72,9 +69,9 @@ def _add(parts, template, name, mapping):
         }
 
 
-def _parts():
-    templates = dict(zip(('rows', 'upper', 'bound', 'summary'),
-                         ordered_map(_build_part, _model_tasks()), strict=True))
+def _parts(*, with_bounds=True):
+    tasks = tuple(_model_tasks(with_bounds))
+    templates = dict(zip((name for name, _ in tasks), ordered_map(_build_part, tasks), strict=True))
     templates = {name: {key: orient(value[0]) for key, value in group.items()} for name, group in templates.items()}
     parts = {}
     column = {'column': orient(target_column(from_rows=True))}
@@ -84,12 +81,13 @@ def _parts():
     for q in _QUADRANTS:
         _add(parts, column, f'column{q}', {**{row: f'{row}_q{q}' for row in _ROW},
              'word': f'word{q}', 'height': f'h{q}', 'admissible': f'admissible{q}'})
-        signals = {field: f'{field}{q}' for field in ('word', 'low', 'high_crystal', 'empty3', 'bound', 'possible')}
-        _add(parts, templates['upper'], f'upper{q}', signals)
-        _add(parts, templates['bound'], f'bound{q}', signals)
-    signals = ('columns_ok', 'has_crystal', 'eligible',
-               *(f'{field}{q}' for field in ('admissible', 'h', 'possible') for q in _QUADRANTS))
-    _add(parts, templates['summary'], 'summary', {field: field for field in signals})
+        if with_bounds:
+            signals = {field: f'{field}{q}' for field in ('word', 'bound', 'possible')}
+            _add(parts, templates['bound'], f'bound{q}', signals)
+    if with_bounds:
+        signals = ('columns_ok', 'has_crystal', 'eligible',
+                   *(f'{field}{q}' for field in ('admissible', 'h', 'possible') for q in _QUADRANTS))
+        _add(parts, templates['summary'], 'summary', {field: field for field in signals})
     return parts
 
 
