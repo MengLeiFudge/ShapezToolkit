@@ -1,0 +1,5 @@
+name = "shapez-tmam"
+defaultTargets = ["TMAM"]
+
+[[lean_lib]]
+name = "TMAM"

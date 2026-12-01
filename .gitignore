@@ -32,3 +32,6 @@ Thumbs.db
 
 # 二代群文件原件与本机提取文本
 /shapez2_tmam/data/
+
+# Lean 4 形式化构建缓存
+.lake/

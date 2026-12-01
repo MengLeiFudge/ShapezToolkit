@@ -1,0 +1,72 @@
+# TMAM 的 Lean 形式化
+
+本包把 ShapezToolkit 的网格、单次重力结算和七种机器写成 Lean 4 定义。包固定使用 Lean 4.34.0，依赖工具链自带的 `Std`。定义依据为本仓库的 [physics.py](../synthesis/physics.py)、[support.py](../synthesis/support.py)、[corners.py](../synthesis/corners.py) 和[理论 I](../docs/theory/zh/01-model-and-stability.md)。奇数象限采用[理论 V 的整数分割模型](../docs/theory/zh/05-general-synthesis.md)，前侧有 $\lfloor n/2\rfloor$ 列，后侧保留其余列，交换沿原坐标拼合。`H = 1` 沿用顶层删除和按旧底层占位补针的同一规则。
+
+从仓库根目录运行验收。脚本在 Windows 上把本机 elan 目录放到子进程的 `PATH` 首位，按依赖顺序构建并重新执行公理审计。
+
+```powershell
+.\.venv\Scripts\python.exe shapez2_tmam/formal/verify.py
+```
+
+## 当前证明范围
+
+| 模块 | 内容 |
+|---|---|
+| [Core](TMAM/Core.lean) | 正象限、正高度配置，带标签网格、四态骨架、粘连边和融合边 |
+| [Reach](TMAM/Reach.lean) | 有限可达性扫描与归纳路径等价，供粘连分组和支撑图共用。 |
+| [Physics](TMAM/Physics.lean) | 最大静止组、粘连覆盖与分组互斥。结算保列、层号非升、同列严格保序，来源与落点双向唯一。保留晶体与静止格原位写回，移动块原有同层粘连随落点保留，正高度落点有实际下挡。 |
+| [Machines](TMAM/Machines.lean) | 七种机器及归纳制造规则。结晶填满有效高度内的空格与针，堆叠保留晶体来自下料原位。任意指定列的地面单针均有制造证明。逐列接地且融合组均位于切缝同一侧时，切割恰为保留侧投影。 |
+| [Erasure](TMAM/Erasure.lean) | 标签擦除与七种机器交换，带标签制造树可逐步投影为空间制造树。 |
+| [Support](TMAM/Support.lean) | 定理 3.1 的一次结算稳定性。命题 3.2 的无晶制造充要条件。制造方向逐层放置普通粘连块和独立顶针，堆叠落点由低层既有下挡确定。 |
+| [ColorLift](TMAM/ColorLift.lean) | 紧实多色图形可制造。先逐层制出带普通支架的目标列，再旋转并交换两份紧实半形。结合制造树反向赋标签，得到带标签与空间制造的双向等价。 |
+| [RuleA](TMAM/RuleA.lean) | 定理 4.1 的四条逐列性质、与单列扫描器的等价，以及带标签和空间制造树的必要条件，适用于任意 $n,H\ge1$。`cpc_not_make` 由 A2 的触地针前缀排除。 |
+| [FourClosure](TMAM/FourClosure.lean) | 引理 5.1 的四列融合屏障和定理 5.1 的四象限制造闭包。`four_closure_K`、`make_four_K` 分别覆盖空间格位和带标签图形，适用于任意正高度。 |
+| [Audit](TMAM/Audit.lean) | 已有定理的独立公理检查入口 |
+
+L1a 已完成。理论 I 的无晶制造充要条件为 `crystal_free_spatialMake_iff`，适用于任意 $n,H\ge1$ 的无晶图形，右侧要求稳定且非空。`tight_constructible` 独立构造紧实带标签图形，`make_iff_spatialMake` 据此推出任意合法标签目标的可制造性等价。
+
+L1 已完成，覆盖理论 I 的全部主定理。L1b 以 `spatialMake_implies_A`、`make_implies_A` 完成定理 4.1，以 `four_ring_fusion_barrier` 完成引理 5.1，以 `four_closure_K`、`make_four_K` 完成定理 5.1。
+
+四象限闭包沿制造树提取四类起点及堆叠、顶针、旋转尾部。切割和交换起点从相邻两列半形提取截顶站点证书，结晶起点沿单列取证，基础料不含待追踪的晶体。存活双晶屏障保护起点证书沿尾部传递。若屏障层及以上每层至多一颗晶体，则沿当前屏障晶体向上找到连续晶柱顶端，直接构造该高度以下的支撑证书。两种证书均能接回顶针结算前的静止组，从而排除首次离开 $\mathcal{K}$。参见[卷 01 的制造史证明](../docs/proofs/01-foundations.md#s01-06)。
+
+`four_pin_K_counterexample` 给出仅凭 $\mathcal{K}$ 假设时的 `4q7l` 顶针反例。该输入靠一条独立晶脊通向支撑针，顶针抬升后删去晶脊，原有悬空环仍保留。`four_pin_counterexample_not_make` 用 A3 排除该输入的可制造性。
+
+## 合作研究笔记
+
+本节引用 everain、悠木受及 `shapez2-lean` 合作者的 Markdown 说明。条目中的路径以合作仓库为根，供有权访问该仓库的读者定位。本包 Lean 源码独立编写。
+
+### 上料行为的有限测试与批次组合
+
+`FeedDAG` 先在空地面支撑语义下分析抬高的上料，抽出会下降的单层普通块和独立针，以共享列的先后关系记录依赖。悬空却静止的组最终会被截掉，仍须记录它们对上方块的遮挡。给定真实下料，先求其一次结算输出，再以这些列顶作为落点背景。
+
+节点落点由最大值与加一递推。任意背景列高向量是各坐标单柱向量的逐列最大值。按列和出现次序对齐带完整标签的新增格，便可由空背景及每列高度 $1$ 到 $H$ 的纯针柱比较恢复任意背景的结果。全称行为比较的测试数从 $(H+1)^n$ 降为 $1+nH$。比较对象是相同背景上的新增格，完整输出还保留各自背景的一次结算结果。
+
+冻结批次可用「带标签的可见新增格、饱和末端列高 $\min(H,h)$」作为组合接口。后批按末端高度续算，超高的精确层号与隐藏格标签可以丢弃。来源为 `Shapez2/Reduction/FeedDAG/README.md`、`Shapez2/Reduction/FeedDAG/Realization/BehaviorDecision.md` 和 `Shapez2/Reduction/Batch/README.md`。本仓库的对应起点是[理论 V 的精确上料分解](../docs/theory/zh/05-general-synthesis.md)。
+
+### 稳定终点的失稳制造史
+
+everain 的 `8q8l` 目标稳定可制造，但每棵合法制造树都有某个完整机器输出失稳。证明逆推的是 `ForbiddenShelf` 结构类，允许改写整棵制造树和更换上料。最后一次结算由堆叠可制纯晶上料触发。来源为 `Shapez2/Examples/Counterexamples/StableHistory.md`。
+
+本仓库已有 [6q5l 的不稳定整图 $V_3$](../docs/theory/zh/04-six-quadrants-5l.md)和 [10q6l 的不稳定真实半切](../docs/theory/zh/05-general-synthesis.md)。这两类见证确定了失稳出口的来源。`8q8l` 提供更强的制造史约束，稳定目标也要容许失稳前驱。
+
+### 堆叠包装与同余边界
+
+- `4q8l` 有数学上可由网格提取的上料 DAG，其行为类在同一容量内没有可制造代表。排除量化任意合法上料树，固定给定下料即可区分。见 `Shapez2/Examples/Batch/FourPackaging/README.md`。
+- `4q4l` 中两份可制作图形经交换取得的晶体侧挂件，可以超出连续接地支架与基础件堆叠正规形的行为代表范围。见 `Shapez2/Construction/GroundedBatch/README.md` 和 `doc/研究路线.md`。
+- 合作仓库记号 `C` 表示普通格，`c` 表示晶体。`Cc` 与 `C.` 作为上料等价，将它们分别作为下料堆上 `.C` 得到 `Cc/.C` 与 `CC`，两结果上料行为不同。顶针也可区分行为等价的代表。冻结批次的组合只能使用已证明的行为接口，顶针和堆叠下端口仍需保留精确晶体位置。见 `Shapez2/Construction/GroundedBatch/README.md`、`Shapez2/Reduction/FeedDAG/README.md` 和 `doc/研究路线.md`。
+
+### 精确图形共享与内核审计
+
+`SharedPlan` 以带完整标签的精确图形作为共享键，导出只引用更早编号的配方 DAG。检查器按编号顺序计算每个节点，在表中保存已验证图形。交换出口进入调用参数，材料相同的不同合法历史可共用一个编号。重放的可靠性是「通过检查的输出可制造」，导出保证是「合法配方导出后仍精确重放」。来源为 `Shapez2/Production/Plans/README.md`。
+
+合作工程以 `Std` 为依赖，显式执行 `#print axioms` 并审计输出。对这类证书，本包在构建后重新运行审计文件，白名单为 `propext`、`Classical.choice`、`Quot.sound`。来源为 `doc/开发指南.md` 和 `scripts/README.md`。
+
+## 里程碑
+
+| 阶段 | 目标 |
+|---|---|
+| L1a（完成） | 结算与机器不变量、支撑定理、紧实多色构造和标签提升。物理入口采用任意 $n,H\ge1$。 |
+| L1b（完成） | 规则 A 的制造树归纳、`C–P–C` 排除、融合屏障与四象限闭包。 |
+| L2 | 第 II 篇 `4q4l`、`4q5l` 及任意高度 `Solver4`。形式化强制保晶前缀闭包和逆推的可靠性、完备性与终止性。 |
+| L3 | 第 III、IV 篇 `6q4l`、`6q5l`。以三列释放、双向失败域的证书或严格排除、稳定与失稳两类起点及紧确尾针界为接口。 |
+| L4 | 第 V–VII 篇的任意象限与任意高度结果。包括单象限、奇数 $n=2k+1$ 不等分、精确上料商、半切及联合闭包，保留宽图失稳前驱。 |
