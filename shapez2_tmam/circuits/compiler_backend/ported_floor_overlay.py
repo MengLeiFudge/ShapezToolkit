@@ -134,8 +134,7 @@ class _Floor:
         pin = dict(X=x, Y=y, L=level, R=notch.rotation(kind == _RX))
         return pad, (index, *_site(pin)), pin
 
-    @staticmethod
-    def local(net, pad, start, board):
+    def local(self, net, pad, start, board):
         tree = (board.tracks(net) - board.pad_sites) | {start}
         return _join(board, net, pad, tree, direct=True, flywire=False, protect_pads=True)
 
@@ -444,9 +443,9 @@ def _measure(wiring, report):
 
 
 def wire_in_place(components, nets, published, bounds, *, blank_cost, existing_docks=False, route_attempts=21,
-                  route_first=(), check_single_input=False):
+                  route_first=(), check_single_input=False, floor_factory=None):
     """接通组件端口。以 ``(None, name)`` 作源的网从外框取公开输入。"""
-    floor = _Floor(components, bounds, blank_cost, existing_docks, route_attempts)
+    floor = (floor_factory or _Floor)(components, bounds, blank_cost, existing_docks, route_attempts)
     nets, published = nets.copy(), published.copy()
     ends = [port for sinks in nets.values() for port in sinks]
     targets = set(ends)
