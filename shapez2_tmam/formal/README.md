@@ -24,6 +24,8 @@
 | [StackInverse](TMAM/StackInverse.lean) | 理论 II 定理 2.1。可控下料上的单层追加与保晶列前缀及新增组落点条件等价，适用于任意正宽度和高度。 |
 | [TailNormal](TMAM/TailNormal.lean) | 四象限尾部标准形、接地前缀与三项针数深度界，例 2.1 及四层和五层尾针见证。 |
 | [HalfFourFive](TMAM/HalfFourFive.lean) | 理论 II 定理 1.2、2.2。四象限镜像、任意高度的双角拼合、五层以内角构造与两列半形的空间及带标签制造充要条件。 |
+| [PrefixClosure](TMAM/PrefixClosure.lean) | 保晶前缀保持规则 A。任意高度强制保晶前缀闭包及最小性，以及五层以内的零尾针切分充要判据。 |
+| [Solver4](TMAM/Solver4.lean) | 四象限五层以内的可计算逆推、空间及带标签制造性判定，以及五层见证的单针排除。 |
 | [Audit](TMAM/Audit.lean) | 已有定理的独立公理检查入口 |
 
 L1a 已完成。理论 I 的无晶制造充要条件为 `crystal_free_spatialMake_iff`，适用于任意 $n,H\ge1$ 的无晶图形，右侧要求稳定且非空。`tight_constructible` 独立构造紧实带标签图形，`make_iff_spatialMake` 据此推出任意合法标签目标的可制造性等价。
@@ -45,6 +47,10 @@ L1 已完成，覆盖理论 I 的全部主定理。L1b 以 `spatialMake_implies_
 `spatialMake_four_last_append` 分离末次顶针与之后的追加段。它只合并末次顶针之后的旋转。`ex21_strict_gap` 由此证明例 2.1 在任意 $H\ge3$ 下属于 $\mathcal{K}\cap\mathcal{A}$ 且不可制造。`witness4l_make`、`witness5l_make` 分别在内核重放一针与两针制造树。两个零针排除定理逐列枚举保晶前缀，检查新增组下挡与两半可控性。
 
 理论 II 的 `four_half_make_iff_le5` 刻画四象限前半面上非空且至多五层的目标。必要性来自四象限支撑闭包和规则 A。充分性分别构造两个主列与各自朝外的无晶助手，再通过旋转、交换和切割拼合。单列配方按晶体下空隙的落点分支，分别使用辅助晶体或一次顶针释放；内核重放并检查全部符合规则 A 的非空列。`four_suspended_columns_le5` 给出悬空落点的精确清单，四层一列、五层八列，更低高度为空。`make_four_half_iff_le5` 将同一判据提升到带标签目标。
+
+`columnPrefix_preserves_A` 将规则 A 传给保晶前缀。`zeroPin_iff_splitFeasible_le5` 将五层以内的含晶零针路线归结为两种切向下的稳定半形与可追加差额。`minimalStart_sound` 与 `minimalStart_minimal` 证明定理 3.1 的任意高度闭包。没有目标下挡的差额组必须整体保留。不稳定半形中，缺少直接组外下挡的组只能从截断较低的一列补入支撑，故最低支撑见证属于每个可行扩展。每次增长都提高四列截断高度之和，至多经历 $4H$ 次增长。`zeroPin_iff_minimalStart_le5` 将两条切向的闭包接入五层以内的含晶零针判定。
+
+`solveFour_iff_spatialMake_le5` 证明定理 2.4 的有限判定部分。算法按 `tailDepthBound` 逆推，逐步反查保晶堆叠前缀和实际顶针逆像。`decidableSpatialMake_four_le5` 与 `decidableMake_four_le5` 给出空间与带标签的可计算判定。`witness5l_no_one_pin` 通过来源保序、截高和两切向支撑反证排除单针制造树。
 
 ## 合作研究笔记
 
@@ -84,6 +90,7 @@ everain 的 `8q8l` 目标稳定可制造，但每棵合法制造树都有某个�
 | L1b（完成） | 规则 A 的制造树归纳、`C–P–C` 排除、融合屏障与四象限闭包。 |
 | L2a（完成） | 逆堆叠充要条件、四象限尾部标准形、接地前缀和深度界 $b(T)$，例 2.1 与四层、五层见证的制造及零针排除。 |
 | L2b（完成） | 四象限四、五层标准半形充要判据及标签提升。 |
+| L2c（完成） | 任意高度强制保晶前缀闭包及最小性、五层以内有限判定、五层两针见证的单针排除。 |
 | L2 | 第 II 篇 `4q4l`、`4q5l` 及任意高度 `Solver4`。形式化强制保晶前缀闭包和逆推的可靠性、完备性与终止性。 |
 | L3 | 第 III、IV 篇 `6q4l`、`6q5l`。以三列释放、双向失败域的证书或严格排除、稳定与失稳两类起点及紧确尾针界为接口。 |
 | L4 | 第 V–VII 篇的任意象限与任意高度结果。包括单象限、奇数 $n=2k+1$ 不等分、精确上料商、半切及联合闭包，保留宽图失稳前驱。 |
