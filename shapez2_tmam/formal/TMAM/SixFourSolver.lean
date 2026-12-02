@@ -578,6 +578,10 @@ theorem rootCheck6_sound_of_half
       exact joined ▸ (.binary (.swap .front) aMade bMade joinedLive)
   exact (rotate_cancel x k) ▸ rotateMade6 _ (6 - k % 6) yMade
 
+/-- A successful root check supplies a manufacturing proof. -/
+theorem rootCheck6_sound (x : Skeleton sixFour) (found : rootCheck6 x = true) : SpatialMake x :=
+  rootCheck6_sound_of_half six_four_half_sound x found
+
 /-- Each recursive edge removes a stack suffix and one pin. Root testing scans the three native seams. -/
 private def solveTail6 (x : Skeleton sixFour) : Nat → Bool
   | 0 => (stackPreds6 x).any rootCheck6

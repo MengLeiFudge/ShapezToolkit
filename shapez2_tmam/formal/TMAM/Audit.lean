@@ -818,3 +818,10 @@ end TMAM
 #print axioms TMAM.peelLeftPass_sound
 #print axioms TMAM.peelRightPass_sound
 #print axioms TMAM.bilateralB_make_of_top_pair
+#print axioms TMAM.bilateralB_make_of_top_helper
+#print axioms TMAM.bilateralB_make_of_lower_pair
+#print axioms TMAM.six_four_half_sound
+#print axioms TMAM.rootCheck6_sound
+#print axioms TMAM.sixFour_full_column_origins
+#print axioms TMAM.sixFour_cut_keeps_full_column
+#print axioms TMAM.six_four_half_spatialMake_iff_of_forbidden
