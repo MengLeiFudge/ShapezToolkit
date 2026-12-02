@@ -40,7 +40,8 @@ $env:PYTHONUTF8 = '1'
 | [SixFourStripPeel](TMAM/SixFourStripPeel.lean) | 任意宽度的单列支撑、左右剥离归纳和普通顶带构造。用跨缝地晶触发删去 `·NC·` 列的临时地晶，保留上层晶体。 |
 | [SixFourStripBranches](TMAM/SixFourStripBranches.lean) | 带左右普通柱的含晶缺口供体、跨缝删晶与整排下降。右端换成 `NNNC` 后，各级剥离后缀均接地，给出任意宽度下省去右端的区间补全。 |
 | [SixFourStripAssemble](TMAM/SixFourStripAssemble.lean) | 任意宽度条带的内部支点、辅助顶晶切割与低带下降。`strip_four_sound` 汇合命题 4.1 的四条构造，`fixed_window_inadequate` 给出所有真子区间的同宽可制造补全。 |
-| [SixFourSolver](TMAM/SixFourSolver.lean) | 一针见证、深度预算与零尾针排除。可执行逆推按三条切向检验起点，按列筛选堆叠和顶针前驱。`rootCheck6_sound` 给出根检查的可靠性，搜索的完备性仍依赖有界尾部证书。 |
+| [SixFourSolver](TMAM/SixFourSolver.lean) | 一针见证、深度预算与零尾针排除。逆推沿三条切向检验起点，并按列筛选堆叠和顶针前驱。 |
+| [SixFourRoots](TMAM/SixFourRoots.lean) | 根检查的旋转不变性与完备性、全地面来源的零针改写。统一一针界与逆推完备性归约到含顶层晶体的两针尾部。 |
 | [Audit](TMAM/Audit.lean) | 已有定理的独立公理检查入口 |
 
 L1a 已完成。理论 I 的无晶制造充要条件为 `crystal_free_spatialMake_iff`，适用于任意 $n,H\ge1$ 的无晶图形，右侧要求稳定且非空。`tight_constructible` 独立构造紧实带标签图形，`make_iff_spatialMake` 据此推出任意合法标签目标的可制造性等价。
@@ -135,6 +136,6 @@ everain 的 `8q8l` 目标稳定可制造，但每棵合法制造树都有某个�
 | L2e-2a（完成） | [02-13](../docs/proofs/02-four-quadrants.md#s02-13) 的 `HalfCB` 约化消去移动晶体并整理尾针。在保晶前像中，同一静止组下方的 `NN` 双格解释全部条件 E 失败，逆提升恢复双列 B。`spatialF_liftOrdinaryPair_of_empty_band` 也覆盖尚未结算的前态，接通 [02-12](../docs/proofs/02-four-quadrants.md#s02-12) 的同轴保留分支。两种切向的闭包给出 `four_half_make_iff_arb`、标签提升和左右普通支柱的 $S = B$。 |
 | L2e-2b（完成） | [02-14](../docs/proofs/02-four-quadrants.md#s02-14) 的半形判定在稳定的保晶尾部扩展下不变。`zeroPin_iff_minimalStart_arb` 给出任意高度的零尾针最小前缀充要条件。`solveFourArb_iff_spatialMake` 验证枚举前缀与有界前驱逆推的可靠性和完备性，并给出空间与标签制造性的 `Decidable`。 |
 | L2（完成） | 理论 II 的四、五层紧确尾针界，以及任意正高度四象限的半形判据、强制保晶前缀与制造性判定。推论 3.3 形式化为 $\mathcal{C}(4,H) = \mathcal{R}(4,H)$ 对应的求解等价。 |
-| L3a（进行中） | [理论 III](../docs/theory/zh/03-six-quadrants-4l.md) 的尾部标准形、地晶零尾针结论、引理 1.1、引理 2.1、定理 2.1 和根检查可靠性已证。[FourLayerClosure](TMAM/FourLayerClosure.lean) 给出任意宽度四层支撑闭包。理论 III §4 已完成。定理 4.1 给出四列盲区，命题 4.1 的修正四分支判据覆盖任意正跨度及带标签图形，推论 4.1 给出任意跨度的固定窗口反例。失效窗口的制造树排除及两版判据见 [SixFourStripIff](TMAM/SixFourStripIff.lean)。仅余 [SixFourSolver](TMAM/SixFourSolver.lean) 的定理 3.1 统一一针界与定理 3.2 求解等价。 |
+| L3a（进行中） | [理论 III](../docs/theory/zh/03-six-quadrants-4l.md) 的引理 1.1、引理 2.1、定理 2.1 与 §4 均已形式化。[FourLayerClosure](TMAM/FourLayerClosure.lean) 证明任意宽度的四层支撑闭包。[SixFourStripIff](TMAM/SixFourStripIff.lean) 给出任意正跨度的修正四分支判据和带标签版本，`fixed_window_inadequate` 给出任意跨度的固定窗口反例。[SixFourRoots](TMAM/SixFourRoots.lean) 完成根检查与全地面晶体来源的零针改写。定理 3.1 的统一一针界和定理 3.2 的求解等价仅余 `SixFourTwoReduce`，即把 $k=2$、$h_+=3$ 的低来源尾部从两针降至至多一针。 |
 | L3 | 第 III、IV 篇 `6q4l`、`6q5l`。以三列释放、稳定与失稳两类起点及紧确尾针界为接口。 |
 | L4 | 第 V–VII 篇的任意象限与任意高度结果。包括单象限、奇数 $n=2k+1$ 不等分、精确上料商、半切及联合闭包，保留宽图失稳前驱。 |

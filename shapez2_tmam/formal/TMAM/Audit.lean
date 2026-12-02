@@ -932,3 +932,15 @@ end TMAM
 #print axioms TMAM.spatialMake_avoids_failedStripWindow
 #print axioms TMAM.strip_four_make_iff
 #print axioms TMAM.strip_four_make_iff_labeled
+#print axioms TMAM.rootCheck6_rotate
+#print axioms TMAM.rootCheck6_implies_stableSplit6_of_crystal
+#print axioms TMAM.solveSixFour_sound
+#print axioms TMAM.rootCheck6_complete_of_sixFourRoot
+#print axioms TMAM.spatialMake_six_four_checked_tailForm
+#print axioms TMAM.tailForm_le_tailDepthBound6_of_high_crystal
+#print axioms TMAM.sixFour_zero_pin_of_all_ground_crystals
+#print axioms TMAM.sixFour_tail_budget_of_not_two_high
+#print axioms TMAM.six_4l_tail_pin_le_one_of_two_reduce
+#print axioms TMAM.six_4l_tail_pin_exact_of_two_reduce
+#print axioms TMAM.solveSixFour_iff_of_two_reduce
+#print axioms TMAM.solveSixFour_make_iff_of_two_reduce
