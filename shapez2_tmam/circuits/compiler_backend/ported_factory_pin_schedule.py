@@ -16,7 +16,7 @@ from .ported_floor_overlay import trim_unused_wires
 from .ported_floor_wires import orient
 from .ported_leaf_recipe import _build_part
 from .ported_pin_enum import _BANK, _place, _timing
-from .ported_tail_workers import build_s_work, link_s_scan
+from .ported_tail_workers import _edge_buses, build_s_work, link_s_scan
 
 _PARAMETERS = ('mode', 'mask', *(f'member{q}' for q in range(4)))
 _SOURCE = ('cap4', 'cap_valid', *(f'source{z}' for z in range(4)))
@@ -34,7 +34,7 @@ def _clock(bp, report, cuts):
     return clock
 
 
-def wire(scan, control, *, target_entry=False, tail_edge=False):
+def wire(scan, control, *, target_entry=False, tail_edge=False, common_edge=False):
     """以共享支撑扫描真实回报推进顶盖枚举和正向复查。"""
     scan = orient(scan)
     control = orient(control, 1)
@@ -73,7 +73,22 @@ def wire(scan, control, *, target_entry=False, tail_edge=False):
         for name in names:
             nets['target', name] = nets.pop((None, name), [('scan', name)])
         first = tuple(('target', name) for name in names) + tuple(src for src in first if src[1] not in names)
-    if tail_edge:
+    bounds = (-26, -22, 64, 40)
+    if common_edge:
+        # 将顶盖调度和原来分散的回报口一并移到共享扫描的东侧。
+        placed['control'] = (*control, (37, -14))
+        inlets = (
+            ('command', ('remaining_pins', 'proof_missed', 'enable'), (52, -10), 'control'),
+            ('clock', _BITS, (52, -12), None),
+            ('enum_state', ('tuple_ready', 'tuple_exhausted'), (55, -14), 'control'),
+        )
+        outlets = (
+            ('reply', ('accepted', 'exhausted', 'fault', 'skip_start'), (52, -8), 'control'),
+            ('cap', _PARAMETERS[1:], (52, -6), 'control'),
+        )
+        first = (*_edge_buses(placed, nets, published, inlets=inlets, outlets=outlets), *first)
+        bounds = (-12, -21, 62, 26)
+    elif tail_edge:
         # 尾控从西侧接余量与回溯命令，再从紧邻的板读 Pin 回报。
         commands = ('remaining_pins', 'proof_missed')
         results = ('accepted', 'exhausted', 'fault', 'skip_start')
@@ -85,7 +100,7 @@ def wire(scan, control, *, target_entry=False, tail_edge=False):
             nets.setdefault(('control', name), []).append(('results', name))
             published.pop(('control', name), None)
         first = (*(('commands', name) for name in commands), *(('control', name) for name in results), *first)
-    bp, report = trim_unused_wires(*_wire(placed, nets, published, (-26, -22, 64, 40), LeafFloor,
+    bp, report = trim_unused_wires(*_wire(placed, nets, published, bounds, LeafFloor,
                                           blank_cost=1.5, route_attempts=96, retries=4, priority=first))
     cuts = tuple(f'{part}_{name}' for part, item in (('control', control), ('scan', scan))
                  for name in item[1]['feedback_cuts'])
@@ -142,12 +157,16 @@ def close_dispatch(pin, closure, *, column_offset=0, tail_edge=False):
     return bp, report
 
 
-def build_dispatch(*, with_s_work=False, tail_edge=False, node_edge=False):
+def build_dispatch(*, with_s_work=False, tail_edge=False, node_edge=False, common_edge=False):
+    """生成闭包前的 Pin 调度；东侧共边布局同时装入 S 运算区。"""
     filters = ported_pin_filter.build_with_source(ported_pin_source.build())
     scan = ported_pin_filter.link(ported_support_hub.build(sampled=True), filters, source_offset=7)
-    dispatch = wire(scan, ported_factory_pin.build(), target_entry=with_s_work, tail_edge=tail_edge)
+    with_s_work = with_s_work or common_edge
+    dispatch = wire(scan, ported_factory_pin.build(), target_entry=with_s_work,
+                    tail_edge=tail_edge, common_edge=common_edge)
     if with_s_work:
-        return link_s_scan(dispatch, build_s_work(), feed_pin_target=True, node_edge=node_edge)
+        return link_s_scan(dispatch, build_s_work(), feed_pin_target=True,
+                           node_edge=node_edge, common_edge=common_edge)
     return dispatch
 
 

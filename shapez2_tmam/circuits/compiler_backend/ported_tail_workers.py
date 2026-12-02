@@ -203,10 +203,35 @@ def build_s_work():
     return bp, report
 
 
-def link_s_scan(pin, s_work, *, feed_pin_target=False, node_edge=False):
+def _edge_buses(parts, nets, published, *, inlets, outlets):
+    """把跨区接口排成朝东的板缝，保留原信号的内部消费者。"""
+    first = []
+    for board, fields, xy, default_sink in inlets:
+        parts[board] = (*orient(_side_lines(fields), 2), xy)
+        for name in fields:
+            source = (board, name)
+            sinks = nets.pop((None, name), None)
+            if sinks is None:
+                if default_sink is None:
+                    raise ValueError(f'东侧入口 {name} 缺少内部接线')
+                sinks = [(default_sink, name)]
+            nets[source] = sinks
+            first.append(source)
+    for board, fields, xy, producer in outlets:
+        parts[board] = (*orient(_side_lines(fields)), xy)
+        for name in fields:
+            origin = (producer, name)
+            nets.setdefault(origin, []).append((board, name))
+            published.pop(origin, None)
+            first.append(origin)
+    return tuple(first)
+
+
+def link_s_scan(pin, s_work, *, feed_pin_target=False, node_edge=False, common_edge=False):
     """将 S 与节点预检接在 Pin 的共享扫描器上，可从同一候选驱动 Pin。"""
     pin = orient(pin)
-    parts = {'pin': (*pin, (0, 0)), 's': (*orient(s_work, 2), (40, 3))}
+    s_turn, s_position = (0, (51, 21)) if common_edge else (2, (40, 3))
+    parts = {'pin': (*pin, (0, 0)), 's': (*orient(s_work, s_turn), s_position)}
     nets: dict[tuple[str | None, str], list[tuple[str, str]]] = {
         ('s', 's_req'): [('pin', 's_req')], ('pin', 's_ready'): [('s', 'support_ready')],
         ('pin', 's_ok'): [('s', 'support')],
@@ -221,7 +246,24 @@ def link_s_scan(pin, s_work, *, feed_pin_target=False, node_edge=False):
         published['s', candidate] = candidate
     nets.update({(None, name): [('pin', name), ('s', name)] for name in _BITS})
     priority = tuple(sorted(nets, key=lambda src: (src[1] != 'armed', src[0] is not None)))
-    if node_edge:
+    bounds = (-6, -17, 82, 64)
+    if common_edge:
+        # S 和共享扫描面对面，阶段回报走同一个东侧贴靠边。
+        inlets = (
+            ('node', tuple(f'node_row{z}' for z in _ROWS), (79, 30), None),
+            ('commands', ('s_enable', 's_advance'), (79, 25), 's'),
+            ('phase', _BITS, (79, 9), None),
+            ('preflight', ('preflight_req',), (79, 12), 'pin'),
+        )
+        outlets = (
+            ('verdict', ('preflight_ok', 'preflight_ready', 'support_fault'), (79, 15), 'pin'),
+            ('candidate', tuple(f's_candidate{z}' for z in _ROWS), (79, 35), 's'),
+            ('status', ('s_ready', 's_exhausted', *(f's_count{q}' for q in range(4))), (79, 21), 's'),
+        )
+        first = _edge_buses(parts, nets, published, inlets=inlets, outlets=outlets)
+        priority = (('s', 's_req'), ('pin', 's_ready'), ('pin', 's_ok'), *first)
+        bounds = (-6, -10, 87, 58)
+    elif node_edge:
         # 节点行和 S 步进从相对的板缝接入，各自保留独立通道。
         rows = tuple(f'node_row{z}' for z in _ROWS)
         commands = ('s_enable', 's_advance')
@@ -233,7 +275,7 @@ def link_s_scan(pin, s_work, *, feed_pin_target=False, node_edge=False):
             nets['step', name] = nets.pop((None, name), [('s', name)])
         priority = (*(('node', name) for name in rows), *(('step', name) for name in commands),
                     *(src for src in priority if src[1] not in (*rows, *commands)))
-    bp, report = trim_unused_wires(*_wire(parts, nets, published, (-6, -17, 82, 64), LeafFloor,
+    bp, report = trim_unused_wires(*_wire(parts, nets, published, bounds, LeafFloor,
                                           blank_cost=0.8, route_attempts=96, retries=6, priority=priority))
     cuts = tuple(f'{part}_{name}' for part in ('pin', 's') for name in parts[part][1]['feedback_cuts'])
     clock = register_timing(bp, report | {'observe': {name: report['observe'][name] for name in cuts}})
