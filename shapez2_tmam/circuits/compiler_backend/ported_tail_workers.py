@@ -168,8 +168,11 @@ def _s_registers(bp, report):
     wiring = Wiring(bp['BP'])
     replay = BatchReplay(bp, report)
     offset = len(wiring.entries)
-    registers = tuple(f'count_register{q}' for q in range(4)) + tuple(
-        f'count_state_register_{name}' for name in ('mode', 'ack'))
+    registers = (
+        *(f'count_register{q}' for q in range(4)),
+        *(f'count_state_register_{name}' for name in ('mode', 'ack')),
+        'count_end_register_end',
+    )
     cuts = {}
     for name in registers:
         node = replay.outputs[name]

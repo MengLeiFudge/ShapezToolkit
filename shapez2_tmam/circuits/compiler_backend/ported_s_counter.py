@@ -188,6 +188,7 @@ def build_counter(filtered=False, *, shared=False, synchronous=False):
     )
     choice = _place(_choices(filtered, shared), width, lanes, stride, front, False)
     if shared:
+        final[1]['observe'] = {'register_end': final[1]['outputs']['exhausted']}
         control[1]['observe'] = {
             'next_mode': control[1]['inputs']['next_mode'],
             'register_exhausted': control[1]['outputs']['request_exhausted'],
