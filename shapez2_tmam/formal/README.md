@@ -35,7 +35,7 @@ $env:PYTHONUTF8 = '1'
 | [SixFourClosure](TMAM/SixFourClosure.lean) | 证明六象限四层的半切、交换和顶针保持可控支撑，并沿制造树导出 `six_four_closure_K`。 |
 | [SixFourHalf](TMAM/SixFourHalf.lean) | 六象限四层的合法单列可带双侧普通柱制造，涵盖底针前缀、晶下缺口和非晶尾部。两向剥离与双向失败域的三种构造均已证明，`six_four_half_sound` 从半形扫描的通过结果导出制造证明。 |
 | [SixFourHalfEquiv](TMAM/SixFourHalfEquiv.lean) | 沿制造树排除任意朝向的两类三列禁形。给出六象限四层三列半形的空间、带标签制造充要判据和可判定性。 |
-| [SixFourStrip](TMAM/SixFourStrip.lean) | 任意跨度的条带构型满足规则 A 且接地。保晶列前缀与条带本身相同，故可控下料上的堆叠无法首次形成该构型。八象限实例的两个三列窗口均避开禁形扫描。 |
+| [SixFourStrip](TMAM/SixFourStrip.lean) | 所有正跨度的标准反例条带均不可制造。八象限四列盲区满足规则 A 且稳定，两个三列窗口均避开禁形扫描。三列条带的充要判据包含切去临时顶晶的第四分支。 |
 | [SixFourSolver](TMAM/SixFourSolver.lean) | 一针见证、深度预算与零尾针排除。可执行逆推按三条切向检验起点，按列筛选堆叠和顶针前驱。`rootCheck6_sound` 给出根检查的可靠性，搜索的完备性仍依赖有界尾部证书。 |
 | [Audit](TMAM/Audit.lean) | 已有定理的独立公理检查入口 |
 
@@ -131,6 +131,6 @@ everain 的 `8q8l` 目标稳定可制造，但每棵合法制造树都有某个�
 | L2e-2a（完成） | [02-13](../docs/proofs/02-four-quadrants.md#s02-13) 的 `HalfCB` 约化消去移动晶体并整理尾针。在保晶前像中，同一静止组下方的 `NN` 双格解释全部条件 E 失败，逆提升恢复双列 B。`spatialF_liftOrdinaryPair_of_empty_band` 也覆盖尚未结算的前态，接通 [02-12](../docs/proofs/02-four-quadrants.md#s02-12) 的同轴保留分支。两种切向的闭包给出 `four_half_make_iff_arb`、标签提升和左右普通支柱的 $S = B$。 |
 | L2e-2b（完成） | [02-14](../docs/proofs/02-four-quadrants.md#s02-14) 的半形判定在稳定的保晶尾部扩展下不变。`zeroPin_iff_minimalStart_arb` 给出任意高度的零尾针最小前缀充要条件。`solveFourArb_iff_spatialMake` 验证枚举前缀与有界前驱逆推的可靠性和完备性，并给出空间与标签制造性的 `Decidable`。 |
 | L2（完成） | 理论 II 的四、五层紧确尾针界，以及任意正高度四象限的半形判据、强制保晶前缀与制造性判定。推论 3.3 形式化为 $\mathcal{C}(4,H) = \mathcal{R}(4,H)$ 对应的求解等价。 |
-| L3a（进行中） | [理论 III](../docs/theory/zh/03-six-quadrants-4l.md) 已证明支撑闭包、尾部标准形和含地面晶体目标的零尾针结论。引理 1.1 的两向剥离、引理 2.1 的失败域分类和定理 2.1 的三列半形充要判据均已完成。`rootCheck6_sound` 已证。跨度至少为二的反例条带已验证接地性、三列窗口避开禁形与部分制造末步的排除，条带判据及统一一针上界待证。 |
+| L3a（进行中） | [理论 III](../docs/theory/zh/03-six-quadrants-4l.md) 的支撑闭包、尾部标准形、含地面晶体的零尾针结论、引理 1.1、引理 2.1、定理 2.1、根检查可靠性和定理 4.1 已证。任意正跨度的标准反例条带不可制造。命题 4.1 的三分支公式在三列时有可制造反例，补上切去临时顶晶的分支后已证明该宽度的判据。三列反例的真子区间可补全为可制造半形，若要求补全仍满足 `StripHalf`，保留左端和中列已不可行。任意宽度的修正判据、真子区间补全和统一一针上界待证。 |
 | L3 | 第 III、IV 篇 `6q4l`、`6q5l`。以三列释放、稳定与失稳两类起点及紧确尾针界为接口。 |
 | L4 | 第 V–VII 篇的任意象限与任意高度结果。包括单象限、奇数 $n=2k+1$ 不等分、精确上料商、半切及联合闭包，保留宽图失稳前驱。 |
