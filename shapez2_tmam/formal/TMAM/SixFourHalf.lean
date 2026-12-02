@@ -1,4 +1,4 @@
-import TMAM.TailNormal
+import TMAM.SixFourClosure
 
 /-!
 # 六象限四层的半形判据核心（理论 III）
@@ -16,9 +16,6 @@ import TMAM.TailNormal
 -/
 
 namespace TMAM
-
-/-- 六象限四层配置。 -/
-abbrev sixFour : Config := ⟨6, 4, by decide, by decide⟩
 
 /-- 前半面标准形：整图非空，且 `q3 q4 q5` 全空。 -/
 def StandardHalf6 (x : Skeleton sixFour) : Prop :=
@@ -493,6 +490,108 @@ theorem peelLeftPass_failure_group (x : Skeleton sixFour) (failed : peelLeftPass
       (List.min?_eq_some_iff.mp minRow).2 v.z (List.mem_map.mpr ⟨v,hv,rfl⟩)⟩
   next => cases gFail
 
+/-! ## 剥离失败的真实结构：中列的悬挂组 -/
+
+/-- 掩码在 `q1` 列与整图一致。 -/
+private theorem peelLeftRaw_one {x : Skeleton sixFour} {z : Nat} (h : z < 4) :
+    peelLeftRaw x ⟨z, 1⟩ = x ⟨z, h⟩ 1 := by
+  simp [peelLeftRaw, Grid.raw, h]
+
+/-- 掩码在 `q2` 列与整图一致。 -/
+private theorem peelLeftRaw_two {x : Skeleton sixFour} {z : Nat} (h : z < 4) :
+    peelLeftRaw x ⟨z, 2⟩ = x ⟨z, h⟩ 2 := by
+  simp [peelLeftRaw, Grid.raw, h]
+
+/-- 剥离失败的真实结构：中列存在一个不含针、不着地的组，其底部下方为空位，
+且该组所在各行的右列都不接线（横向邻接会把右列并入该组，与“全在 `q1`”冲突）。 -/
+theorem peelLeftPass_failure_structure (x : Skeleton sixFour) (failed : peelLeftPass x = false) :
+    ∃ (g : Group 6) (p : Site 6), g ∈ adhesionGroups (peelLeftRaw x) 4 ∧ p ∈ g ∧
+      p.q = 1 ∧ p.z < 4 ∧ 0 < p.z ∧ peelLeftRaw x ⟨p.z - 1, 1⟩ = .empty ∧
+      (∀ v ∈ g, v.q = 1 ∧ 0 < v.z ∧ p.z ≤ v.z ∧ peelLeftRaw x v ≠ .P ∧
+        peelLeftRaw x v ≠ .empty ∧
+        (peelLeftRaw x ⟨v.z, 2⟩ = .empty ∨ peelLeftRaw x ⟨v.z, 2⟩ = .P)) := by
+  have base : ∃ (g : Group 6) (p : Site 6), g ∈ adhesionGroups (peelLeftRaw x) 4 ∧ p ∈ g ∧
+      0 < p.z ∧ p.z < 4 ∧
+      (∀ v ∈ g, v.q = 1 ∧ peelLeftRaw x v ≠ .P ∧ p.z ≤ v.z) ∧
+      peelLeftRaw x ⟨p.z - 1, 1⟩ = .empty := peelLeftPass_failure_group x failed
+  obtain ⟨g, p, member, hp, pos, fit, all, foot⟩ := base
+  refine ⟨g, p, member, hp, (all p hp).1, fit, pos, foot, ?_⟩
+  intro v hv
+  obtain ⟨col, noPin, above⟩ := all v hv
+  have vLive : v ∈ occupied (peelLeftRaw x) 4 := adhesionGroups_occupied _ _ member hv
+  have vFit : v.z < 4 := ((occupied_iff _ _ _).mp vLive).1
+  have vNotBlank : peelLeftRaw x v ≠ .empty := ((occupied_iff _ _ _).mp vLive).2
+  refine ⟨col, by omega, above, noPin, vNotBlank, ?_⟩
+  by_cases blank : peelLeftRaw x ⟨v.z, 2⟩ = .empty
+  · exact Or.inl blank
+  · by_cases pin : peelLeftRaw x ⟨v.z, 2⟩ = .P
+    · exact Or.inr pin
+    · exfalso
+      have uLive : (⟨v.z, 2⟩ : Site 6) ∈ occupied (peelLeftRaw x) 4 :=
+        (occupied_iff _ _ _).mpr ⟨vFit, blank⟩
+      have link : connected (peelLeftRaw x) ⟨v.z, 2⟩ v = true := by
+        have adj : ringAdjacent (2 : Fin 6) 1 = true := by decide
+        simp [connected, col, adj, vNotBlank, noPin, pin, blank]
+      have joined : (⟨v.z, 2⟩ : Site 6) ∈ g :=
+        adhesionGroups_closed (peelLeftRaw x) 4 member hv
+          (.step uLive link (.seed vLive (by simp)))
+      have wrong : (2 : Fin 6) = 1 := (all _ joined).1
+      exact absurd wrong (by decide)
+
+/-- 剥离失败的现场层级形态：中列某格非针且有内容，其正下方为空位，同一行右列不接线。 -/
+theorem peelLeftPass_failure_hangs (x : Skeleton sixFour) (failed : peelLeftPass x = false) :
+    ∃ (z : Nat) (hz : z < 4), 0 < z ∧ x ⟨z, hz⟩ 1 ≠ .P ∧ x ⟨z, hz⟩ 1 ≠ .empty ∧
+      x ⟨z - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) hz⟩ 1 = .empty ∧
+      (x ⟨z, hz⟩ 2 = .empty ∨ x ⟨z, hz⟩ 2 = .P) := by
+  obtain ⟨g, ⟨pz, pq⟩, _, hp, col, fit, pos, foot, all⟩ :=
+    peelLeftPass_failure_structure x failed
+  subst col
+  obtain ⟨-, -, -, noPin, noBlank, apart⟩ := all ⟨pz, 1⟩ hp
+  have upperCell := peelLeftRaw_one (x := x) (z := pz) fit
+  have rightCell := peelLeftRaw_two (x := x) (z := pz) fit
+  have lowerFit : pz - 1 < 4 := Nat.lt_of_le_of_lt (Nat.sub_le _ _) fit
+  have footCell := peelLeftRaw_one (x := x) (z := pz - 1) lowerFit
+  refine ⟨pz, fit, pos, upperCell ▸ noPin, upperCell ▸ noBlank, footCell ▸ foot, ?_⟩
+  rcases apart with blank | pin
+  · exact Or.inl (rightCell ▸ blank)
+  · exact Or.inr (rightCell ▸ pin)
+
+/-- A failed group based in row 1 is a single ordinary middle cell. -/
+theorem peelLeftPass_row_one_singleton (x : Skeleton sixFour) (good : A x)
+    (g : Group 6) (group : g ∈ adhesionGroups (peelLeftRaw x) 4)
+    (mem : (⟨1, 1⟩ : Site 6) ∈ g) (foot : x 0 1 = .empty)
+    (only : ∀ p ∈ g, p.q = 1 ∧ 1 ≤ p.z ∧ peelLeftRaw x p ≠ .P) :
+    x 1 1 = .N ∧ ∀ p ∈ g, p = (⟨1, 1⟩ : Site 6) := by
+  have blank : Grid.raw .empty x ⟨0, 1⟩ = .empty := foot
+  have noCrystal : x 1 1 ≠ .C := by
+    intro crystal
+    obtain ⟨t, ht, ordinary, _⟩ := ((admissible_iff_column_rules x).mp good).2.2.1
+      1 (by decide) 1 crystal (by decide) blank
+    have zero : t = 0 := by omega
+    subst t
+    rw [blank] at ordinary
+    cases ordinary
+  have cell : peelLeftRaw x ⟨1, 1⟩ = x 1 1 := peelLeftRaw_one (by decide)
+  have live := ((occupied_iff _ _ _).mp (adhesionGroups_occupied _ _ group mem)).2
+  have noPin := (only _ mem).2.2
+  rw [cell] at live noPin
+  have ordinary : x 1 1 = .N := by
+    cases h : x 1 1 <;> simp_all
+  refine ⟨ordinary, fun p hp => ?_⟩
+  obtain ⟨col, low, _⟩ := only p hp
+  have row : p.z = 1 := by
+    by_cases high : 1 < p.z
+    · obtain ⟨q, inside, _, crystal, _⟩ := adhesionGroup_crosses_level _ 4 1 group mem hp (by decide) high
+      have eq := (only _ inside).1
+      change q = 1 at eq
+      subst q
+      rw [cell, ordinary] at crystal
+      cases crystal
+    · omega
+  cases p
+  rw [Site.mk.injEq]
+  exact ⟨row, col⟩
+
 /-- The first bilateral construction only needs the prefix below the top `NN` pair. -/
 def removeTopPair6 (x : Skeleton sixFour) : Skeleton sixFour := fun z q =>
   if z.val = 3 ∧ (q = 1 ∨ q = 2) then .empty else x z q
@@ -678,11 +777,12 @@ theorem bilateralB_top_pair_append (x : Skeleton sixFour) (shape : bilateralFail
     (middle : x 3 1 = .N) (right : x 3 2 = .N) : AppendableDelta (removeTopPair6 x) x :=
   sixFour_append_top_pair x middle right (bilateralFailure6_high_live x shape)
 
-/-- 失败域第 1 项的可造性：剥离前缀可造且可控即可堆入顶层双格。 -/
+/-- 失败域第 1 项的可造性：从已制成的前缀堆入顶层双格。 -/
 theorem bilateralB_top_pair_make (x : Skeleton sixFour) (shape : bilateralFailure6 x = true)
     (middle : x 3 1 = .N) (right : x 3 2 = .N)
-    (made : SpatialMake (removeTopPair6 x)) (controls : K (removeTopPair6 x)) : SpatialMake x :=
-  sixFour_make_of_top_pair_prefix x middle right (bilateralFailure6_high_live x shape) made controls
+    (made : SpatialMake (removeTopPair6 x)) : SpatialMake x :=
+  sixFour_make_of_top_pair_prefix x middle right (bilateralFailure6_high_live x shape)
+    made (six_four_closure_K _ made)
 
 /-- A construction for left peeling transports to the right by reflection. -/
 theorem peelRightPass_sound_of_left

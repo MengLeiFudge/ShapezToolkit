@@ -783,3 +783,11 @@ end TMAM
 #print axioms TMAM.stationary_group_low_reaches_ground
 #print axioms TMAM.sixFour_support_chain_bridge
 #print axioms TMAM.sixFour_stable_can_overhang
+#print axioms TMAM.sixFour_cut_K
+#print axioms TMAM.sixFour_pin_K
+#print axioms TMAM.sixFour_swap_K
+#print axioms TMAM.six_four_closure_K
+#print axioms TMAM.peelLeftPass_failure_structure
+#print axioms TMAM.peelLeftPass_failure_hangs
+#print axioms TMAM.peelLeftPass_row_one_singleton
+#print axioms TMAM.spatialMake_six_four_tailForm

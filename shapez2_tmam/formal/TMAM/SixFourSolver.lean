@@ -494,11 +494,9 @@ private theorem rotateMade6 (x : Skeleton sixFour) (turn : Nat) (made : SpatialM
   change spatial.role (x z (unturnCol (turnCol q turn) turn)) ≠ .empty
   rwa [unturn_turn]
 
-/-- With sound half recognition and the support closure, root recognition constructs
-an object by a native swap, or directly from the sole nonempty half. -/
+/-- Sound half recognition lets the root test assemble its two halves by a native swap. -/
 theorem rootCheck6_sound_of_half
     (halfSound : ∀ x, StandardHalf6 x → acceptsHalf6 x = true → SpatialMake x)
-    (closure : ∀ x : Skeleton sixFour, SpatialMake x → K x)
     (x : Skeleton sixFour) (found : rootCheck6 x = true) : SpatialMake x := by
   obtain ⟨nonempty, route⟩ := Bool.and_eq_true_iff.mp found
   have live := (hasMaterial_iff x).mp nonempty
@@ -569,9 +567,9 @@ theorem rootCheck6_sound_of_half
         · simpa [mergeHalves,Side.keeps,side,bEmpty] using (frontMask z q (Nat.le_of_not_lt side)).symm
       exact (eq.symm.trans assemble) ▸ aMade
     · have bMade : SpatialMake b := backAgain ▸ rotateMade6 _ 3 rearMade
-      have ac : cut spatial a .front = a := cut_idempotent_of_confined_K _ _ (closure _ aMade)
+      have ac : cut spatial a .front = a := cut_idempotent_of_confined_K _ _ (six_four_closure_K _ aMade)
         (fun z q eq => frontMask z q (by simpa [Side.keeps] using eq))
-      have bc : cut spatial b .back = b := cut_idempotent_of_confined_K _ _ (closure _ bMade)
+      have bc : cut spatial b .back = b := cut_idempotent_of_confined_K _ _ (six_four_closure_K _ bMade)
         (fun z q eq => backMask z q (by simpa [Side.keeps] using eq))
       have joined : swap spatial a b .front = y := by
         change mergeHalves (cut spatial a .front) (cut spatial b .back) = y
@@ -721,12 +719,16 @@ theorem spatialMake_six_four_tailForm_of_closure
   · rintro ⟨r, _, _, made, tail⟩
     exact tailMade6 closure made tail
 
+/-- Six-quadrant manufacturing has a root followed by pins and single-layer additions. -/
+theorem spatialMake_six_four_tailForm (x : Skeleton sixFour) :
+    SpatialMake x ↔ ∃ r k, SixFourRoot r ∧ SpatialMake r ∧ TailForm r x k :=
+  spatialMake_six_four_tailForm_of_closure six_four_closure_K x
+
 /-- A ground crystal precludes a positive pin count in any manufacturing tail. -/
-theorem sixFour_zero_tail_of_ground_crystal
-    (closure : ∀ x : Skeleton sixFour, SpatialMake x → K x) (x : Skeleton sixFour)
+theorem sixFour_zero_tail_of_ground_crystal (x : Skeleton sixFour)
     (made : SpatialMake x) (q : Fin sixFour.n) (crystal : x 0 q = .C) :
     ∃ r, SixFourRoot r ∧ SpatialMake r ∧ StackAppend r x := by
-  obtain ⟨r, k, root, source, tail⟩ := (spatialMake_six_four_tailForm_of_closure closure x).mp made
+  obtain ⟨r, k, root, source, tail⟩ := (spatialMake_six_four_tailForm x).mp made
   have bound := tailForm_pin_le_crystal tail 0 q crystal
   change k ≤ 0 at bound
   have zero : k = 0 := Nat.eq_zero_of_le_zero bound
