@@ -261,6 +261,14 @@ def link_s_scan(pin, s_work, *, feed_pin_target=False, node_edge=False, common_e
             ('status', ('s_ready', 's_exhausted', *(f's_count{q}' for q in range(4))), (79, 21), 's'),
         )
         first = _edge_buses(parts, nets, published, inlets=inlets, outlets=outlets)
+        # 材料解码从读出端另取一份五行，东侧总线留给帧存储。
+        candidates = tuple(f's_candidate{z}' for z in _ROWS)
+        decode, interface = orient(_side_lines(candidates), 3)
+        parts['decode'] = decode, interface, (56, 18)
+        ports = cast(dict[str, tuple[int, dict]], interface['outputs'])
+        for z, name in enumerate(candidates):
+            nets['s', name].append(('decode', name))
+            ports[f'decode_row{z}'] = ports.pop(name)
         priority = (('s', 's_req'), ('pin', 's_ready'), ('pin', 's_ok'), *first)
         bounds = (-6, -10, 87, 58)
     elif node_edge:

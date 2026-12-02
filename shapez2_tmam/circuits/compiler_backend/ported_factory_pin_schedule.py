@@ -86,7 +86,13 @@ def wire(scan, control, *, target_entry=False, tail_edge=False, common_edge=Fals
             ('reply', ('accepted', 'exhausted', 'fault', 'skip_start'), (52, -8), 'control'),
             ('cap', _PARAMETERS[1:], (52, -6), 'control'),
         )
-        first = (*_edge_buses(placed, nets, published, inlets=inlets, outlets=outlets), *first)
+        # 先在来源构造上方留出四列接缝，避免扇出时把入口落在内缝。
+        columns = tuple(f'col{q}' for q in range(4))
+        placed['col_entry'] = (*orient(ported_pin_filter._side_lines(columns), 1), (7, -4))
+        for name in columns:
+            nets['col_entry', name] = nets.pop((None, name))
+        first = (*(('col_entry', name) for name in columns),
+                 *_edge_buses(placed, nets, published, inlets=inlets, outlets=outlets), *first)
         bounds = (-12, -21, 62, 26)
     elif tail_edge:
         # 尾控从西侧接余量与回溯命令，再从紧邻的板读 Pin 回报。
