@@ -812,3 +812,9 @@ end TMAM
 #print axioms TMAM.peelLeftPass_sound_of_edge_columns
 #print axioms TMAM.withRightPillars6_make_of_center
 #print axioms TMAM.peelB_sound_of_side_pillars
+#print axioms TMAM.withSidePillars6_make_of_pin_prefix
+#print axioms TMAM.withSidePillars6_make
+#print axioms TMAM.peelB_sound
+#print axioms TMAM.peelLeftPass_sound
+#print axioms TMAM.peelRightPass_sound
+#print axioms TMAM.bilateralB_make_of_top_pair
