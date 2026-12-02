@@ -4,6 +4,8 @@ import argparse
 from copy import deepcopy
 from pathlib import Path
 
+from ...mari.blueprint import Wiring
+
 from ..circuit import Circuit
 from ..corner_program import CornerProgram
 from . import _write_blueprint
@@ -13,6 +15,7 @@ from .ported_direct_root import _inputs
 from .ported_floor_overlay import trim_unused_wires, wire_in_place
 from .ported_layout import Notch, _Netlist
 from .ported_pin_enum import _NONE, _ONE, _ZERO, _choice, _overlap_controls, _place, _timing
+from .ported_replay import BatchReplay
 from .ported_s_counter import _bank
 from .ported_tail_frame_store import _qualify_public
 
@@ -68,6 +71,36 @@ def _data_board(count, forward):
                   control=True, separate=False, stride=1, front=2, aligned=True)
 
 
+def register_observations(bp, report):
+    """定位各冻结字段的原生 A/B 回授汇合线，包括 ready。"""
+    wiring = Wiring(bp['BP'])
+    replay = BatchReplay(bp, report)
+    offset = len(wiring.entries)
+    feedback = {node: group for group in replay.feedback_components for node in group}
+    observations = {}
+    for name in (*FIELDS, 'snapshot_ready'):
+        (a,) = replay.dependencies[replay.outputs[name]]
+        if name == 'snapshot_ready':
+            (compare,) = replay.dependencies[a]
+            (a,) = (node for node in replay.dependencies[compare] if node in feedback)
+        (b,) = {node for driver in replay.dependencies[a] for node, _ in replay.nodes[driver][1][0]
+                if node >= offset and node != a and node in feedback[a]}
+        observations[f'a_{name}'] = a - offset
+        observations[f'b_{name}'] = b - offset
+    taps = {}
+    pending = set(observations.values())
+    for index, (_, _, wires) in wiring.pins.items():
+        for pin in wires:
+            net = wiring._find(pin)
+            if net in pending:
+                board, point = wiring.entries[index]
+                taps[net] = board, {key: point.get(key, 0) for key in ('X', 'Y', 'L', 'R')}
+                pending.remove(net)
+        if not pending:
+            break
+    return {name: taps[net] for name, net in observations.items()}
+
+
 def build():
     """导出同周期提交有效位及十五项数据的本地寄存器。"""
     groups = tuple(FIELDS[i:i + 3] for i in range(0, len(FIELDS), 3))
@@ -96,7 +129,9 @@ def build():
             report['outputs'][name] = report['outputs'].pop(f'fields{i}_out_f{j}')
     report['outputs']['snapshot_ready'] = report['outputs'].pop('capture_snapshot_ready')
     bp, report = trim_unused_wires(bp, report)
+    report['observe'].update(register_observations(bp, report))
     report.update(component='leaf-snapshot-wired', fields=FIELDS, clock=_timing(bp, report),
+                  feedback_cuts=tuple(report['observe']),
                   capture={'hold': 1, 'capture': 1, 'chosen': 1, 'rearm': 'hold=0 or armed=0'})
     return bp, report
 

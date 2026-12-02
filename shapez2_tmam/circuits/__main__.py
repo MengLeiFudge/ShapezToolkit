@@ -19,6 +19,7 @@ BLUEPRINT_TARGETS: dict[str, tuple[str, tuple[str, ...]]] = {
     "stage-writer-4q5l": ("stage_writer", ()),
     "tail-frame-writer-wired": ("compiler_backend.ported_tail_frame_writer", ()),
     "success-path-wired": ("compiler_backend.ported_success_path", ()),
+    "factory-wired": ("compiler_backend.ported_factory", ()),
     "workcell-4q5l": ("local_workcell", ()),
     "angle-rom-4q5l": ("angle_reader", ()),
     "cell-at-4q5l": ("cell_at", ()),
@@ -60,6 +61,7 @@ BLUEPRINT_TARGETS: dict[str, tuple[str, tuple[str, ...]]] = {
 
 # 按游戏蓝图库的目录分册。同一模块的四、六象限版本放在一起。
 CIRCUIT_BOOKS = {
+    "四象限五层": ("compiler_backend.ported_factory",),
     "配方写入": ("stage_writer", "compiler_backend.ported_tail_frame_writer", "compiler_backend.ported_success_path"),
     "配方加工": ("local_workcell",),
     "目标取格": ("cell_at",),

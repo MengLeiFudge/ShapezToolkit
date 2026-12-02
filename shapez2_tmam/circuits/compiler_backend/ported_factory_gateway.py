@@ -24,6 +24,8 @@ RX = {'target': ORDER_INPUTS['target'], 'enable': 1704673, 'feed_request': 17028
 TX = {'status': 1705399, 'root_phase': 1704674, 'tail_phase': 1705301, 'tail_depth': 1705344,
       'run': OPERATOR_INPUTS['run'], 'feed': OPERATOR_INPUTS['enable_feed'],
       **{name: channel for name, channel in ORDER_INPUTS.items() if name != 'target'}, 'tag': PACKET_TAG, **FIELDS}
+WORKCELL_TX = tuple(name for name in TX if name not in ('status', 'root_phase', 'tail_phase', 'tail_depth'))
+WORKCELL_RX = tuple(name for name in RX if name not in ('target', 'enable'))
 DEFAULT_DIVISOR = 64
 _BANK = ('a_keep', 'a_load', 'b_keep', 'b_load')
 _BAND = dict(zip((*_BANK, 'carry'), ((8, 0), (9, 0), (10, 0), (11, 0), (8, 1)), strict=True))
@@ -132,7 +134,7 @@ def _channel_ports(bp):
     return ports
 
 
-def build(divisor=DEFAULT_DIVISOR):
+def build(divisor=DEFAULT_DIVISOR, *, remote_workcell=False):
     """用 48 刻主相位的整轮驱动有线二进制计数器。"""
     if divisor not in (8, 16, 32, 64):
         raise ValueError('分频倍数须为 8、16、32 或 64')
@@ -141,13 +143,14 @@ def build(divisor=DEFAULT_DIVISOR):
     clock, clock_report = build_clock()
     parts, divider_wires = _divider(bit_count)
     parts['clock'] = (*orient((clock, clock_report)), (1, 0))
-    for i, pos in enumerate(((0, 0), (0, 1), (0, 2))):
-        names = tuple(RX)[3*i:3*i+3]
-        parts[f'rx{i}'] = (*_receivers(names, first=i == 0), pos)
-    commands = tuple(name for name in TX if name != 'status')
-    for i, pos in enumerate(((1, 2), (2, 2), (3, 2), (4, 2))):
-        names = commands[4*i:4*i+4]
-        parts[f'tx{i}'] = (*_transmitters(names), pos)
+    receivers = {name: channel for name, channel in RX.items() if not remote_workcell or name not in WORKCELL_RX}
+    receive_names = tuple(receivers)
+    for i, start in enumerate(range(0, len(receive_names), 3)):
+        parts[f'rx{i}'] = (*_receivers(receive_names[start:start+3], first=i == 0), (0, i))
+    transmitters = {name: channel for name, channel in TX.items() if not remote_workcell or name not in WORKCELL_TX}
+    commands = tuple(name for name in transmitters if name != 'status')
+    for i, start in enumerate(range(0, len(commands), 4)):
+        parts[f'tx{i}'] = (*_transmitters(commands[start:start+4]), (1 + i, 2))
     nets = {('rx0', 'clock_enable'): [('clock', 'enable')],
             **{('clock', name): [('strobes', name)] for name in _BITS}, **divider_wires}
     _qualify_public(parts, nets)
@@ -160,10 +163,11 @@ def build(divisor=DEFAULT_DIVISOR):
     bp, report = trim_unused_wires(bp, report)
     channels = _channel_ports(bp)
     internal = set(range(CLOCK_CHANNEL, CLOCK_CHANNEL+6))
-    if set(channels['receivers']) != internal | set(RX.values()) or set(channels['transmitters']) != internal | set(TX.values()):
+    if (set(channels['receivers']) != internal | set(receivers.values())
+            or set(channels['transmitters']) != internal | set(transmitters.values())):
         raise ValueError('网关无线频道与工道和时钟协议不一致')
     ticks = divisor * _PHASE_TICKS
-    report.update(component='factory-gateway-clock-wired', channels={'receivers': RX, 'transmitters': TX},
+    report.update(component='factory-gateway-clock-wired', channels={'receivers': receivers, 'transmitters': transmitters},
                   global_receivers=len(channels['receivers']), global_transmitters=len(channels['transmitters']),
                   timing=dict(phase_ticks=ticks, cycle_ticks=8*ticks, fast_phase_ticks=_PHASE_TICKS,
                               divisor=divisor, clock_channels=tuple(sorted(internal)), reset_cycles=1))

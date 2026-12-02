@@ -1,6 +1,7 @@
 """合装叶端、两层父帧回放及共用的两遍验证器。"""
 
 import argparse
+from functools import partial
 from pathlib import Path
 
 from ...mari.blueprint import _kind
@@ -17,7 +18,7 @@ from .ported_closure_logic import _eq, _gate
 from .ported_floor_overlay import trim_unused_wires
 from .ported_floor_wires import footprint, orient
 from .ported_leaf_recipe import _build_part, _clock, _registers
-from .ported_leaf_snapshot import FIELDS
+from .ported_leaf_snapshot import FIELDS, register_observations
 from .ported_leaf_two_pass import _APPROACH, _clock_tree, _load
 from .ported_pin_enum import _ONE, _ZERO, _choice, _timing
 from .ported_tail_frame_store import PUSHED_ROWS, TARGET_ROWS
@@ -48,7 +49,7 @@ def _frame_modes(c, p):
     reading, running = n.or_(read_last, read_root), n.or_(run_last, run_root)
     return {'reading': reading, 'running': running,
             'frame_run': n.and_(p['active'], running, _eq(c, p['frame_valid'], _ONE)),
-            'read_depth': _gate(c, 'If', n.and_(last, p['two_frames']), n.and_(p['active'], n.or_(reading, running)))}
+            'read_depth': _gate(c, 'If', n.and_(last, p['two_frames']), n.or_(reading, running))}
 
 
 def _advance(c, p):
@@ -150,15 +151,17 @@ def _report_ports(report, external):
         ports = report[side]
         for name in tuple(ports):
             key = name.removeprefix('core_')
-            key = clock_ports.get(key, child_read.get(key, key))
-            key = key.removeprefix('verify_').removeprefix('snapshot_').removeprefix('schedule_')
+            if key in clock_ports:
+                key = clock_ports[key]
+            else:
+                key = child_read.get(key, key).removeprefix('verify_').removeprefix('snapshot_').removeprefix('schedule_')
             if key != name:
                 if key in ports:
                     raise ValueError(f'成功路径端口名称重复：{key}')
                 ports[key] = ports.pop(name)
 
 
-def _parts(snapshot, recipe, verifier, writer):
+def _parts(snapshot, recipe, verifier, writer, *, factory_edge):
     paths = snapshot, recipe, verifier, writer
     if all(path is not None for path in paths):
         return tuple(map(_load, paths))
@@ -167,28 +170,48 @@ def _parts(snapshot, recipe, verifier, writer):
     from . import ported_leaf_recipe, ported_leaf_snapshot, ported_tail_frame_writer, ported_two_pass
 
     return tuple(map(orient, (ported_leaf_snapshot.build(), ported_leaf_recipe.build(),
-                              ported_two_pass.build(leaf_ports=True), ported_tail_frame_writer.build())))
+                              ported_two_pass.build(leaf_ports=True, factory_ports=factory_edge),
+                              ported_tail_frame_writer.build())))
 
 
 @compute_scope()
-def build(snapshot=None, recipe=None, verifier=None, writer=None):
+def build(snapshot=None, recipe=None, verifier=None, writer=None, *, factory_edge=False):
     """以两槽读口从最深父帧回放到槽零，统一交给两遍验证器。"""
-    snap, gen, verify, frame = _parts(snapshot, recipe, verifier, writer)
+    snap, gen, verify, frame = _parts(snapshot, recipe, verifier, writer, factory_edge=factory_edge)
+    if not snap[1].get('feedback_cuts'):
+        snap[1]['observe'].update(register_observations(*snap))
     width, height = _size(gen)
     vw, vh = _size(verify)
     scheduler = _scheduler()
     right = max(width - 6, vw + 5)
     parts = {'gen': (*gen, (0, 0)), 'verify': (*verify, (4, height + 5)), 'snapshot': (*snap, (9, -4)),
              'writer': (*frame, (right + 1, height + 2)), 'schedule': (*scheduler, (right + 1, height + 15))}
+    if factory_edge:
+        # 把快照入口与父帧读口引到不同外沿。
+        parts['snapshot'] = (*snap, (9, -9))
+        parts['writer'] = (*frame, (right + 3, height + 2))
     for index, (x, y) in enumerate(((12, height + 2), (1, height + 3), (18, height + 2))):
         parts[f'mux{index}'] = (*_mux_group(index), (x, y))
     controls = {'writer': (('run', 'writer_run', 1), ('reset', 'writer_reset', 3)),
                 'schedule': (('run', 'path_run', 1), ('reset', 'path_reset', 3))}
-    (bp, report), external = _clock_tree(parts, controls)
+    (bp, report), external = _clock_tree(parts, controls, factory_edge=factory_edge)
     nets = _nets(parts, external)
     bounds = -12, -12, right + max(_size(frame)[0], _size(scheduler)[0]) + 12, height + vh + 28
-    blueprint, result = _wire({'core': (bp, report, (0, 0))}, nets, {}, bounds, LeafFloor, blank_cost=-0.75,
-                              route_attempts=36, retries=8, priority=_APPROACH)
+    if factory_edge:
+        bounds = bounds[0], bounds[1], bounds[2] + 5, bounds[3]
+    floor, priority, published = LeafFloor, _APPROACH, {}
+    if factory_edge:
+        parents = tuple(f'writer_{name}' for name in (*TARGET_ROWS, *PUSHED_ROWS))
+        gateway = ('verify_accepted', 'verify_length', 'verify_replay_result', 'verify_packet_tag')
+        entries = {(None, name): [('core', name)] for name in parents}
+        published = {('core', name): name for name in gateway}
+        nets.update(entries)
+        nets.update(dict.fromkeys(published, ()))
+        priority = (*entries, *published, *_APPROACH)
+        faces = dict.fromkeys(parents, 3) | dict.fromkeys(gateway, 0)
+        floor = partial(LeafFloor, faces=faces, prefer_edge=False)
+    blueprint, result = _wire({'core': (bp, report, (0, 0))}, nets, published, bounds, floor,
+                              blank_cost=-0.75, route_attempts=36, retries=8, priority=priority)
     _report_ports(result, external)
     platforms = blueprint['BP']['Entries']
     # 原组件和新时钟树都可能含纯布线板，按成图器件辨认。

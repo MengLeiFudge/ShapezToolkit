@@ -161,7 +161,7 @@ def _status():
     return _model((*terminals, *faults, 'enable'), collect)
 
 
-def _components():
+def _components(*, factory_ports=False):
     parts = {}
     positions = _FACTS | {'row': (8, 1), 'left_unknown': (9, 1), 'left_crystal': (10, 1), 'budget': (10, 0)}
     for z in range(5):
@@ -189,6 +189,11 @@ def _components():
         ('closure', _closure(), (0, 3), 1), ('replay', _replay(), (6, 3), 2), ('status', _status(), (0, 1), 2),
     )
     for name, model, pos, width in specs:
+        if factory_ports:
+            if name == 'closure':
+                continue
+            if name == 'commands':
+                del model.outputs['direct_closure']
         inputs: dict[str, Notch | tuple[int, int]] | None = None
         outputs: dict[str, Notch | tuple[int, int]] | None = None
         if name in ('clock', 'state'):
@@ -225,23 +230,27 @@ def _components():
     return parts
 
 
-def build():
+def build(*, factory_ports=False):
     """导出零无线根控制器及可接闭包、尾搜、配方回放的接口。"""
-    parts = _components()
+    parts = _components(factory_ports=factory_ports)
+    closure = {} if factory_ports else {
+        ('commands', 'direct_closure'): [('closure', 'direct_closure')],
+        ('commands', 'tail_enable'): [('closure', 'tail_enable')],
+    }
     nets = {(None, 'enable'): [(name, 'enable') for name, (_, ref, _) in parts.items() if 'enable' in ref['inputs']],
             (None, 'closure_chosen'): [('reply', 'closure_chosen'), ('replay', 'closure_chosen')],
             ('state', 'root_phase'): [(name, 'phase') for name in ('entry', 'reply', 'step', 'commands', 'terminal')],
             ('entry', 'order'): [('step', 'order')], ('reply', 'reply'): [('step', 'reply')],
             ('step', 'next'): [('state', 'next')],
             **{('clock', key): [('state', key)] for key in _STROBES},
-            ('commands', 'direct_closure'): [('closure', 'direct_closure')],
-            ('commands', 'tail_enable'): [('closure', 'tail_enable')],
+            **closure,
             ('commands', 'direct_replay'): [('replay', 'direct_replay')],
             ('commands', 'direct_snapshot'): [('replay', 'direct_snapshot')],
             ('replay', 'snapshot_next'): [('reply', 'snapshot_ready')]}
     exposed = {('commands', 'tail_enable'): 'tail_enable', ('state', 'root_phase'): 'root_phase'}
     commands = parts['commands'][1]
-    commands['observe'] = {name: commands['outputs'][name] for name in ('direct_closure', 'direct_snapshot', 'direct_replay')}
+    observed = ('direct_snapshot', 'direct_replay') if factory_ports else ('direct_closure', 'direct_snapshot', 'direct_replay')
+    commands['observe'] = {name: commands['outputs'][name] for name in observed}
     for flag in ('root_unknown', 'root_invalid', 'root_fault'):
         nets['terminal', flag] = [('status', flag)]
         exposed['terminal', flag] = flag
@@ -266,6 +275,8 @@ def build():
             start, _, signal = name.partition('_')
             if name != 'closure_chosen' and start in ('clock', 'state', 'reply', 'closure', 'replay', 'status', 'facts4'):
                 report[side][signal] = report[side].pop(name)
+    if factory_ports:
+        report['outputs']['tail_enable'] = report['outputs'].pop('commands_tail_enable')
     bp, report = trim_unused_wires(bp, report)
     register = {'state_register': report['observe']['state_register']}
     report.update(component='order-root-ctrl-wired', phases=_PHASES, max_pin_budget=2,

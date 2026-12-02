@@ -60,13 +60,16 @@ def _place(model, *, width=1, inputs=None, outputs=None, control=False, stride=2
     raise ValueError(f'{tuple(model.inputs)} → {tuple(model.outputs)}：{failure}')
 
 
-def _register(names):
+def _register(names, *, read_stamp=False):
     c = Circuit()
     p = _inputs(c, (*_BANK, *(f'data_{f}' for f in names), *(f'{bank}_{f}' for f in names for bank in ('a', 'b'))))
     out, links = {}, {}
     for name in names:
         _bank(c, p | {'reset': _ZERO}, out, links, name, _NONE, p[f'data_{name}'])
         out[name] = out[f'held_{name}']
+    if read_stamp:
+        valid, address, *_ = names
+        out['frame_valid'] = _gate(c, 'And', out[valid], _eq(c, p[f'data_{address}'], out[address]))
     return _Netlist.from_circuit(c, p, out, feedback=links)
 
 
@@ -265,7 +268,7 @@ def _wires():
     return wires
 
 
-def _timing(bp, report):
+def _timing(bp, report, *, trace=False):
     replay = BatchReplay(bp, report)
     cuts = {replay.outputs[name] for name in report['observe']}
     graph = {node: parents - cuts for node, parents in replay.dependencies.items()}
@@ -284,9 +287,37 @@ def _timing(bp, report):
              if node in wiring.short_ports and wiring.sites[node][0] == wiring.sites[wiring.short_ports[node]][0]]
     if local:
         raise ValueError(f'局部状态环仍有 {len(local)} 对板内飞线')
-    return dict(phase_sequence=list(range(8)), pins=list(_BITS), reset_cycles=1, phase_ticks=phase,
-                feedback_depth=depth, minimum_margin=3 * phase - 8 * depth,
-                local_feedback_flywires=len(local), local_feedback_components=sorted(len(g) for g in groups if len(g) > 1))
+    result: dict = dict(phase_sequence=list(range(8)), pins=list(_BITS), reset_cycles=1, phase_ticks=phase,
+                        feedback_depth=depth, minimum_margin=3 * phase - 8 * depth, local_feedback_flywires=len(local),
+                        local_feedback_components=sorted(len(g) for g in groups if len(g) > 1))
+    if trace:
+        end = max(depths, key=lambda i: (depths[i], -i))
+        chain = [end]
+        while dependencies[chain[-1]]:
+            chain.append(max(dependencies[chain[-1]], key=lambda i: (depths[i], -i)))
+        boards = {board: name for name, indices in report['components'].items() for board in indices}
+        offset = len(wiring.entries)
+
+        def describe(nodes):
+            native = [node for node in nodes if node < offset]
+            if not native:
+                native = [driver for node in nodes for driver, _ in wiring.drivers[node - offset] if driver < offset]
+            return [{'component': boards.get(wiring.sites[node][0], 'corridor'),
+                     'site': wiring.sites[node], 'kind': wiring.entries[node][1]['T']} for node in sorted(set(native))]
+
+        starts = sorted({name for name, node in replay.outputs.items()
+                         if any(node in replay.dependencies[n] for n in groups[chain[-1]])})
+        sections = []
+        for i in reversed(chain):
+            sites = describe(groups[i])
+            label = '+'.join(sorted({site['component'] for site in sites})) or 'net'
+            if sections and sections[-1]['component'] == label:
+                sections[-1]['nodes'] += len(groups[i])
+            else:
+                sections.append({'component': label, 'nodes': len(groups[i])})
+        result['critical_chain'] = dict(start_cuts=starts, start=describe(groups[chain[-1]]),
+                                        end=describe(groups[chain[0]]), sections=sections)
+    return result
 
 
 def column_register_sites(bp, report):

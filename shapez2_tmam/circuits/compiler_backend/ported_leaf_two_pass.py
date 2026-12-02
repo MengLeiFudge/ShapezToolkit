@@ -97,7 +97,7 @@ def _extend_clock_tree(target, parents, children, occupied):
     raise ValueError('新增时钟支路被围住')
 
 
-def _clock_tree(components, extra_controls=None):
+def _clock_tree(components, extra_controls=None, *, factory_edge=False):
     ends = {}
     for name, component in components.items():
         if not set(_CLOCKS).intersection(component[1]['inputs']):
@@ -110,27 +110,39 @@ def _clock_tree(components, extra_controls=None):
     gen, _, _ = ends['gen']
     snap, _, _ = ends['snapshot']
     verify, _, _ = ends['verify']
-    west = min(-5, verify[0] - 3)
-    # 在锁存板一端引入时钟，缩短捕获到实体发包的最长依赖链。
-    root = west, snap[1]
-    split = gen[1] + 2
-    paths = (_path(root, (west, split), (gen[0], split), gen), _path(root, snap),
-             _path(root, (west, verify[1]), verify))
     parents, children = {}, defaultdict(dict)
-    for path in paths:
-        for tile, following in zip(path, path[1:]):
-            side = next(d for d in range(4) if _shift(tile, d) == following)
-            parents[following] = (side + 2) % 4
-            children[tile][side] = _CLOCK_AXES, following
-    parents[root] = 2
-    if len(ends) > 3:
+    if factory_edge:
+        # 整厂从快照东侧入线，验证器由同一主时钟的独立支线就近入板。
+        root = 17, snap[1] - 1
+        parents[root] = 3
         occupied = {tile for bp, _, offset in components.values() for platform in bp['BP']['Entries']
-                    for tile in footprint(platform, offset)}
+                    for tile in footprint(platform, offset)} | {verify, _shift(root, 3)}
         for name, (tile, _, _) in ends.items():
-            if name not in ('gen', 'snapshot', 'verify'):
+            if name != 'verify':
                 _extend_clock_tree(tile, parents, children, occupied)
+        parents[verify] = 2
+    else:
+        west = min(-5, verify[0] - 3)
+        root = west, snap[1]
+        split = gen[1] + 2
+        paths = (_path(root, (west, split), (gen[0], split), gen), _path(root, snap),
+                 _path(root, (west, verify[1]), verify))
+        for path in paths:
+            for tile, following in zip(path, path[1:]):
+                side = next(d for d in range(4) if _shift(tile, d) == following)
+                parents[following] = (side + 2) % 4
+                children[tile][side] = _CLOCK_AXES, following
+        parents[root] = 2
+        if len(ends) > 3:
+            occupied = {tile for bp, _, offset in components.values() for platform in bp['BP']['Entries']
+                        for tile in footprint(platform, offset)}
+            for name, (tile, _, _) in ends.items():
+                if name not in ('gen', 'snapshot', 'verify'):
+                    _extend_clock_tree(tile, parents, children, occupied)
     names = {tile: f'clock{i}' for i, tile in enumerate(parents)}
     external: dict[str, str] = {signal: names[root] for signal in _CLOCKS}
+    if factory_edge:
+        external.update({f'verify_{signal}': names[verify] for signal in _CLOCKS})
     controls = {'snapshot': (('hold', 'hold', 3),), 'verify': (('start', 'start', 1),)}
     controls.update(extra_controls or {})
     tile, side, _, _ = _end(components['gen'], 'inputs', 'run')
@@ -152,6 +164,10 @@ def _clock_tree(components, extra_controls=None):
         boards[names[tile]] = (*_clock_board(side, tuple((d, axes) for d, (axes, _) in exits.items()), tuple(control)), tile)
     links = [(names[tile], f'{signal}_{side}', names.get(target, target), signal)
              for tile, exits in children.items() for side, (_, target) in exits.items() for signal in _CLOCKS]
+    if factory_edge:
+        bp, report, offset = boards[names[verify]]
+        inputs = {f'verify_{name}' if name in _CLOCKS else name: point for name, point in report['inputs'].items()}
+        boards[names[verify]] = bp, report | {'inputs': inputs}, offset
     links.extend(control_links)
     return join_components(boards, links, check_public=extra_controls is None), external
 

@@ -4,6 +4,7 @@ import argparse
 from functools import partial
 from pathlib import Path
 
+from ...mari.blueprint import Wiring, _kind
 from ..circuit import Circuit, Literal
 from ..corner_program import CornerProgram
 from ..factory_assembly.recipe import MAX_STAGES
@@ -15,7 +16,7 @@ from .ported_direct_root import _inputs
 from .ported_floor_overlay import trim_unused_wires, wire_in_place
 from .ported_floor_wires import footprint, orient
 from .ported_layout import Notch, _Netlist
-from .ported_pin_enum import _NONE, _ONE, _ZERO, _choice, _overlap_controls, _place, _timing
+from .ported_pin_enum import _NONE, _ONE, _ZERO, _choice, _overlap_controls, _place, _synchronous_overlap, _timing
 from .ported_recipe_count import build_successor
 from .ported_recipe_step import build as build_step
 from .ported_s_counter import _bank
@@ -33,9 +34,10 @@ _OUTPUTS = ('finished', 'fault', 'status', 'method_run', 'bus_run', 'bus_reset',
             *(f'out_{name}' for name in _FIELDS))
 
 
-def _clock():
+def _clock(*, synchronous=False):
     def decode(c, p):
-        return _overlap_controls(c, p | {'enable': p['start']})
+        controls = _synchronous_overlap if synchronous else _overlap_controls
+        return controls(c, p | {'enable': p['start']})
     return _model((*_BITS, 'start'), decode)
 
 
@@ -196,7 +198,7 @@ def _same_target():
     return _model(('target', 'frozen'), lambda c, p: {'same': _eq(c, p['target'], p['frozen']), 'incoming': p['target']})
 
 
-def _components(max_stages):
+def _components(max_stages, *, factory_ports=False):
     step = orient(build_step())
     width = max(x for platform in step[0]['BP']['Entries'] for x, _ in footprint(platform)) + 1
     height = max(y for platform in step[0]['BP']['Entries'] for _, y in footprint(platform)) + 1
@@ -227,7 +229,7 @@ def _components(max_stages):
         parts[name] = (*_place(model, inputs=ins, outputs=outs, control=True, aligned=True, separate=False),
                        (anchor, height))
     specs = (
-        ('clock', _clock(), 2, (-2, height), False),
+        ('clock', _clock(synchronous=factory_ports), 2, (-2, height), False),
         ('phase', _memory(_ZERO, conditional=False), 1, (7, height), True),
         ('flags', _flags(), 2, (width + 1, 1), False),
         ('target_store', _memory(), 1, (8, height), True),
@@ -278,6 +280,13 @@ def _components(max_stages):
             outputs = {'waiting': Notch(8, 2, 0, 'N')}
         if name == 'factory':
             inputs = {'waiting': Notch(8, 17, 0, 'S')}
+        if factory_ports and name == 'bus':
+            pos = width + 7, 5
+            inputs = {key: Notch(37, 8+i, 0, 'E')
+                      for i, key in enumerate(('ext_address', 'ext_request', 'ext_ack', 'ext_reset'))}
+            outputs = {'bus_address': Notch(2, 8, 0, 'W'), 'bus_request': Notch(8, 2, 0, 'N'),
+                       'bus_ack': Notch(28, 2, 0, 'N'), 'bus_run': Notch(28, 17, 0, 'S'),
+                       'bus_reset': Notch(2, 9, 0, 'W')}
         if name == 'target_input':
             inputs = {'target': Notch(17, 8, 0, 'E'), 'frozen': (8, 1)}
             outputs = {'same': Notch(17, 9, 0, 'E'), 'incoming': Notch(8, 2, 0, 'N')}
@@ -302,7 +311,7 @@ def _components(max_stages):
             outs[f'forward_{signal}'] = pad
         parts[f'field_{name}'] = (*_place(model, width=2, inputs=ins, outputs=outs, control=True, separate=False,
                                          aligned=True, front=3), (width + 1 + 2 * col, 7 + row))
-    return parts, (-2, -2, width + 9, height + 8)
+    return parts, (-2, -2, width + (12 if factory_ports else 9), height + 8)
 
 
 def _connections():
@@ -374,9 +383,48 @@ def _connections():
     return nets, published
 
 
-def build(*, leaf_ports=False):
+def _register_observations(bp, report, state):
+    """定位每块寄存板的真实 A/B 汇合线，包含实体包的地址签章和六字段。"""
+    wiring = Wiring(bp['BP'])
+    blocks = (*state, 'stamp', *(f'field_{name}' for name in _FIELDS))
+    boards = {board: name for name in blocks for board in report['components'][name]}
+    feedback: dict[int, dict[int, set[int]]] = {board: {} for board in boards}
+    for net, drivers in wiring.drivers.items():
+        if not drivers:
+            continue
+        board = wiring.entries[drivers[0][0]][0]
+        if board not in boards or any(owner != board or _kind(entry) != 'LogicGateIf'
+                                     for i, _ in drivers for owner, entry in (wiring.entries[i],)):
+            continue
+        data = {wiring._find(wiring.pins[i][1][0]) for i, _ in drivers}
+        if net in data:
+            feedback[board][net] = data - {net}
+    labels = {}
+    for board, nets in feedback.items():
+        pairs = [(a, b) for a, parents in nets.items() for b in parents & nets.keys()]
+        if len(pairs) != 1:
+            raise ValueError(f'{boards[board]} 未找到唯一的 A/B 回授')
+        (a, b), = pairs
+        labels[a] = f'{boards[board]}_a'
+        labels[b] = f'{boards[board]}_b'
+    observe = {}
+    for i, (_, _, pins) in wiring.pins.items():
+        for pin in pins:
+            root = wiring._find(pin)
+            name = labels.pop(root, None)
+            if name is not None:
+                board, entry = wiring.entries[i]
+                observe[name] = board, {key: entry.get(key, 0) for key in ('X', 'Y', 'L', 'R')}
+        if not labels:
+            break
+    if labels:
+        raise ValueError(f'缺少寄存器观测线 {sorted(labels.values())}')
+    return observe
+
+
+def build(*, leaf_ports=False, factory_ports=False):
     """导出含一份原生组合单步的两遍控制器。"""
-    parts, bounds = _components(MAX_STAGES)
+    parts, bounds = _components(MAX_STAGES, factory_ports=factory_ports)
     nets, published = _connections()
     # 单步与计数表均保留一次，反馈切边在寄存器的正式输出。
     state = (*_SLOT_NAMES, 'phase', 'length', 'last', 'target_store')
@@ -385,8 +433,7 @@ def build(*, leaf_ports=False):
         ref['observe'] = {'register': ref['outputs']['value']}
     floor_factory = None
     if leaf_ports:
-        floor_factory = partial(LeafFloor, faces={'cand_color': 3}, use_jumps=False,
-                                prefer_edge=False)
+        floor_factory = partial(LeafFloor, faces={'cand_color': 3}, use_jumps=False, prefer_edge=False)
     _qualify_public(parts, nets)
     priority = ((None, 'method_done'), ('target_input', 'same'), ('publish', 'publish'), ('eligible', 'eligible'),
                 (None, 'cand_address'), (None, 'cand_opcode'), ('last', 'value'), ('length', 'value'),
@@ -407,6 +454,8 @@ def build(*, leaf_ports=False):
             owner = next(name for name, (_, ref, _) in parts.items() if f'{name}_{key}' in ref['outputs'])
             report['outputs'][key] = report['outputs'].pop(f'{owner}_{key}')
     bp, report = trim_unused_wires(bp, report)
+    if factory_ports:
+        report['observe'] = _register_observations(bp, report, state)
     report.update(component='two-pass-verifier-wired', phases=_PHASES, max_stages=MAX_STAGES, virtual_steps=1,
                   clock=_timing(bp, report), feedback_cuts=tuple(report['observe']))
     return bp, report
