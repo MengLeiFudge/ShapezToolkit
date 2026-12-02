@@ -28,6 +28,9 @@
 | [Solver4](TMAM/Solver4.lean) | 四象限五层以内的可计算逆推、空间及带标签制造性判定，以及五层见证的单针排除。 |
 | [PinBoundFourFive](TMAM/PinBoundFourFive.lean) | 四层、五层尾部顶针紧确界，预抬缩针与触发塔重放，以及 `solveFourFast` 的可靠性和完备性。 |
 | [SupportedColumn](TMAM/SupportedColumn.lean) | 四象限任意高度的 D/E 列判据及制造定理：支柱交接、正规核心、弱下落、环下落和带证书的批量顶针，覆盖两侧普通支柱与任意合法标签。 |
+| [HalfFourArb](TMAM/HalfFourArb.lean) | 任意高度两列半形的双候选判定、`HalfCB` 前像约化，以及降针和沿空带提升普通双格的结算等价。 |
+| [HalfFourClosure](TMAM/HalfFourClosure.lean) | 同轴与跨轴切割闭包、制造树分解 `CBDecomp`、两列半形的空间及带标签制造充要判据，以及两侧普通支柱的 $S = B$。 |
+| [Solver4Arb](TMAM/Solver4Arb.lean) | 任意高度的零尾针最小前缀判据、有限起点枚举与有界尾部逆推。给出完整求解等价和空间、带标签制造性判定。 |
 | [Audit](TMAM/Audit.lean) | 已有定理的独立公理检查入口 |
 
 L1a 已完成。理论 I 的无晶制造充要条件为 `crystal_free_spatialMake_iff`，适用于任意 $n,H\ge1$ 的无晶图形，右侧要求稳定且非空。`tight_constructible` 独立构造紧实带标签图形，`make_iff_spatialMake` 据此推出任意合法标签目标的可制造性等价。
@@ -119,6 +122,8 @@ everain 的 `8q8l` 目标稳定可制造，但每棵合法制造树都有某个�
 | L2c（完成） | 任意高度强制保晶前缀闭包及最小性、五层以内有限判定、五层两针见证的单针排除。 |
 | L2d（完成） | 理论 II 定理 1.3、2.3。四层一针、五层两针的紧确尾部界，五层第 4 层无晶时的一针界，以及 `solveFourFast` 在四、五层的判定等价性。 |
 | L2e-1（完成） | [02-11](../docs/proofs/02-four-quadrants.md#s02-11) 的四个原语、E 核心和两支 D 核心均已形式化。`supported_core_D_gaps_spatialMake` 用底块上提、提前弱落、一次批量顶针与逐格恢复构造双空位核心；`supportedColumn_spatialMake`、`supportedColumn_spatialMake_right` 和 `supportedColumn_make` 接通非晶尾部、两侧普通支柱与带标签制造。 |
-| L2 | 第 II 篇 `4q4l`、`4q5l` 及任意高度 `Solver4`。形式化强制保晶前缀闭包和逆推的可靠性、完备性与终止性。 |
+| L2e-2a（完成） | [02-13](../docs/proofs/02-four-quadrants.md#s02-13) 的 `HalfCB` 约化消去移动晶体并整理尾针。在保晶前像中，同一静止组下方的 `NN` 双格解释全部条件 E 失败，逆提升恢复双列 B。`spatialF_liftOrdinaryPair_of_empty_band` 也覆盖尚未结算的前态，接通 [02-12](../docs/proofs/02-four-quadrants.md#s02-12) 的同轴保留分支。两种切向的闭包给出 `four_half_make_iff_arb`、标签提升和左右普通支柱的 $S = B$。 |
+| L2e-2b（完成） | [02-14](../docs/proofs/02-four-quadrants.md#s02-14) 的半形判定在稳定的保晶尾部扩展下不变。`zeroPin_iff_minimalStart_arb` 给出任意高度的零尾针最小前缀充要条件。`solveFourArb_iff_spatialMake` 验证枚举前缀与有界前驱逆推的可靠性和完备性，并给出空间与标签制造性的 `Decidable`。 |
+| L2（完成） | 理论 II 的四、五层紧确尾针界，以及任意正高度四象限的半形判据、强制保晶前缀与制造性判定。推论 3.3 形式化为 $\mathcal{C}(4,H) = \mathcal{R}(4,H)$ 对应的求解等价。 |
 | L3 | 第 III、IV 篇 `6q4l`、`6q5l`。以三列释放、双向失败域的证书或严格排除、稳定与失稳两类起点及紧确尾针界为接口。 |
 | L4 | 第 V–VII 篇的任意象限与任意高度结果。包括单象限、奇数 $n=2k+1$ 不等分、精确上料商、半切及联合闭包，保留宽图失稳前驱。 |

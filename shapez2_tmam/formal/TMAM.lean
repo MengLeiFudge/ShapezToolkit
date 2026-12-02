@@ -8,3 +8,6 @@ import TMAM.PrefixClosure
 import TMAM.Solver4
 import TMAM.PinBoundFourFive
 import TMAM.SupportedColumn
+import TMAM.HalfFourArb
+import TMAM.HalfFourClosure
+import TMAM.Solver4Arb
