@@ -825,3 +825,16 @@ end TMAM
 #print axioms TMAM.sixFour_full_column_origins
 #print axioms TMAM.sixFour_cut_keeps_full_column
 #print axioms TMAM.six_four_half_spatialMake_iff_of_forbidden
+#print axioms TMAM.forbiddenWindow6_of_test
+#print axioms TMAM.forbiddenWindow6_middle_origin
+#print axioms TMAM.forbiddenWindow6_no_pin
+#print axioms TMAM.forbiddenWindow6_no_base
+#print axioms TMAM.forbiddenWindow6_no_crystallize
+#print axioms TMAM.forbiddenWindow6_stack_lower
+#print axioms TMAM.forbiddenWindow6_left_low_origins
+#print axioms TMAM.forbiddenWindow6_cut_input
+#print axioms TMAM.forbiddenWindow6_swap_input
+#print axioms TMAM.spatialMake_avoids_forbiddenWindow6
+#print axioms TMAM.sixFourForbidden_not_spatialMake
+#print axioms TMAM.six_four_half_spatialMake_iff
+#print axioms TMAM.six_four_half_make_iff

@@ -13,5 +13,6 @@ import TMAM.HalfFourClosure
 import TMAM.Solver4Arb
 import TMAM.SixFourClosure
 import TMAM.SixFourHalf
+import TMAM.SixFourHalfEquiv
 import TMAM.SixFourStrip
 import TMAM.SixFourSolver
