@@ -599,6 +599,31 @@ theorem bilateralFailure6_left_top (x : Skeleton sixFour) (shape : bilateralFail
   · exact Or.inl (beq_iff_eq.mp blank)
   · exact Or.inr (beq_iff_eq.mp pin)
 
+/-- 失败域窗口：`q0 q1 q2` 的 11 格骨架逐点展开为具体格值。 -/
+theorem bilateralFailure6_window (x : Skeleton sixFour) (shape : bilateralFailure6 x = true) :
+    x 0 1 = .empty ∧ x 1 1 = .N ∧ x 2 1 = .empty ∧
+      (x 3 1 = .N ∨ x 3 1 = .C) ∧ x 0 0 ≠ .empty ∧ (x 1 0 = .N ∨ x 1 0 = .C) ∧
+      (x 3 0 = .empty ∨ x 3 0 = .P) ∧ x 0 2 ≠ .empty ∧ x 1 2 = .P ∧ x 2 2 ≠ .empty ∧
+      (x 3 2 = .N ∨ x 3 2 = .C) := by
+  obtain ⟨lowBlank, middleCell, highBlank, middleTop, leftLow, leftMiddle, leftTop,
+    rightLow, rightPin, rightHigh, rightTop⟩ := (bilateralFailure6_shape x).mp shape
+  exact ⟨beq_iff_eq.mp lowBlank, beq_iff_eq.mp middleCell, beq_iff_eq.mp highBlank,
+    nonPin6_true_cases _ middleTop, bne_iff_ne.mp leftLow, nonPin6_true_cases _ leftMiddle,
+    (by
+      rcases Bool.or_eq_true_iff.mp leftTop with blank | pin
+      · exact Or.inl (beq_iff_eq.mp blank)
+      · exact Or.inr (beq_iff_eq.mp pin)),
+    bne_iff_ne.mp rightLow, beq_iff_eq.mp rightPin, bne_iff_ne.mp rightHigh,
+    nonPin6_true_cases _ rightTop⟩
+
+/-- 中列低格的四个格邻逐点确定：上下皆空位，左邻为占据格，右邻是针。 -/
+theorem bilateralFailure6_middle_isolated (x : Skeleton sixFour)
+    (shape : bilateralFailure6 x = true) :
+    x 0 1 = .empty ∧ x 2 1 = .empty ∧ x 1 1 = .N ∧ x 1 2 = .P ∧ x 0 0 ≠ .empty := by
+  obtain ⟨lowBlank, middleCell, highBlank, -, leftLow, -, -, -, rightPin, -, -⟩ :=
+    bilateralFailure6_window x shape
+  exact ⟨lowBlank, highBlank, middleCell, rightPin, leftLow⟩
+
 /-- 失败域右列第 1 层是针：右列连续占满时 `R2` 由该针作下挡。 -/
 theorem bilateralFailure6_right_pin (x : Skeleton sixFour) (shape : bilateralFailure6 x = true) :
     x 1 2 = .P := by

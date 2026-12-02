@@ -388,4 +388,43 @@ theorem badStrip_no_pin (k : Nat) (x : Skeleton (stripConfig k)) (good : A x) :
   rw [eq] at ground
   exact Role.noConfusion ground
 
+/-- 三列窗口从条带的 `start` 列开始读取。 -/
+def stripWindow (k start : Nat) : Skeleton sixFour := fun z q =>
+  if q.val < 3 then
+    badStrip k z ⟨(start + q.val) % (stripConfig k).n, Nat.mod_lt _ (stripConfig k).widthPositive⟩
+  else .empty
+
+/-- 跨度至少为二时，任何完整的三列窗口都无法同时看到两端的地面支撑。 -/
+theorem badStrip_windows_avoid_forbidden (k start : Nat) (wide : 2 ≤ k)
+    (within : start + 2 ≤ k + 1) :
+    sixFourForbidden (stripWindow k start) = false ∧
+      sixFourForbidden (mirror6 (stripWindow k start)) = false := by
+  let w := stripWindow k start
+  have reject {x : Skeleton sixFour} (empty : x 0 0 = .empty ∨ x 0 2 = .empty) :
+      sixFourForbidden x = false := by
+    rcases empty with left | right
+    · simp [sixFourForbidden, bilateralFailure6, left]
+    · simp [sixFourForbidden, bilateralFailure6, right]
+  have empty (q : Fin 6) (small : q.val < 3) (low : 0 < start + q.val)
+      (high : start + q.val < k + 1) : w 0 q = .empty := by
+    have bound : start + q.val < (stripConfig k).n := by
+      change start + q.val < 2 * (k + 2)
+      omega
+    change (if q.val < 3 then stripObstructionColumn k ((start + q.val) % (stripConfig k).n) 0
+      else .empty) = .empty
+    rw [ite_eq_left small, Nat.mod_eq_of_lt bound]
+    unfold stripObstructionColumn
+    rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left high]
+    rfl
+  have endpoints : w 0 0 = .empty ∨ w 0 2 = .empty := by
+    by_cases atLeft : start = 0
+    · right
+      apply empty 2 (by decide) <;> change _ < _ <;> simp [atLeft] <;> omega
+    · left
+      apply empty 0 (by decide) <;> change _ < _ <;> simp <;> omega
+  refine ⟨reject endpoints, reject ?_⟩
+  rcases endpoints with left | right
+  · exact Or.inr left
+  · exact Or.inl right
+
 end TMAM

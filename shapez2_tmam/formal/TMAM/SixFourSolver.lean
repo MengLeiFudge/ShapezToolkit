@@ -231,6 +231,99 @@ theorem witness6q4l_minimum_pin :
 
 theorem witness6q4l_depth_budget : tailDepthBound6 witness6q4l = 1 := by decide +kernel
 
+/-! ## 四层几何支撑
+
+四层顶针输出没有地面晶体。第二层的晶体必来自输入的地面晶体，因此同一列的地面格非空，
+顶针输出在该列放下一枚地面针；低晶组由这枚触地针组直接支撑。取证依赖 `A` 的列规则，
+与 `pinPreds6` 的顶针前驱筛选共用同一前提。 -/
+
+/-- 顶针输出不会出现地面晶体。 -/
+theorem pin_ground_crystal_false (x : Skeleton c) (q : Fin c.n) :
+    pin spatial x ⟨0, c.heightPositive⟩ q ≠ .C := by
+  intro crystal
+  have raw : Grid.raw .empty (pin spatial x) ⟨0, q⟩ = .C := by
+    simpa [Grid.raw, c.heightPositive] using crystal
+  exact Nat.lt_irrefl 0 (pin_crystal_origin x ⟨0, q⟩ c.heightPositive raw).1
+
+/-- 顶针输出第二层的晶体来自输入的地面晶体，故输入地面格为该晶体。 -/
+theorem pin_second_row_crystal_origin (x : Skeleton c) (one : 1 < c.H) (q : Fin c.n)
+    (crystal : pin spatial x ⟨1, one⟩ q = .C) :
+    x ⟨0, c.heightPositive⟩ q = .C := by
+  have raw : Grid.raw .empty (pin spatial x) ⟨1, q⟩ = .C := by
+    simpa [Grid.raw, one] using crystal
+  have under : Grid.raw .empty x ⟨0, q⟩ = .C := by
+    have got := (pin_crystal_origin x ⟨1, q⟩ one raw).2
+    simpa using got
+  simpa [Grid.raw, c.heightPositive] using under
+
+/-- 输入地面格在其顶针输出的同一列一定落成地面针。 -/
+theorem pin_ground_pin_of_ground_live (x : Skeleton c) (good : A x) (q : Fin c.n)
+    (live : x ⟨0, c.heightPositive⟩ q ≠ .empty) :
+    pin spatial x ⟨0, c.heightPositive⟩ q = .P :=
+  (pin_ground_pin_iff_of_A x good q).mpr live
+
+/-- 第二层晶体在同一列的地面格是输入晶体，故输出地面格是同列地面针。 -/
+theorem pin_second_row_crystal_ground_pin (x : Skeleton c) (good : A x) (one : 1 < c.H)
+    (q : Fin c.n) (crystal : pin spatial x ⟨1, one⟩ q = .C) :
+    pin spatial x ⟨0, c.heightPositive⟩ q = .P :=
+  pin_ground_pin_of_ground_live x good q (by
+    rw [pin_second_row_crystal_origin x one q crystal]
+    simp)
+
+/-- 第 2 层保留晶体的正下方仍有格，且同列地面是顶针。 -/
+theorem pin_third_row_crystal_support (x : Skeleton sixFour) (good : A x) (q : Fin 6)
+    (crystal : pin spatial x 2 q = .C) :
+    pin spatial x 1 q ≠ .empty ∧ pin spatial x 0 q = .P := by
+  let raw := Grid.raw Role.empty x
+  let input := pinInput spatial x
+  have out : Grid.raw .empty (pin spatial x) ⟨2, q⟩ = .C := crystal
+  obtain ⟨_, old, unbroken⟩ := pin_crystal_origin_unbroken x ⟨2, q⟩ (by change 2 < 4; decide) out
+  change raw ⟨1, q⟩ = .C at old
+  change ∀ f ∈ pinBroken sixFour raw, (⟨1, q⟩ : Site 6) ∉ f at unbroken
+  have live : raw ⟨0, q⟩ ≠ .empty := by
+    intro vacant
+    obtain ⟨t, low, ordinary, _⟩ := (admissible_iff_column_rules x).mp good |>.2.2.1
+      1 (by decide) q old (by decide) vacant
+    have zero : t = 0 := by omega
+    subst t
+    change raw ⟨0, q⟩ = .N at ordinary
+    rw [vacant] at ordinary
+    cases ordinary
+  have notBroken : ∀ f ∈ pinBroken sixFour raw, (⟨0, q⟩ : Site 6) ∉ f := by
+    intro f hf mem
+    have fusion := (List.mem_filter.mp hf).1
+    have floor := fusionGroups_sites_crystal raw 4 fusion mem
+    have bond : fused raw ⟨1, q⟩ ⟨0, q⟩ = true := by
+      simp [fused, connected, old, floor]
+    exact unbroken f hf (fusionGroups_closed_at_edge raw 4 fusion mem (by change 1 < 4; decide) bond)
+  have keep : (pinBroken sixFour raw).any (·.contains ⟨0, q⟩) = false := by
+    cases h : (pinBroken sixFour raw).any (·.contains ⟨0, q⟩)
+    · rfl
+    · obtain ⟨f, hf, mem⟩ := List.any_eq_true.mp h
+      exact False.elim (notBroken f hf (by simpa using mem))
+  have input0 : input ⟨0, q⟩ = .P := by
+    change (if raw ⟨0, q⟩ != .empty then Role.P else .empty) = .P
+    simp [live]
+  have input1 : input ⟨1, q⟩ = raw ⟨0, q⟩ := by
+    change (if 0 < 4 - 1 && !(pinBroken sixFour raw).any (·.contains ⟨0, q⟩)
+      then raw ⟨0, q⟩ else .empty) = _
+    rw [keep]
+    rfl
+  have floorOcc : (⟨0, q⟩ : Site 6) ∈ occupied input 4 :=
+    (occupied_iff _ _ _).mpr ⟨by change 0 < 4; decide, by simp [input0]⟩
+  obtain ⟨g, hg, mem⟩ := adhesionGroups_cover input 4 floorOcc
+  have touches : touchesGround g = true := List.any_eq_true.mpr ⟨_, mem, rfl⟩
+  have floorFixed := List.mem_flatten.mpr ⟨g, stationaryGroups_ground _ hg touches, mem⟩
+  have aboveOcc : (⟨1, q⟩ : Site 6) ∈ occupied input 4 :=
+    (occupied_iff _ _ _).mpr ⟨by change 1 < 4; decide, input1 ▸ live⟩
+  obtain ⟨h, fixed, site⟩ := List.mem_flatten.mp (stationary_cell_above input 4 0 q floorFixed aboveOcc)
+  have placed := settlement_keeps_fixed input 4 [] fixed site
+  have reads := (collapse_read_origin sixFour input 4 placed (by change 1 < 4; decide)).2
+  change pin spatial x 1 q = input ⟨1, q⟩ at reads
+  refine ⟨?_, pin_ground_pin_of_ground_live x good q live⟩
+  rw [reads, input1]
+  exact live
+
 /-! ## Executable predecessors
 
 尾巴逆推每步只去掉一次堆叠或一次顶针。堆叠前驱由逐列前缀高度索引，
@@ -640,5 +733,101 @@ theorem sixFour_zero_tail_of_ground_crystal
   subst k
   cases tail with
   | zero chain => exact ⟨r, root, source, chain⟩
+
+/-- A stationary group meeting row 0 or 1 of a rule-A grid can reach ground. -/
+theorem stationary_group_low_reaches_ground (x : Skeleton c) (rules : A x)
+    {g : Group c.n} (fixed : g ∈ stationaryGroups (adhesionGroups (Grid.raw .empty x) c.H))
+    {p : Site c.n} (member : p ∈ g) (low : p.z ≤ 1) :
+    Reaches (adhesionGroups (Grid.raw .empty x) c.H) supportEdge touchesGround g := by
+  let raw := Grid.raw Role.empty x
+  let groups := adhesionGroups raw c.H
+  have belongs : g ∈ groups := stationaryGroups_subset groups fixed
+  by_cases ground : touchesGround g = true
+  · exact .seed belongs ground
+  have noGround (a : Site c.n) (ha : a ∈ g) : 0 < a.z := by
+    apply Nat.pos_of_ne_zero
+    intro zero
+    exact ground (List.any_eq_true.mpr ⟨a, ha, by simp [zero]⟩)
+  have fromFoot (a b : Site c.n) (ha : a ∈ g)
+      (foot : b ∈ occupied raw c.H) (under : b.z = 0)
+      (col : a.q = b.q) (above : a.z = b.z + 1) :
+      Reaches groups supportEdge touchesGround g := by
+    obtain ⟨h, hh, hb⟩ := adhesionGroups_cover raw c.H foot
+    have apart : g ≠ h := by
+      intro same
+      exact (Nat.ne_of_gt (noGround b (same.symm ▸ hb))) under
+    exact .step belongs (by
+      rw [supportEdge, Bool.and_eq_true_iff]
+      exact ⟨bne_iff_ne.mpr apart, List.any_eq_true.mpr ⟨a, ha,
+        List.any_eq_true.mpr ⟨b, hb, by simp [col, above]⟩⟩⟩)
+      (.seed hh (List.any_eq_true.mpr ⟨b, hb, by simp [under]⟩))
+  by_cases tall : ∃ b ∈ g, 1 < b.z
+  · obtain ⟨b, hb, high⟩ := tall
+    obtain ⟨q, here, _, crystal, _⟩ := adhesionGroup_crosses_level raw c.H 1 belongs member hb low high
+    have inside : 1 < c.H := ((occupied_iff raw c.H _).mp (adhesionGroups_occupied raw c.H belongs here)).1
+    have lives : raw ⟨0, q⟩ ≠ .empty := by
+      intro blank
+      obtain ⟨t, below, ordinary, _⟩ := ((admissible_iff_column_rules x).mp rules).2.2.1
+        1 inside q crystal (by decide) blank
+      have zero : t = 0 := by omega
+      subst t
+      change raw ⟨0, q⟩ = .N at ordinary
+      rw [blank] at ordinary
+      cases ordinary
+    exact fromFoot ⟨1, q⟩ ⟨0, q⟩ here ((occupied_iff _ _ _).mpr ⟨c.heightPositive, lives⟩) rfl rfl rfl
+  · rcases stationaryGroups_supported groups fixed with grounded | ⟨h, hh, _, support⟩
+    · exact False.elim (ground grounded)
+    · obtain ⟨a, ha, contact⟩ := List.any_eq_true.mp support
+      obtain ⟨b, hb, edge⟩ := List.any_eq_true.mp contact
+      have eq := Bool.and_eq_true_iff.mp edge
+      have one : a.z = 1 := by
+        have pos := noGround a ha
+        have le : a.z ≤ 1 := Nat.le_of_not_gt (fun h => tall ⟨a, ha, h⟩)
+        omega
+      have under := beq_iff_eq.mp eq.2
+      exact fromFoot a b ha (adhesionGroups_occupied raw c.H (stationaryGroups_subset groups hh) hb)
+        (by omega) (beq_iff_eq.mp eq.1) under
+
+/-- An ungrounded stationary group with an incoming and an outgoing ungrounded support
+edge must cross the top two rows by a vertical crystal bond. -/
+theorem sixFour_support_chain_bridge (x : Skeleton sixFour) (rules : A x)
+    {upper g lower : Group 6}
+    (fixed : ∀ h ∈ [upper, g, lower], h ∈ stationaryGroups (adhesionGroups (Grid.raw .empty x) 4))
+    (miss : ∀ h ∈ [upper, g, lower],
+      ¬ Reaches (adhesionGroups (Grid.raw .empty x) 4) supportEdge touchesGround h)
+    (incoming : supports upper g = true) (outgoing : supports g lower = true) :
+    ∃ q : Fin 6, (⟨2, q⟩ : Site 6) ∈ g ∧ (⟨3, q⟩ : Site 6) ∈ g ∧ x 2 q = .C ∧ x 3 q = .C := by
+  let raw := Grid.raw Role.empty x
+  let groups := adhesionGroups raw 4
+  have height (h : Group 6) (inChain : h ∈ [upper, g, lower]) (p : Site 6) (mem : p ∈ h) :
+      2 ≤ p.z ∧ p.z < 4 := by
+    refine ⟨?_, ((occupied_iff _ _ _).mp (adhesionGroups_occupied raw 4
+      (stationaryGroups_subset groups (fixed h inChain)) mem)).1⟩
+    apply Nat.le_of_not_gt
+    intro low
+    exact miss h inChain (stationary_group_low_reaches_ground x rules (fixed h inChain) mem (by omega))
+  obtain ⟨u, hu, uEdge⟩ := List.any_eq_true.mp incoming
+  obtain ⟨a, ha, aEdge⟩ := List.any_eq_true.mp uEdge
+  obtain ⟨b, hb, bEdge⟩ := List.any_eq_true.mp outgoing
+  obtain ⟨l, hl, lEdge⟩ := List.any_eq_true.mp bEdge
+  have uBound := height upper (by simp) u hu
+  have aBound := height g (by simp) a ha
+  have bBound := height g (by simp) b hb
+  have lBound := height lower (by simp) l hl
+  have uStep := beq_iff_eq.mp (Bool.and_eq_true_iff.mp aEdge).2
+  have bStep := beq_iff_eq.mp (Bool.and_eq_true_iff.mp lEdge).2
+  exact adhesionGroup_crosses_level raw 4 2 (stationaryGroups_subset groups (fixed g (by simp)))
+    ha hb (by omega) (by omega)
+
+private def overhang6 : Skeleton sixFour := fun z q =>
+  if q.val = 0 && z.val ≤ 1 || q.val = 1 && z.val = 1 then .N else .empty
+
+/-- 稳定图形的第 1 层可以有悬臂，接地路径经过同层邻格。 -/
+theorem sixFour_stable_can_overhang :
+    ∃ x : Skeleton sixFour, A x ∧ Stable x ∧ x 1 1 = .N ∧ x 0 1 = .empty := by
+  refine ⟨overhang6, (admissibleHalf6_iff _).mp ?_, (sameGrid6_iff _ _).mp ?_, rfl, rfl⟩
+  · decide +kernel
+  · change stableB overhang6 = true
+    decide +kernel
 
 end TMAM

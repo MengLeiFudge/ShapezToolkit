@@ -772,3 +772,14 @@ end TMAM
 #print axioms TMAM.badStrip_no_pin
 #print axioms TMAM.spatialMake_six_four_tailForm_of_closure
 #print axioms TMAM.sixFour_zero_tail_of_ground_crystal
+#print axioms TMAM.bilateralFailure6_window
+#print axioms TMAM.bilateralFailure6_middle_isolated
+#print axioms TMAM.badStrip_windows_avoid_forbidden
+#print axioms TMAM.pin_ground_crystal_false
+#print axioms TMAM.pin_second_row_crystal_origin
+#print axioms TMAM.pin_ground_pin_of_ground_live
+#print axioms TMAM.pin_second_row_crystal_ground_pin
+#print axioms TMAM.pin_third_row_crystal_support
+#print axioms TMAM.stationary_group_low_reaches_ground
+#print axioms TMAM.sixFour_support_chain_bridge
+#print axioms TMAM.sixFour_stable_can_overhang
