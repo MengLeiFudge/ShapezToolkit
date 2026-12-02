@@ -799,4 +799,257 @@ theorem peelRightPass_sound_of_left
   have made := left (mirror6 x) (standardHalf6_mirror x half) reflectedStable reflectedRules pass
   simpa only [mirror6_twice] using spatialMake_mirror6 (mirror6 x) made
 
+/-! ## 剥离失败导出的双侧悬挂几何 -/
+
+private theorem mirrorCol6_one : mirrorCol6 (1 : Fin 6) = 1 := by decide
+
+/-- 镜像后的中列仍是 `q1`，故 `q1` 列的格值在两张网格里一致。 -/
+private theorem mirror6_col_one (x : Skeleton sixFour) {z : Nat} (h : z < 4) :
+    mirror6 x ⟨z, h⟩ 1 = x ⟨z, h⟩ 1 := by
+  change x ⟨z, h⟩ (mirrorCol6 1) = x ⟨z, h⟩ 1
+  rw [mirrorCol6_one]
+
+/-- 中列的同行右邻在镜像里变成左邻 `q0`。 -/
+private theorem mirror6_col_two (x : Skeleton sixFour) {z : Nat} (h : z < 4) :
+    mirror6 x ⟨z, h⟩ 2 = x ⟨z, h⟩ 0 := by
+  change x ⟨z, h⟩ (mirrorCol6 2) = x ⟨z, h⟩ 0
+  rw [mirrorCol6_two]
+
+/-- 剥离失败在另一侧的同构形态：悬挂格仍在 `q1` 列，同行的接线空格由 `q2` 换成 `q0`。 -/
+theorem peelRightPass_failure_hangs (x : Skeleton sixFour) (failed : peelRightPass x = false) :
+    ∃ (z : Nat) (hz : z < 4), 0 < z ∧ x ⟨z, hz⟩ 1 ≠ .P ∧ x ⟨z, hz⟩ 1 ≠ .empty ∧
+      x ⟨z - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) hz⟩ 1 = .empty ∧
+      (x ⟨z, hz⟩ 0 = .empty ∨ x ⟨z, hz⟩ 0 = .P) := by
+  obtain ⟨z, hz, pos, noPin, noBlank, foot, apart⟩ :=
+    peelLeftPass_failure_hangs (mirror6 x) failed
+  have upper : x ⟨z, hz⟩ 1 = mirror6 x ⟨z, hz⟩ 1 := (mirror6_col_one x hz).symm
+  have lower : x ⟨z - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) hz⟩ 1 =
+      mirror6 x ⟨z - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) hz⟩ 1 :=
+    (mirror6_col_one x (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hz)).symm
+  have right : x ⟨z, hz⟩ 0 = mirror6 x ⟨z, hz⟩ 2 := (mirror6_col_two x hz).symm
+  refine ⟨z, hz, pos, fun pin => noPin (upper.symm.trans pin),
+    fun blank => noBlank (upper.symm.trans blank), lower.trans foot, ?_⟩
+  rcases apart with blank | pin
+  · exact Or.inl (right.trans blank)
+  · exact Or.inr (right.trans pin)
+
+/-- 双侧剥离失败在两个方向同时留下悬挂格：中列该格非针非空，正下方为空位，
+同行的 `q2` 与 `q0` 邻格分别不接线。这是 `bilateralFailure6` 所断言的失败窗口的导出形态。 -/
+theorem peelB_failure_hangs_both (x : Skeleton sixFour) (failed : peelB x = false) :
+    (∃ (z : Nat) (hz : z < 4), 0 < z ∧ x ⟨z, hz⟩ 1 ≠ .P ∧ x ⟨z, hz⟩ 1 ≠ .empty ∧
+      x ⟨z - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) hz⟩ 1 = .empty ∧
+      (x ⟨z, hz⟩ 2 = .empty ∨ x ⟨z, hz⟩ 2 = .P)) ∧
+    (∃ (z : Nat) (hz : z < 4), 0 < z ∧ x ⟨z, hz⟩ 1 ≠ .P ∧ x ⟨z, hz⟩ 1 ≠ .empty ∧
+      x ⟨z - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) hz⟩ 1 = .empty ∧
+      (x ⟨z, hz⟩ 0 = .empty ∨ x ⟨z, hz⟩ 0 = .P)) := by
+  obtain ⟨left, right⟩ := peelB_failure x failed
+  exact ⟨peelLeftPass_failure_hangs x left, peelRightPass_failure_hangs x right⟩
+
+/-- 悬挂格在规则 A 下的下挡形态：它要么本身是普通格，要么是晶体但需要更下方的
+普通格作下挡、且两者之间全空。`CrystalLowerStop` 只给出这个更远的普通格，
+所以正下方为空位的第 1 层悬挂格必为普通格。 -/
+theorem peelHang6_lower (x : Skeleton sixFour) (good : A x) {z : Nat} (hz : z < 4)
+    (pos : 0 < z) (noPin : x ⟨z, hz⟩ 1 ≠ .P) (live : x ⟨z, hz⟩ 1 ≠ .empty)
+    (foot : x ⟨z - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) hz⟩ 1 = .empty) :
+    x ⟨z, hz⟩ 1 = .N ∨
+      ∃ (t : Nat) (ht : t < z), x ⟨t, Nat.lt_trans ht hz⟩ 1 = .N ∧
+        ∀ (s : Nat) (_low : t < s) (high : s < z),
+          x ⟨s, Nat.lt_trans high hz⟩ 1 = .empty := by
+  have lift : ∀ (t' : Nat) (ht' : t' < z),
+      x ⟨t', Nat.lt_trans ht' hz⟩ 1 = Grid.raw .empty x ⟨t', 1⟩ := by
+    intro t' ht'
+    simp [Grid.raw, Nat.lt_trans ht' hz]
+  by_cases crystal : x ⟨z, hz⟩ 1 = .C
+  · refine Or.inr ?_
+    have rawCrystal : Grid.raw .empty x ⟨z, 1⟩ = .C := by
+      simpa [Grid.raw, hz] using crystal
+    have rawFoot : Grid.raw .empty x ⟨z - 1, 1⟩ = .empty := by
+      simpa [Grid.raw, Nat.lt_of_le_of_lt (Nat.sub_le _ _) hz] using foot
+    obtain ⟨t, ht, ordinary, gap⟩ := ((admissible_iff_column_rules x).mp good).2.2.1
+      z hz 1 rawCrystal pos rawFoot
+    exact ⟨t, ht, (lift t ht).trans ordinary,
+      fun s low high => (lift s high).trans (gap s low high)⟩
+  · refine Or.inl ?_
+    cases h : x ⟨z, hz⟩ 1 <;> simp_all
+
+/-- The two outer columns in the construction are ordinary through the full height. -/
+def withSidePillars6 (col : Fin 4 → Role) : Skeleton sixFour := fun z q =>
+  if q = 1 then col z else if q = 0 ∨ q = 2 then .N else .empty
+
+/-- With no crystals, the filled pillars support every ordinary cell in the middle column.
+The pin condition supplies the remaining vertical support contacts. -/
+theorem withSidePillars6_make_of_no_crystal (col : Fin 4 → Role)
+    (good : admissible ((List.finRange 4).map col) = true) (noCrystal : ∀ z, col z ≠ .C) :
+    SpatialMake (withSidePillars6 col) := by
+  let x := withSidePillars6 col
+  let raw := Grid.raw Role.empty x
+  have cell (z : Nat) (hz : z < 4) (q : Fin 6) : raw ⟨z,q⟩ = x ⟨z,hz⟩ q := by
+    simp [raw, Grid.raw, hz]
+  have atPillar (z : Nat) (hz : z < 4) (q : Fin 6) (side : q = 0 ∨ q = 2) : raw ⟨z,q⟩ = .N := by
+    rw [cell z hz]
+    rcases side with rfl | rfl <;> rfl
+  have middle (z : Nat) (hz : z < 4) : raw ⟨z,1⟩ = col ⟨z,hz⟩ := by
+    rw [cell z hz]
+    rfl
+  have rules : A x := by
+    intro q
+    by_cases one : q = 1
+    · subst q
+      exact good
+    · by_cases side : q = 0 ∨ q = 2
+      · simpa [x, withSidePillars6, one, side] using
+          (show admissible ((List.finRange 4).map (fun _ => Role.N)) = true by decide)
+      · simpa [x, withSidePillars6, one, side] using
+          (show admissible ((List.finRange 4).map (fun _ => Role.empty)) = true by decide)
+  have pins := ((admissible_iff_column_rules x).mp rules).1
+  have site (z : Nat) (hz : z < 4) (q : Fin 6) (live : raw ⟨z,q⟩ ≠ .empty) :
+      (⟨z,q⟩ : Site 6) ∈ occupied raw 4 := (occupied_iff _ _ _).mpr ⟨hz, live⟩
+  apply crystal_free_make_of_grounded x
+  case noCrystal =>
+    intro z q
+    unfold x withSidePillars6
+    split
+    · exact noCrystal z
+    · split <;> exact Role.noConfusion
+  case onGround =>
+    apply grounded_of_walks
+    intro ⟨z,q⟩ present
+    change (⟨z,q⟩ : Site 6) ∈ occupied raw 4 at present
+    induction z using Nat.strongRecOn generalizing q with
+    | ind z ih =>
+      by_cases floor : z = 0
+      · exact .seed present (by simp [floor])
+      obtain ⟨hz, live⟩ := (occupied_iff _ _ _).mp present
+      change z < 4 at hz
+      have shift : z - 1 + 1 = z := by omega
+      have lower (stop : raw ⟨z-1,q⟩ ≠ .empty) :
+          Reaches (occupied raw 4) (supportWalk raw) (fun p => p.z == 0) ⟨z,q⟩ := by
+        have below := site (z-1) (by change z - 1 < 4; omega) q stop
+        exact .step present (by simp [supportWalk, lowerStep, shift]) (ih (z-1) (by omega) q below)
+      by_cases one : q = 1
+      · subst q
+        by_cases needle : raw ⟨z,1⟩ = .P
+        · have check := (List.all_eq_true.mp pins) _ present
+          change (raw ⟨z,1⟩ != .P || z == 0 || raw ⟨z-1,1⟩ != .empty) = true at check
+          exact lower (by simpa [needle, floor] using check)
+        · have ordinary : raw ⟨z,1⟩ = .N := by
+            rw [middle z hz] at needle live ⊢
+            cases eq : col ⟨z,hz⟩ with
+            | empty => exact (live eq).elim
+            | N => rfl
+            | C => exact (noCrystal ⟨z,hz⟩ eq).elim
+            | P => exact (needle eq).elim
+          have wall := atPillar z hz 0 (Or.inl rfl)
+          have foot := atPillar (z-1) (by change z - 1 < 4; omega) 0 (Or.inl rfl)
+          have here := site z hz 0 (by rw [wall]; decide)
+          have down := site (z-1) (by change z - 1 < 4; omega) 0 (by rw [foot]; decide)
+          have link : ringAdjacent (1 : Fin 6) 0 = true := by decide
+          have horizontal : supportWalk raw ⟨z,1⟩ ⟨z,0⟩ = true := by
+            simp [supportWalk, connected, ordinary, wall, link]
+          exact .step present horizontal
+            (.step here (by simp [supportWalk, lowerStep, shift]) (ih (z-1) (by omega) 0 down))
+      · have side : q = 0 ∨ q = 2 := by
+          by_cases edge : q = 0 ∨ q = 2
+          · exact edge
+          · exact (live (by rw [cell z hz]; simp [x, withSidePillars6, one, edge])).elim
+        exact lower (by rw [atPillar (z-1) (by change z - 1 < 4; omega) q side]; decide)
+  · exact ⟨0, 0, fun h => Role.noConfusion h⟩
+
+/-- The half-cut is just mask and settlement when every crystal lies inside the window. -/
+theorem sixFour_cut_stable_mask (x : Skeleton sixFour) (side : Side)
+    (stay : ∀ p, Grid.raw .empty x p = .C → side.keeps p.q = true)
+    (stable : Stable (sixCutMask x side)) : cut spatial x side = sixCutMask x side := by
+  let raw := Grid.raw Role.empty x
+  let mask : Raw 6 Role := fun p => if side.keeps p.q then raw p else .empty
+  have masked : mask = Grid.raw .empty (sixCutMask x side) := by
+    funext p
+    by_cases within : p.z < 4 <;> simp [mask, raw, Grid.raw, sixCutMask, within]
+  have unbroken : removeBroken mask (fusionGroups raw 4) = mask := by
+    funext p
+    unfold removeBroken
+    split
+    · rename_i deleted
+      obtain ⟨g, hg, _⟩ := List.any_eq_true.mp deleted
+      obtain ⟨group, outside⟩ := List.mem_filter.mp hg
+      obtain ⟨s, hs, vacant⟩ := List.any_eq_true.mp outside
+      have crystal := fusionGroups_sites_crystal raw 4 group hs
+      have here := stay s crystal
+      simp [mask, here, crystal] at vacant
+    · rfl
+  change collapse sixFour .empty id mask 4 (fusionGroups raw 4) = _
+  rw [collapse_spatial_prepared, unbroken, masked]
+  exact stable
+
+/-- Complementary, already-made halves can be assembled without further motion. -/
+theorem sixFour_make_merge_confined (a b : Skeleton sixFour)
+    (makeA : SpatialMake a) (makeB : SpatialMake b)
+    (front : ∀ z q, Side.front.keeps q = false → a z q = .empty)
+    (back : ∀ z q, Side.back.keeps q = false → b z q = .empty) :
+    SpatialMake (mergeHalves a b) := by
+  have first := cut_idempotent_of_confined_K a .front (six_four_closure_K _ makeA) front
+  have second := cut_idempotent_of_confined_K b .back (six_four_closure_K _ makeB) back
+  have eq : swap spatial a b .front = mergeHalves a b := by
+    change mergeHalves (cut spatial a .front) (cut spatial b .back) = _
+    rw [first, second]
+  have live : NonemptyGrid spatial (swap spatial a b .front) := by
+    obtain ⟨z,q,hit⟩ := made_nonempty makeA
+    have keeps : Side.front.keeps q = true := by
+      cases keep : Side.front.keeps q
+      · exact (hit (front z q keep)).elim
+      · rfl
+    refine ⟨z,q,?_⟩
+    rw [eq]
+    simpa [mergeHalves, keeps] using hit
+  exact eq ▸ (.binary (.swap .front) makeA makeB live)
+
+private theorem rotate_spatialMake6 (x : Skeleton sixFour) (turns : Nat) (made : SpatialMake x) :
+    SpatialMake (rotate x turns) := by
+  apply MakeWith.unary (.rotate turns) made
+  obtain ⟨z,q,live⟩ := made_nonempty made
+  refine ⟨z,turnCol q turns,?_⟩
+  change x z (unturnCol (turnCol q turns) turns) ≠ .empty
+  rwa [unturn_turn]
+
+/-- Align an arbitrary half-plane seam, merge already-made confined inputs, and restore coordinates. -/
+theorem sixFour_make_merge_at (a b : Skeleton sixFour) (start : Nat)
+    (makeA : SpatialMake a) (makeB : SpatialMake b)
+    (front : ∀ z q, Side.front.keeps q = false → rotate a (6 - start % 6) z q = .empty)
+    (back : ∀ z q, Side.back.keeps q = false → rotate b (6 - start % 6) z q = .empty) :
+    SpatialMake (rotate (mergeHalves (rotate a (6 - start % 6)) (rotate b (6 - start % 6))) start) :=
+  rotate_spatialMake6 _ start (sixFour_make_merge_confined _ _
+    (rotate_spatialMake6 _ _ makeA) (rotate_spatialMake6 _ _ makeB) front back)
+
+/-- Cut at a rotated seam when all crystals are kept and the masked output is stable. -/
+theorem sixFour_make_stable_window (x : Skeleton sixFour) (start : Nat) (made : SpatialMake x)
+    (stay : ∀ p, Grid.raw .empty (rotate x (6 - start % 6)) p = .C → Side.front.keeps p.q = true)
+    (stable : Stable (sixCutMask (rotate x (6 - start % 6)) .front))
+    (live : NonemptyGrid spatial (sixCutMask (rotate x (6 - start % 6)) .front)) :
+    SpatialMake (rotate (sixCutMask (rotate x (6 - start % 6)) .front) start) := by
+  let aligned := rotate x (6 - start % 6)
+  have eq := sixFour_cut_stable_mask aligned .front stay stable
+  have cutLive : NonemptyGrid spatial (cut spatial aligned .front) := by
+    rw [eq]
+    exact live
+  have result : SpatialMake (cut spatial aligned .front) :=
+    .unary (.cut .front) (rotate_spatialMake6 _ _ made) cutLive
+  exact rotate_spatialMake6 _ start (eq ▸ result)
+
+/-- Two distinct hanging middle-column cells in four layers must use rows 1 and 3. -/
+theorem peelHang6_distinct_rows (x : Skeleton sixFour) {a b : Nat}
+    (aFit : a < 4) (bFit : b < 4) (aPos : 0 < a) (bPos : 0 < b) (different : a ≠ b)
+    (aLive : Grid.raw .empty x ⟨a,1⟩ ≠ .empty) (bLive : Grid.raw .empty x ⟨b,1⟩ ≠ .empty)
+    (aFoot : Grid.raw .empty x ⟨a-1,1⟩ = .empty) (bFoot : Grid.raw .empty x ⟨b-1,1⟩ = .empty) :
+    (a = 1 ∧ b = 3) ∨ (a = 3 ∧ b = 1) := by
+  have ab : a + 1 ≠ b := by
+    intro eq
+    have row : b - 1 = a := by omega
+    rw [row] at bFoot
+    exact aLive bFoot
+  have ba : b + 1 ≠ a := by
+    intro eq
+    have row : a - 1 = b := by omega
+    rw [row] at aFoot
+    exact bLive aFoot
+  omega
+
 end TMAM

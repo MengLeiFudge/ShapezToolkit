@@ -791,3 +791,12 @@ end TMAM
 #print axioms TMAM.peelLeftPass_failure_hangs
 #print axioms TMAM.peelLeftPass_row_one_singleton
 #print axioms TMAM.spatialMake_six_four_tailForm
+#print axioms TMAM.peelRightPass_failure_hangs
+#print axioms TMAM.peelB_failure_hangs_both
+#print axioms TMAM.peelHang6_lower
+#print axioms TMAM.withSidePillars6_make_of_no_crystal
+#print axioms TMAM.sixFour_cut_stable_mask
+#print axioms TMAM.sixFour_make_merge_confined
+#print axioms TMAM.sixFour_make_merge_at
+#print axioms TMAM.sixFour_make_stable_window
+#print axioms TMAM.peelHang6_distinct_rows
