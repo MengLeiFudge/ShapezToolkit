@@ -21,4 +21,5 @@ import TMAM.SixFourStripBranches
 import TMAM.SixFourStripAssemble
 import TMAM.FourLayerClosure
 import TMAM.SixFourStripEquiv
+import TMAM.SixFourStripIff
 import TMAM.SixFourSolver

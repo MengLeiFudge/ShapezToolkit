@@ -186,7 +186,8 @@ theorem strip_top_band_fixed (k start : Nat) (raw : Raw (stripConfig k).n Role)
   intro i
   exact chain (k-i.val) i.val (Nat.le_of_lt i.isLt) rfl
 
-private theorem inner_neighbor (k start : Nat) (i : Fin k) (q : StripCol k)
+/-- A neighbor of an interior strip column is either an endpoint or another interior column. -/
+theorem strip_inner_neighbor (k start : Nat) (i : Fin k) (q : StripCol k)
     (near : ringAdjacent (atTurn k start (stripInner k i)) q = true) :
     q = atTurn k start 0 ∨ q = atTurn k start (stripRight k) ∨
       ∃ j : Fin k, q = atTurn k start (stripInner k j) := by
@@ -250,7 +251,7 @@ private theorem low_band_fixed_of_left_fixed (k start : Nat) (raw : Raw (stripCo
       change connected view ⟨1,col⟩ ⟨z,q⟩ = true at edge
       simpa [connected, role, Bool.and_eq_true, and_assoc] using edge
     obtain ⟨present,nonPin,rfl,near⟩ := reads
-    rcases inner_neighbor k start j q near with e | e | ⟨w,e⟩
+    rcases strip_inner_neighbor k start j q near with e | e | ⟨w,e⟩
     · subst q
       exact (present (by simp only [view, l, ite_true])).elim
     · subst q
@@ -471,7 +472,7 @@ theorem strip_low_band_fixed_of_wall (k start : Nat) (positive : 0 < k) (raw : R
     have sides : raw ⟨z,w⟩ ≠ .empty ∧ raw ⟨z,w⟩ ≠ .P ∧ 1 = z ∧ ringAdjacent (col j) w = true := by
       simpa [connected, cell, Bool.and_eq_true, and_assoc] using edge
     obtain ⟨_,nonPin,rfl,near⟩ := sides
-    rcases inner_neighbor k start j w near with left | atWall | ⟨u,same⟩
+    rcases strip_inner_neighbor k start j w near with left | atWall | ⟨u,same⟩
     · subst w
       by_cases atLeft : q.val = 0
       · exact (here ((Fin.ext atLeft : q = 0).symm ▸ hv)).elim
@@ -766,7 +767,7 @@ theorem failedStripWindow_cut_keeps_inner_floor (x : Skeleton (stripConfig k))
         exact Role.noConfusion (role.symm.trans crystal)
       · change z+1 = 0 at down; omega
       · change 0 = z at same; subst z
-        rcases inner_neighbor k start j u near with left | wall | ⟨m,addr⟩
+        rcases strip_inner_neighbor k start j u near with left | wall | ⟨m,addr⟩
         · subst u; exact (noCrystal 0 _ crystal leftKept hb).elim
         · subst u; exact (noCrystal 0 _ crystal wallKept hb).elim
         · exact ⟨m,congrArg (Site.mk 0) addr⟩

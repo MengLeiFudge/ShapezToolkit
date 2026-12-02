@@ -921,3 +921,14 @@ end TMAM
 #print axioms TMAM.failedStripWindow_cut_keeps_low_band
 #print axioms TMAM.failedStripWindow_cut_keeps_left_foot
 #print axioms TMAM.failedStripWindow_cut_keeps_inner_floor
+#print axioms TMAM.highSupportRank_of_half
+#print axioms TMAM.four_cut_K_of_height
+#print axioms TMAM.four_layer_closure_K
+#print axioms TMAM.strip_inner_neighbor
+#print axioms TMAM.failedStripWindow_stack_keeps_bands
+#print axioms TMAM.failedStripWindow_stack_input
+#print axioms TMAM.failedStripWindow_cut_keeps_inner_middle
+#print axioms TMAM.failedStripWindow_cut_input
+#print axioms TMAM.spatialMake_avoids_failedStripWindow
+#print axioms TMAM.strip_four_make_iff
+#print axioms TMAM.strip_four_make_iff_labeled

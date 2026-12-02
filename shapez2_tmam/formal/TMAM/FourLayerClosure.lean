@@ -53,10 +53,9 @@ private theorem low_group_reaches_ground (x : Skeleton c)
         (by omega) (beq_iff_eq.mp eq.1) under
 
 /-- 四层时组间唯一的支撑接触跨过第三、第二行。 -/
-private theorem high_contact (c : Config) (four : c.H = 4) (g h : Group c.n)
-    (edge : supportEdge g h = true)
-    (highG : ∀ p ∈ g, 2 ≤ p.z ∧ p.z < c.H) (highH : ∀ p ∈ h, 2 ≤ p.z ∧ p.z < c.H) :
-    ∃ q : Fin c.n, (⟨3, q⟩ : Site c.n) ∈ g ∧ (⟨2, q⟩ : Site c.n) ∈ h := by
+private theorem high_contact (g h : Group n) (edge : supportEdge g h = true)
+    (highG : ∀ p ∈ g, 2 ≤ p.z ∧ p.z < 4) (highH : ∀ p ∈ h, 2 ≤ p.z ∧ p.z < 4) :
+    ∃ q : Fin n, (⟨3, q⟩ : Site n) ∈ g ∧ (⟨2, q⟩ : Site n) ∈ h := by
   obtain ⟨a, ha, contact⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp edge).2
   obtain ⟨b, hb, link⟩ := List.any_eq_true.mp contact
   obtain ⟨col, row⟩ := Bool.and_eq_true_iff.mp link
@@ -122,11 +121,13 @@ private theorem settle_four_grounded (x : Skeleton c) (four : c.H = 4)
     intro g hg
     apply Classical.byContradiction
     intro miss
+    have twoRows {group : Group c.n} (fixed : group ∈ fixed) (unreached : ¬ Reached group) :
+        ∀ p ∈ group, 2 ≤ p.z ∧ p.z < 4 := by simpa only [four] using high fixed unreached
     rcases geometry with packed | ⟨rank,decreases⟩
     · obtain ⟨a, ha, ma, ga⟩ := next hg miss
       obtain ⟨b, hb, mb, ab⟩ := next ha ma
-      obtain ⟨_, ak, _⟩ := high_contact c four a b ab (high ha ma) (high hb mb)
-      obtain ⟨_, _, aj⟩ := high_contact c four g a ga (high hg miss) (high ha ma)
+      obtain ⟨_, ak, _⟩ := high_contact a b ab (twoRows ha ma) (twoRows hb mb)
+      obtain ⟨_, _, aj⟩ := high_contact g a ga (twoRows hg miss) (twoRows ha ma)
       obtain ⟨q, q2, _, qC, _⟩ := adhesionGroup_crosses_level raw c.H 2 (group a ha) aj ak
         (by simp) (by simp)
       exact sameOfFoot ha ma q q2 (packed q qC)
@@ -274,6 +275,257 @@ theorem four_cut_K_of_high_rank (x : Skeleton c) (four : c.H = 4) (good : A x) (
     rw [padded]
     exact ranked
 
+private def rowLink (raw : Raw n Role) (row j : Nat) : Prop :=
+  ∃ a b : Fin n, a.val = j ∧ b.val = j+1 ∧ connected raw ⟨row,a⟩ ⟨row,b⟩ = true
+
+-- In each overlap of two horizontal runs the vertical difference is constant.
+-- A crystal bridge in that overlap forces the difference to vanish throughout it.
+private inductive BridgeRun (raw : Raw n Role) : Nat → Prop
+  | crystal (q : Fin n) (low : raw ⟨2,q⟩ = .C) (high : raw ⟨3,q⟩ = .C) : BridgeRun raw q.val
+  | next {j : Nat} (low : rowLink raw 2 j) (high : rowLink raw 3 j) (old : BridgeRun raw j) : BridgeRun raw (j+1)
+  | prev {j : Nat} (low : rowLink raw 2 j) (high : rowLink raw 3 j) (old : BridgeRun raw (j+1)) : BridgeRun raw j
+
+private noncomputable def rowGap (raw : Raw n Role) (j : Nat) : Int :=
+  if @decide (BridgeRun raw j) (Classical.propDecidable _) then 0 else 1
+
+private theorem rowGap_of_run (raw : Raw n Role) (j : Nat) (bridge : BridgeRun raw j) : rowGap raw j = 0 := by
+  classical
+  unfold rowGap
+  rw [decide_eq_true bridge]
+  rfl
+
+private theorem rowGap_of_no_run (raw : Raw n Role) (j : Nat) (bridge : ¬ BridgeRun raw j) : rowGap raw j = 1 := by
+  classical
+  unfold rowGap
+  rw [decide_eq_false bridge]
+  rfl
+
+private theorem rowGap_same (raw : Raw n Role) (j : Nat) (low : rowLink raw 2 j) (high : rowLink raw 3 j) :
+    rowGap raw (j+1) = rowGap raw j := by
+  by_cases bridge : BridgeRun raw j
+  · rw [rowGap_of_run raw j bridge, rowGap_of_run raw (j+1) (.next low high bridge)]
+  · rw [rowGap_of_no_run raw j bridge, rowGap_of_no_run raw (j+1) (fun h => bridge (.prev low high h))]
+
+private noncomputable def rowFloor (raw : Raw n Role) : Nat → Int
+  | 0 => 0
+  | j+1 => if @decide (rowLink raw 3 j) (Classical.propDecidable _) then
+      rowFloor raw j + rowGap raw j - rowGap raw (j+1) else rowFloor raw j
+
+private noncomputable def highSiteRank (raw : Raw n Role) (p : Site n) : Int :=
+  rowFloor raw p.q.val + if p.z = 3 then rowGap raw p.q.val else 0
+
+private theorem rowFloor_bound (raw : Raw n Role) (j : Nat) : -(j : Int) ≤ rowFloor raw j := by
+  induction j with
+  | zero => simp [rowFloor]
+  | succ j ih =>
+    have gapBounds (t : Nat) : 0 ≤ rowGap raw t ∧ rowGap raw t ≤ 1 := by
+      unfold rowGap
+      split <;> omega
+    have a := gapBounds j
+    have b := gapBounds (j+1)
+    rw [rowFloor]
+    split <;> omega
+
+private theorem rowRank_link (raw : Raw n Role) (row : Nat) (a b : Fin n)
+    (rowCases : row = 2 ∨ row = 3) (step : a.val+1 = b.val)
+    (bond : connected raw ⟨row,a⟩ ⟨row,b⟩ = true) :
+    highSiteRank raw ⟨row,a⟩ = highSiteRank raw ⟨row,b⟩ := by
+  classical
+  rcases rowCases with rfl | rfl
+  · have low : rowLink raw 2 a.val := ⟨a,b,rfl,step.symm,bond⟩
+    have eq : rowFloor raw (a.val+1) = rowFloor raw a.val := by
+      by_cases high : rowLink raw 3 a.val
+      · rw [rowFloor, decide_eq_true high, rowGap_same raw a.val low high]
+        simp
+      · rw [rowFloor, decide_eq_false high]; rfl
+    simpa only [highSiteRank, show ¬(2 : Nat) = 3 by decide, ite_false, Int.add_zero, ← step] using eq.symm
+  · have high : rowLink raw 3 a.val := ⟨a,b,rfl,step.symm,bond⟩
+    simp only [highSiteRank, ite_true, ← step]
+    rw [rowFloor, decide_eq_true high, ite_eq_left rfl]
+    omega
+
+private theorem edge_occupied (raw : Raw n Role) {height : Nat} {a b : Site n}
+    (inHeight : a.z < height) (edge : connected raw a b = true) : a ∈ occupied raw height := by
+  apply (occupied_iff _ _ _).mpr
+  refine ⟨inHeight,?_⟩
+  intro blank
+  simp [connected, blank] at edge
+
+private theorem group_across (raw : Raw n Role) {height : Nat} {g : Group n} {a b : Site n}
+    (hg : g ∈ adhesionGroups raw height) (ha : a ∈ g) (bound : b.z < height)
+    (edge : connected raw a b = true) : b ∈ g := by
+  have reverse : connected raw b a = true := connected_symmetric raw a b ▸ edge
+  exact adhesionGroups_closed raw height hg ha
+    (.step (edge_occupied raw bound reverse) reverse (.seed (adhesionGroups_occupied raw height hg ha) (by simp)))
+
+private theorem group_eq_of_bridgeRun (raw : Raw n Role) (g h : Group n)
+    (hg : g ∈ adhesionGroups raw 4) (hh : h ∈ adhesionGroups raw 4)
+    {j : Nat} (bridge : BridgeRun raw j) : ∀ q : Fin n, q.val = j →
+    (⟨3,q⟩ : Site n) ∈ g → (⟨2,q⟩ : Site n) ∈ h → g = h := by
+  induction bridge with
+  | crystal q lo hi =>
+    intro p pos top bot
+    have same : p = q := Fin.ext pos
+    subst p
+    have edge : connected raw ⟨3,q⟩ ⟨2,q⟩ = true := by simp [connected, lo, hi]
+    have inBoth := group_across raw hg top (by change 2 < 4; decide) edge
+    exact adhesionGroups_eq_of_shared raw 4 hg hh inBoth bot
+  | @next j lo hi _ ih =>
+    intro q pos top bot
+    obtain ⟨a,b,aj,bj,be⟩ := lo
+    obtain ⟨u,v,uj,vj,te⟩ := hi
+    have ua : u = a := Fin.ext (uj.trans aj.symm)
+    have vq : v = q := Fin.ext (vj.trans pos.symm)
+    have bq : b = q := Fin.ext (bj.trans pos.symm)
+    subst u; subst v; subst b
+    exact ih a aj
+      (group_across raw hg top (by change 3 < 4; decide) (connected_symmetric raw _ _ ▸ te))
+      (group_across raw hh bot (by change 2 < 4; decide) (connected_symmetric raw _ _ ▸ be))
+  | @prev j lo hi _ ih =>
+    intro q pos top bot
+    obtain ⟨a,b,aj,bj,be⟩ := lo
+    obtain ⟨u,v,uj,vj,te⟩ := hi
+    have uq : u = q := Fin.ext (uj.trans pos.symm)
+    have vb : v = b := Fin.ext (vj.trans bj.symm)
+    have aq : a = q := Fin.ext (aj.trans pos.symm)
+    subst u; subst v; subst a
+    exact ih b bj (group_across raw hg top (by change 3 < 4; decide) te)
+      (group_across raw hh bot (by change 2 < 4; decide) be)
+
+private theorem linear_adjacent (side : Side) {a b : Fin n}
+    (ka : side.keeps a = true) (kb : side.keeps b = true) (near : ringAdjacent a b = true) :
+    a = b ∨ a.val+1 = b.val ∨ b.val+1 = a.val := by
+  by_cases same : a = b
+  · exact Or.inl same
+  have nLarge : 2 ≤ n := by
+    have ha := a.isLt
+    have hb := b.isLt
+    have diff : a.val ≠ b.val := fun eq => same (Fin.ext eq)
+    omega
+  have noWrap (p q : Fin n) (pKeep : side.keeps p = true) (qKeep : side.keeps q = true)
+      (eq : (p.val + 1) % n = q.val) : p.val+1 = q.val := by
+    have bound := p.isLt
+    by_cases stays : p.val+1 < n
+    · rwa [Nat.mod_eq_of_lt stays] at eq
+    · have wrap : p.val+1 = n := by omega
+      rw [wrap,Nat.mod_self] at eq
+      cases side with
+      | front =>
+        have small : p.val < n/2 := of_decide_eq_true pKeep
+        omega
+      | back =>
+        have small : n/2 ≤ q.val := of_decide_eq_true qKeep
+        omega
+  rcases Bool.or_eq_true_iff.mp near with forward | backward
+  · exact Or.inr (Or.inl (noWrap a b ka kb (beq_iff_eq.mp forward)))
+  · exact Or.inr (Or.inr (noWrap b a kb ka (beq_iff_eq.mp backward)))
+
+private theorem highRank_on_edge (raw : Raw n Role) (side : Side) {a b : Site n}
+    (confined : ∀ p, raw p ≠ .empty → side.keeps p.q = true)
+    (ha : 2 ≤ a.z ∧ a.z < 4) (hb : 2 ≤ b.z ∧ b.z < 4)
+    (edge : connected raw a b = true) : highSiteRank raw a = highSiteRank raw b := by
+  have left := confined a ((occupied_iff _ _ _).mp (edge_occupied raw ha.2 edge)).2
+  have reverse : connected raw b a = true := connected_symmetric raw a b ▸ edge
+  have right := confined b ((occupied_iff _ _ _).mp (edge_occupied raw hb.2 reverse)).2
+  obtain ⟨za,qa⟩ := a
+  obtain ⟨zb,qb⟩ := b
+  have rowsA : za = 2 ∨ za = 3 := by change 2 ≤ za ∧ za < 4 at ha; omega
+  have rowsB : zb = 2 ∨ zb = 3 := by change 2 ≤ zb ∧ zb < 4 at hb; omega
+  have geom := edge
+  dsimp only [connected] at geom
+  rcases Bool.or_eq_true_iff.mp geom with vertical | horizontal
+  · obtain ⟨base,up⟩ := Bool.and_eq_true_iff.mp vertical
+    obtain ⟨crys,col⟩ := Bool.and_eq_true_iff.mp base
+    obtain ⟨ca,cb⟩ := Bool.and_eq_true_iff.mp crys
+    have rowA := beq_iff_eq.mp ca
+    have rowB := beq_iff_eq.mp cb
+    have same : qa = qb := beq_iff_eq.mp col
+    subst qb
+    rcases rowsA with rfl | rfl <;> rcases rowsB with rfl | rfl
+    · simp at up
+    · have bridge := rowGap_of_run raw qa.val (.crystal qa rowA rowB)
+      simp [highSiteRank,bridge]
+    · have bridge := rowGap_of_run raw qa.val (.crystal qa rowB rowA)
+      simp [highSiteRank,bridge]
+    · simp at up
+  · obtain ⟨base,near⟩ := Bool.and_eq_true_iff.mp horizontal
+    have same : za = zb := beq_iff_eq.mp (Bool.and_eq_true_iff.mp base).2
+    subst zb
+    rcases linear_adjacent side left right near with eq | f | r
+    · change qa = qb at eq
+      subst qb
+      rfl
+    · exact rowRank_link raw za qa qb rowsA f edge
+    · exact (rowRank_link raw za qb qa rowsA r reverse).symm
+
+private theorem highRank_on_group (raw : Raw n Role) (side : Side)
+    (confined : ∀ p, raw p ≠ .empty → side.keeps p.q = true) {g : Group n}
+    (hg : g ∈ adhesionGroups raw 4) (high : ∀ p ∈ g, 2 ≤ p.z) {a b : Site n}
+    (ha : a ∈ g) (hb : b ∈ g) : highSiteRank raw a = highSiteRank raw b := by
+  have walk := adhesionGroups_connectedIn raw 4 hg ha hb
+  have compare {p : Site n} (path : ConnectedIn (occupied raw 4) (connected raw) p b) :
+      highSiteRank raw p = highSiteRank raw b := by
+    induction path with
+    | seed live eq => exact congrArg (highSiteRank raw) (of_decide_eq_true eq)
+    | @step p q live edge after ih =>
+      have hp := adhesionGroups_closed raw 4 hg hb (.step live edge after)
+      have hq := adhesionGroups_closed raw 4 hg hb after
+      exact (highRank_on_edge raw side confined
+        ⟨high p hp, ((occupied_iff _ _ _).mp live).1⟩
+        ⟨high q hq, ((occupied_iff _ _ _).mp (reaches_domain after)).1⟩ edge).trans ih
+  exact compare walk
+
+/-- The high groups in a true half admit a strict support rank at height four. -/
+theorem highSupportRank_of_half (raw : Raw n Role) (side : Side)
+    (confined : ∀ p, raw p ≠ .empty → side.keeps p.q = true) : HighSupportRank raw 4 := by
+  classical
+  let pick (g : Group n) (mem : g ∈ adhesionGroups raw 4) : Site n :=
+    Classical.choose (adhesionGroup_has_site raw 4 mem)
+  have picked (g : Group n) (mem : g ∈ adhesionGroups raw 4) : pick g mem ∈ g :=
+    Classical.choose_spec (adhesionGroup_has_site raw 4 mem)
+  let value (p : Site n) : Int := highSiteRank raw p + (n : Int)
+  have bounded (p : Site n) : 0 ≤ value p := by
+    have lower := rowFloor_bound raw p.q.val
+    have cap := p.q.isLt
+    unfold value highSiteRank rowGap
+    split
+    · split <;> omega
+    · omega
+  let rank (g : Group n) : Nat := if mem : g ∈ adhesionGroups raw 4 then (value (pick g mem)).toNat else 0
+  refine ⟨rank,?_⟩
+  intro g h hg hh highG highH edge
+  have upper (p : Site n) (mem : p ∈ g) : 2 ≤ p.z ∧ p.z < 4 :=
+    ⟨highG p mem,((occupied_iff _ _ _).mp (adhesionGroups_occupied raw 4 hg mem)).1⟩
+  have lower (p : Site n) (mem : p ∈ h) : 2 ≤ p.z ∧ p.z < 4 :=
+    ⟨highH p mem,((occupied_iff _ _ _).mp (adhesionGroups_occupied raw 4 hh mem)).1⟩
+  obtain ⟨q,top,bot⟩ := high_contact g h edge upper lower
+  have gap : rowGap raw q.val = 1 := by
+    apply rowGap_of_no_run
+    intro bridge
+    exact (bne_iff_ne.mp (Bool.and_eq_true_iff.mp edge).1) (group_eq_of_bridgeRun raw g h hg hh bridge q rfl top bot)
+  have ga := highRank_on_group raw side confined hg highG (picked g hg) top
+  have hb := highRank_on_group raw side confined hh highH (picked h hh) bot
+  have diff : value (pick h hh) < value (pick g hg) := by
+    unfold value
+    rw [ga,hb]
+    simp [highSiteRank,gap]
+    omega
+  have bounds := bounded (pick h hh)
+  have lt : (value (pick h hh)).toNat < (value (pick g hg)).toNat := by omega
+  simpa only [rank, dite_eq_left hg, dite_eq_left hh] using lt
+
+/-- A true half-cut at height four preserves the support class. -/
+theorem four_cut_K_of_height (x : Skeleton c) (four : c.H = 4) (good : A x) (side : Side) :
+    K (cut spatial x side) := by
+  apply four_cut_K_of_high_rank x four good side
+  rw [four]
+  apply highSupportRank_of_half _ side
+  intro p live
+  cases kept : side.keeps p.q
+  · have gone : (if side.keeps p.q then Grid.raw Role.empty x p else .empty) = .empty := by simp [kept]
+    exact (live ((removeBroken_eq_or_empty _ _ _).elim (·.trans gone) id)).elim
+  · rfl
+
 private theorem swap_K_of_cuts (a b : Skeleton c) (outlet : Side)
     (leftK : ∀ side, K (cut spatial a side)) (rightK : ∀ side, K (cut spatial b side)) :
     K (swap spatial a b outlet) := by
@@ -352,5 +604,9 @@ theorem four_layer_closure_K_of_cut (four : c.H = 4)
     | swap side =>
       exact swap_K_of_cuts a b side (cutK a (spatialMake_implies_A a beforeA))
         (cutK b (spatialMake_implies_A b beforeB))
+
+/-- Manufacturing preserves the support class at height four for every width. -/
+theorem four_layer_closure_K (four : c.H = 4) (x : Skeleton c) (made : SpatialMake x) : K x :=
+  four_layer_closure_K_of_cut four (fun grid good side => four_cut_K_of_height grid four good side) x made
 
 end TMAM
