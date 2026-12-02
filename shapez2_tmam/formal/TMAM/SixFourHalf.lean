@@ -379,4 +379,202 @@ theorem sixFour_crystalFree_half_iff (x : Skeleton sixFour) (half : StandardHalf
   rw [crystal_free_spatialMake_iff x noCrystal]
   exact ⟨And.left, fun stable => ⟨stable, half.1⟩⟩
 
+/-! ## 剥离失败与双向失败域的结构投影 -/
+
+/-- 剥离分支成立即左右两个方向之一成立。 -/
+theorem peelB_eq_true_iff (x : Skeleton sixFour) :
+    peelB x = true ↔ peelLeftPass x = true ∨ peelRightPass x = true := by
+  simp [peelB, Bool.or_eq_true]
+
+/-- 剥离分支失败即左右两个方向同时失败。 -/
+theorem peelB_eq_false_iff (x : Skeleton sixFour) :
+    peelB x = false ↔ peelLeftPass x = false ∧ peelRightPass x = false := by
+  simp [peelB, Bool.or_eq_false_iff]
+
+/-- 剥离失败在两侧的分解：两个方向的支撑检查都没有通过。 -/
+theorem peelB_failure (x : Skeleton sixFour) (failed : peelB x = false) :
+    peelLeftPass x = false ∧ peelRightPass x = false :=
+  (peelB_eq_false_iff x).mp failed
+
+/-- 非钉角色只有普通格与晶体两种。 -/
+private theorem nonPin6_true_cases (r : Role) : nonPin6 r = true → r = .N ∨ r = .C := by
+  cases r <;> decide
+
+/-- 剥离掩码在保留侧原样保留。 -/
+theorem sixCutMask_keeps (x : Skeleton sixFour) (side : Side) {z : Fin 4} {q : Fin 6}
+    (keep : side.keeps q = true) : sixCutMask x side z q = x z q := by
+  simp [sixCutMask, keep]
+
+/-- 剥离掩码在丢弃侧全部置空。 -/
+theorem sixCutMask_blanks (x : Skeleton sixFour) (side : Side) {z : Fin 4} {q : Fin 6}
+    (drop : side.keeps q = false) : sixCutMask x side z q = .empty := by
+  simp [sixCutMask, drop]
+
+/-- 双向失败域的结构投影：逐项展开为 11 个布尔条件。 -/
+theorem bilateralFailure6_shape (x : Skeleton sixFour) :
+    bilateralFailure6 x = true ↔
+      (x 0 1 == .empty) = true ∧ (x 1 1 == .N) = true ∧ (x 2 1 == .empty) = true ∧
+      (nonPin6 (x 3 1)) = true ∧ (x 0 0 != .empty) = true ∧ (nonPin6 (x 1 0)) = true ∧
+      (x 3 0 == .empty || x 3 0 == .P) = true ∧ (x 0 2 != .empty) = true ∧
+      (x 1 2 == .P) = true ∧ (x 2 2 != .empty) = true ∧ (nonPin6 (x 3 2)) = true := by
+  simp [bilateralFailure6, and_assoc]
+
+/-- 失败域在 `z3 q1` 上必然是普通格或晶体。 -/
+theorem bilateralFailure6_middle (x : Skeleton sixFour) (shape : bilateralFailure6 x = true) :
+    x 3 1 = .N ∨ x 3 1 = .C := by
+  obtain ⟨-, -, -, middle, -⟩ := (bilateralFailure6_shape x).mp shape
+  exact nonPin6_true_cases _ middle
+
+/-- 失败域在 `z1 q0` 上必然是普通格或晶体。 -/
+theorem bilateralFailure6_low (x : Skeleton sixFour) (shape : bilateralFailure6 x = true) :
+    x 1 0 = .N ∨ x 1 0 = .C := by
+  obtain ⟨-, -, -, -, -, low, -⟩ := (bilateralFailure6_shape x).mp shape
+  exact nonPin6_true_cases _ low
+
+/-- 失败域在 `z3 q2` 上必然是普通格或晶体。 -/
+theorem bilateralFailure6_high (x : Skeleton sixFour) (shape : bilateralFailure6 x = true) :
+    x 3 2 = .N ∨ x 3 2 = .C := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, high⟩ := (bilateralFailure6_shape x).mp shape
+  exact nonPin6_true_cases _ high
+
+/-- 失败域低侧悬挂为空位，中侧为中格，高侧待补。 -/
+theorem bilateralFailure6_columns (x : Skeleton sixFour)
+    (shape : bilateralFailure6 x = true) :
+    x 0 1 = .empty ∧ x 1 1 = .N ∧ x 2 1 = .empty := by
+  obtain ⟨left, middle, right, -⟩ := (bilateralFailure6_shape x).mp shape
+  exact ⟨by simpa [beq_iff_eq] using left, by simpa [beq_iff_eq] using middle,
+    by simpa [beq_iff_eq] using right⟩
+
+private def peelLeftRaw (x : Skeleton sixFour) : Raw 6 Role :=
+  Grid.raw .empty (fun z q => if q = 1 ∨ q = 2 then x z q else .empty : Skeleton sixFour)
+
+/-- A failed left peel exhibits a middle-column non-pin group with a vacant foot. -/
+theorem peelLeftPass_failure_group (x : Skeleton sixFour) (failed : peelLeftPass x = false) :
+    let raw := peelLeftRaw x
+    ∃ (g : Group 6) (p : Site 6), g ∈ adhesionGroups raw 4 ∧ p ∈ g ∧
+      0 < p.z ∧ p.z < 4 ∧ (∀ v ∈ g, v.q = 1 ∧ raw v ≠ .P ∧ p.z ≤ v.z) ∧
+      raw ⟨p.z-1,1⟩ = .empty := by
+  let raw := peelLeftRaw x
+  let passes (g : Group 6) : Bool :=
+    if g.all (fun p => p.q == 1 && raw p != .P) then
+      let bottom := (g.map Site.z).min?.getD 0
+      bottom == 0 || raw ⟨bottom - 1, 1⟩ != .empty
+    else true
+  change (adhesionGroups raw 4).all passes = false at failed
+  have existsFailed : ∃ g ∈ adhesionGroups raw 4, passes g = false := by
+    apply Classical.byContradiction
+    intro none
+    have all : (adhesionGroups raw 4).all passes = true := by
+      apply List.all_eq_true.mpr
+      intro g member
+      cases test : passes g
+      · exact (none ⟨g,member,test⟩).elim
+      · rfl
+    rw [all] at failed
+    cases failed
+  obtain ⟨g,member,gFail⟩ := existsFailed
+  unfold passes at gFail
+  split at gFail
+  next only =>
+    obtain ⟨u,hu⟩ := adhesionGroup_has_site raw 4 member
+    have levels : g.map Site.z ≠ [] := by
+      intro nil
+      have mem : u.z ∈ g.map Site.z := List.mem_map.mpr ⟨u,hu,rfl⟩
+      rw [nil] at mem
+      cases mem
+    obtain ⟨p,hp,bottom⟩ := List.mem_map.mp (List.min?_mem (List.min?_eq_some_min levels))
+    have minRow : (g.map Site.z).min? = some p.z := bottom.symm ▸ List.min?_eq_some_min levels
+    simp only [minRow, Option.getD_some, Bool.or_eq_false_iff, beq_eq_false_iff_ne, bne_eq_false_iff_eq] at gFail
+    refine ⟨g,p,member,hp,Nat.pos_of_ne_zero gFail.1,
+      ((occupied_iff raw 4 p).mp (adhesionGroups_occupied raw 4 member hp)).1,?_,gFail.2⟩
+    intro v hv
+    have both := Bool.and_eq_true_iff.mp ((List.all_eq_true.mp only) v hv)
+    exact ⟨beq_iff_eq.mp both.1,bne_iff_ne.mp both.2,
+      (List.min?_eq_some_iff.mp minRow).2 v.z (List.mem_map.mpr ⟨v,hv,rfl⟩)⟩
+  next => cases gFail
+
+/-- The first bilateral construction only needs the prefix below the top `NN` pair. -/
+def removeTopPair6 (x : Skeleton sixFour) : Skeleton sixFour := fun z q =>
+  if z.val = 3 ∧ (q = 1 ∨ q = 2) then .empty else x z q
+
+/-- In the first bilateral branch, the right column's second layer supplies the landing stop. -/
+theorem sixFour_append_top_pair (x : Skeleton sixFour)
+    (middle : x 3 1 = .N) (right : x 3 2 = .N) (stop : x 2 2 ≠ .empty) :
+    AppendableDelta (removeTopPair6 x) x := by
+  let d := removeTopPair6 x
+  let raw := deltaRaw d x
+  have changes (p : Site 6) : raw p =
+      if p.z = 3 ∧ (p.q = 1 ∨ p.q = 2) then .N else .empty := by
+    rcases p with ⟨z,q⟩
+    by_cases inGrid : z < 4
+    · by_cases row : z = 3
+      · subst z
+        rcases show q = 1 ∨ q = 2 ∨ (q ≠ 1 ∧ q ≠ 2) from by
+          by_cases a : q = 1
+          · exact Or.inl a
+          by_cases b : q = 2
+          · exact Or.inr (Or.inl b)
+          · exact Or.inr (Or.inr ⟨a,b⟩)
+          with rfl | rfl | ⟨a,b⟩
+        · simpa [raw,d,deltaRaw,Grid.raw,removeTopPair6] using middle
+        · simpa [raw,d,deltaRaw,Grid.raw,removeTopPair6] using right
+        · simp [raw,d,deltaRaw,Grid.raw,removeTopPair6,a,b]
+      · simp [raw,d,deltaRaw,Grid.raw,removeTopPair6,inGrid,row]
+    · have row : z ≠ 3 := by omega
+      simp [raw,d,deltaRaw,Grid.raw,inGrid,row]
+  constructor
+  · intro q
+    by_cases active : q = 1 ∨ q = 2
+    · refine ⟨3,by decide,?_,?_⟩
+      · intro z
+        have fit : z.val < 4 := z.isLt
+        by_cases top : z.val = 3
+        · simp [removeTopPair6,top,active]
+        · have low : z.val < 3 := by omega
+          simp [removeTopPair6,top,low]
+      · intro z crystal
+        have fit : z.val < 4 := z.isLt
+        by_cases top : z.val = 3
+        · have eq : z = 3 := Fin.ext top
+          subst z
+          rcases active with rfl | rfl
+          · exact Role.noConfusion (middle.symm.trans crystal)
+          · exact Role.noConfusion (right.symm.trans crystal)
+        · omega
+    · exact ⟨4,by decide,fun z => by simp [removeTopPair6,active,z.isLt],fun z _ => z.isLt⟩
+  constructor
+  · intro p
+    change raw p ≠ .C
+    rw [changes]
+    split <;> decide
+  · intro g member
+    obtain ⟨p,hp⟩ := adhesionGroup_has_site raw 4 member
+    have pLive := ((occupied_iff raw 4 p).mp (adhesionGroups_occupied raw 4 member hp)).2
+    have row : p.z = 3 ∧ (p.q = 1 ∨ p.q = 2) := by
+      apply Classical.byContradiction
+      intro no
+      exact pLive ((changes p).trans (ite_eq_right no))
+    have q2 : (⟨3,2⟩ : Site 6) ∈ g := by
+      rcases row.2 with q1 | q2
+      · have leftCell : p = (⟨3,1⟩ : Site 6) := by cases p; simp_all
+        have rightValue : raw ⟨3,2⟩ = .N := by rw [changes]; decide
+        have leftValue : raw ⟨3,1⟩ = .N := by rw [changes]; decide
+        have live : (⟨3,2⟩ : Site 6) ∈ occupied raw 4 :=
+          (occupied_iff _ _ _).mpr ⟨by decide,by simp [rightValue]⟩
+        have link : connected raw ⟨3,2⟩ ⟨3,1⟩ = true := by
+          have adj : ringAdjacent (2 : Fin 6) 1 = true := by decide
+          simp [connected,rightValue,leftValue,adj]
+        exact adhesionGroups_closed raw 4 member (leftCell ▸ hp)
+          (.step live link (.seed (adhesionGroups_occupied raw 4 member (leftCell ▸ hp)) (by simp)))
+      · have eq : p = (⟨3,2⟩ : Site 6) := by cases p; simp_all
+        exact eq ▸ hp
+    exact ⟨⟨3,2⟩,q2,Or.inr (by simpa [Grid.raw] using stop)⟩
+
+/-- The top pair can be restored once its peeled prefix is manufactured and controllable. -/
+theorem sixFour_make_of_top_pair_prefix (x : Skeleton sixFour)
+    (middle : x 3 1 = .N) (right : x 3 2 = .N) (stop : x 2 2 ≠ .empty)
+    (made : SpatialMake (removeTopPair6 x)) (controls : K (removeTopPair6 x)) : SpatialMake x :=
+  stackAppend_preserves_spatialMake made ((stackAppend_iff_appendable _ _ controls).mpr
+    (sixFour_append_top_pair x middle right stop))
+
 end TMAM

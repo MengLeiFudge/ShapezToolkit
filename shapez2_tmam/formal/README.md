@@ -32,9 +32,9 @@ $env:PYTHONUTF8 = '1'
 | [HalfFourArb](TMAM/HalfFourArb.lean) | 任意高度两列半形的双候选判定、`HalfCB` 前像约化，以及降针和沿空带提升普通双格的结算等价。 |
 | [HalfFourClosure](TMAM/HalfFourClosure.lean) | 同轴与跨轴切割闭包、制造树分解 `CBDecomp`、两列半形的空间及带标签制造充要判据，以及两侧普通支柱的 $S = B$。 |
 | [Solver4Arb](TMAM/Solver4Arb.lean) | 任意高度的零尾针最小前缀判据、有限起点枚举与有界尾部逆推。给出完整求解等价和空间、带标签制造性判定。 |
-| [SixFourHalf](TMAM/SixFourHalf.lean) | 六象限镜像保持制造性。定义逐列剥离与双向失败域候选，证明三项候选条件与两类禁形在该域内互补。 |
-| [SixFourStrip](TMAM/SixFourStrip.lean) | 八象限四列构型满足规则 A、整体静止，两个三列窗口在两种朝向均避开禁形扫描。 |
-| [SixFourSolver](TMAM/SixFourSolver.lean) | 理论 III 的深度预算公式、论文一针见证的制造树，以及对可控且能稳定拆分起点的零尾针排除。 |
+| [SixFourHalf](TMAM/SixFourHalf.lean) | 六象限镜像保持制造性。单向剥离失败可提取悬空中列组。双向失败域的构造条件与禁形互补，已制备且可控的前缀可精确堆入顶层 `NN`。 |
+| [SixFourStrip](TMAM/SixFourStrip.lean) | 任意跨度的条带构型满足规则 A 且接地。保晶列前缀与条带本身相同，故可控下料上的堆叠无法首次形成该构型。八象限实例的两个三列窗口均避开禁形扫描。 |
+| [SixFourSolver](TMAM/SixFourSolver.lean) | 一针见证、深度预算与零尾针排除。可执行逆推按三条切向检验起点，按列筛选堆叠和顶针前驱。搜索定理显式接收半形可靠性、支撑闭包与有界尾部证书。 |
 | [Audit](TMAM/Audit.lean) | 已有定理的独立公理检查入口 |
 
 L1a 已完成。理论 I 的无晶制造充要条件为 `crystal_free_spatialMake_iff`，适用于任意 $n,H\ge1$ 的无晶图形，右侧要求稳定且非空。`tight_constructible` 独立构造紧实带标签图形，`make_iff_spatialMake` 据此推出任意合法标签目标的可制造性等价。
@@ -129,6 +129,6 @@ everain 的 `8q8l` 目标稳定可制造，但每棵合法制造树都有某个�
 | L2e-2a（完成） | [02-13](../docs/proofs/02-four-quadrants.md#s02-13) 的 `HalfCB` 约化消去移动晶体并整理尾针。在保晶前像中，同一静止组下方的 `NN` 双格解释全部条件 E 失败，逆提升恢复双列 B。`spatialF_liftOrdinaryPair_of_empty_band` 也覆盖尚未结算的前态，接通 [02-12](../docs/proofs/02-four-quadrants.md#s02-12) 的同轴保留分支。两种切向的闭包给出 `four_half_make_iff_arb`、标签提升和左右普通支柱的 $S = B$。 |
 | L2e-2b（完成） | [02-14](../docs/proofs/02-four-quadrants.md#s02-14) 的半形判定在稳定的保晶尾部扩展下不变。`zeroPin_iff_minimalStart_arb` 给出任意高度的零尾针最小前缀充要条件。`solveFourArb_iff_spatialMake` 验证枚举前缀与有界前驱逆推的可靠性和完备性，并给出空间与标签制造性的 `Decidable`。 |
 | L2（完成） | 理论 II 的四、五层紧确尾针界，以及任意正高度四象限的半形判据、强制保晶前缀与制造性判定。推论 3.3 形式化为 $\mathcal{C}(4,H) = \mathcal{R}(4,H)$ 对应的求解等价。 |
-| L3a（进行中） | [理论 III](../docs/theory/zh/03-six-quadrants-4l.md) 的镜像、半形扫描、四列窗口核验与一针见证已入库。剥离构造、双向失败域的完整制造判据、条带不可造性、全体目标的一针上界及逆推完备性待证。 |
+| L3a（进行中） | [理论 III](../docs/theory/zh/03-six-quadrants-4l.md) 已形式化单向失败组、顶层普通双格追加、任意宽度条带的接地和堆叠回溯，以及带前提的逆推可靠性与完备性。剩余剥离构造与双向失败域分类、禁形和条带的制造史排除、四层支撑闭包及统一一针上界。 |
 | L3 | 第 III、IV 篇 `6q4l`、`6q5l`。以三列释放、稳定与失稳两类起点及紧确尾针界为接口。 |
 | L4 | 第 V–VII 篇的任意象限与任意高度结果。包括单象限、奇数 $n=2k+1$ 不等分、精确上料商、半切及联合闭包，保留宽图失稳前驱。 |
