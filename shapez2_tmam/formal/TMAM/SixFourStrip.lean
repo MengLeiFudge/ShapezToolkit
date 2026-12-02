@@ -1,4 +1,5 @@
 import TMAM.SixFourHalf
+import TMAM.Solver4
 
 namespace TMAM
 
@@ -313,5 +314,78 @@ theorem badStrip_stack_rigid (k : Nat) (lower upper : Skeleton (stripConfig k)) 
   apply badStrip_columnPrefix_rigid
   rw [← eq]
   exact columnPrefix_stack lower upper controls
+
+/-- The interior band's low ordinary cell sits on the first layer above the empty ground row. -/
+theorem badStrip_inner_low (k : Nat) (i : Fin k) :
+    badStrip k 1 (stripInner k i) = .N := by
+  change stripObstructionColumn k (i.val + 1) 1 = .N
+  simp only [stripObstructionColumn, show i.val + 1 ≠ 0 by omega,
+    show i.val + 1 ≠ k + 1 by omega, show i.val + 1 < k + 1 by omega, ite_false, ite_true]
+  rfl
+
+/-- The obstruction is not a legal base feed: its interior band carries a cell above
+the ground row, where base material may hold nothing but ordinary ground cells. -/
+theorem badStrip_no_base (k : Nat) (positive : 0 < k) : ¬ Base spatial (badStrip k) := by
+  rintro ⟨_, ground⟩
+  have cell : badStrip k 1 (stripInner k ⟨0, positive⟩) = Role.empty ∨
+      ((1 : Fin 4).val = 0 ∧ badStrip k 1 (stripInner k ⟨0, positive⟩) = Role.N) :=
+    ground 1 (stripInner k ⟨0, positive⟩)
+  rw [badStrip_inner_low k ⟨0, positive⟩] at cell
+  rcases cell with empty | ⟨zero, _⟩
+  · exact Role.noConfusion empty
+  · exact absurd zero (by decide)
+
+/-- Painting only relabels colours, which the spatial skeleton discards: a painted
+obstruction forces the obstruction itself as input. -/
+theorem badStrip_paint_last (k : Nat) (color : Color) (x : Skeleton (stripConfig k))
+    (eq : Unary.apply spatial (.paint color) x = badStrip k) : x = badStrip k := by
+  exact eq
+
+private theorem crystallize_preserves_noncrystal (k : Nat) (color : Color)
+    (x : Skeleton (stripConfig k)) (z : Fin 4) (q : Fin (stripConfig k).n)
+    (notCrystal : crystallize spatial color x z q ≠ .C) :
+    x z q = crystallize spatial color x z q := by
+  dsimp only [crystallize] at notCrystal ⊢
+  split
+  · rename_i fills
+    rw [ite_eq_left fills] at notCrystal
+    exact (notCrystal rfl).elim
+  · rfl
+
+theorem badStrip_no_crystallize (k : Nat) (positive : 0 < k) (color : Color)
+    (x : Skeleton (stripConfig k)) : crystallize spatial color x ≠ badStrip k := by
+  intro eq
+  let q := stripInner k ⟨0, positive⟩
+  have bottom : crystallize spatial color x 0 q = .empty := by
+    rw [eq, badStrip_inner_read]
+    rfl
+  have above : crystallize spatial color x 1 q = .N := by
+    rw [eq, badStrip_inner_low]
+  have input0 := crystallize_preserves_noncrystal k color x 0 q (by rw [bottom]; decide)
+  have input1 := crystallize_preserves_noncrystal k color x 1 q (by rw [above]; decide)
+  rw [bottom] at input0
+  rw [above] at input1
+  have live : (⟨1, q⟩ : Site (stripConfig k).n) ∈ occupied (Grid.raw .empty x) 4 := by
+    apply (occupied_iff _ _ _).mpr
+    exact ⟨by change 1 < 4; decide, by simpa [Grid.raw] using (show x 1 q ≠ .empty from by rw [input1]; decide)⟩
+  have seen : (occupied (Grid.raw .empty x) 4).any (fun p => (0 : Fin 4).val ≤ p.z) = true :=
+    List.any_eq_true.mpr ⟨_, live, by simp⟩
+  simp only [crystallize, spatial, id_eq, seen, Bool.true_and, input0] at bottom
+  exact Role.noConfusion bottom
+
+theorem badStrip_no_pin (k : Nat) (x : Skeleton (stripConfig k)) (good : A x) :
+    pin spatial x ≠ badStrip k := by
+  intro eq
+  have crystal : Grid.raw .empty (pin spatial x) ⟨1, 0⟩ = .C := by
+    rw [eq]
+    rfl
+  have origin := (pin_crystal_origin x ⟨1, 0⟩ (by change 1 < 4; decide) crystal).2
+  have input : x 0 0 = .C := origin
+  have ground := (pin_ground_pin_iff_of_A x good 0).mpr (by
+    change x 0 0 ≠ .empty
+    rw [input]
+    decide)
+  rw [eq] at ground
+  exact Role.noConfusion ground
 
 end TMAM

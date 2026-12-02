@@ -559,4 +559,86 @@ theorem solveSixFour_complete_of_tail
           (List.any_eq_true.mpr ⟨y,pred,ih fuel (by omega)⟩))⟩
   exact complete _ tail budget
 
+/-! ## 制造尾部标准形 -/
+
+/-- 允许的尾部起点及其旋转。 -/
+inductive SixFourRoot : Skeleton sixFour → Prop where
+  | base : Base spatial x → SixFourRoot x
+  | cut : SixFourRoot (cut spatial x side)
+  | swap : SixFourRoot (swap spatial x y side)
+  | crystallize : SixFourRoot (crystallize spatial color x)
+  | rotate : SixFourRoot x → SixFourRoot (rotate x turns)
+
+private theorem sixFour_tail_rotate (closure : ∀ x : Skeleton sixFour, SpatialMake x → K x)
+    {r x : Skeleton sixFour} {pins : Nat} (made : SpatialMake r) (tail : TailForm r x pins)
+    (turns : Nat) : TailForm (rotate r turns) (rotate x turns) pins := by
+  induction tail with
+  | zero chain => exact .zero (stackAppend_rotate_of_K (closure r made) chain turns)
+  | @step y m x prior chain ih =>
+    have before := tailMade6 closure made prior
+    have lifted : SpatialMake (pin spatial y) :=
+      .unary .pin before (pin_nonempty_of_K y (closure y before) (made_nonempty before))
+    have rotated := stackAppend_rotate_of_K (closure _ lifted) chain turns
+    rw [rotate_pin] at rotated
+    exact .step ih rotated
+
+private theorem appendChain6 {a b d : Skeleton sixFour} (first : StackAppend a b)
+    (second : StackAppend b d) : StackAppend a d := by
+  induction second with
+  | refl => exact first
+  | step _ feed live ih => exact .step ih feed live
+
+/-- 在支撑闭包前提下，净旋转可移至起点，连续堆叠可分解为单层追加。 -/
+theorem spatialMake_six_four_tailForm_of_closure
+    (closure : ∀ x : Skeleton sixFour, SpatialMake x → K x) (x : Skeleton sixFour) :
+    SpatialMake x ↔ ∃ r k, SixFourRoot r ∧ SpatialMake r ∧ TailForm r x k := by
+  constructor
+  · intro made
+    induction made with
+    | @base x feed => exact ⟨x, 0, .base feed, .base feed, .zero .refl⟩
+    | @unary y op before used ih =>
+      cases op with
+      | paint _ => exact ih
+      | crystallize color => exact ⟨_, 0, .crystallize, .unary (.crystallize color) before used, .zero .refl⟩
+      | cut side => exact ⟨_, 0, .cut, .unary (.cut side) before used, .zero .refl⟩
+      | pin =>
+        obtain ⟨r, k, root, start, tail⟩ := ih
+        exact ⟨r, k + 1, root, start, .step tail .refl⟩
+      | rotate turns =>
+        obtain ⟨r, k, root, start, tail⟩ := ih
+        have rotatedLive : NonemptyGrid spatial (rotate r turns) := by
+          obtain ⟨z, q, live⟩ := made_nonempty start
+          refine ⟨z, turnCol q turns, ?_⟩
+          change r z (unturnCol (turnCol q turns) turns) ≠ .empty
+          rw [unturn_turn]
+          exact live
+        exact ⟨rotate r turns, k, .rotate root, .unary (.rotate turns) start rotatedLive,
+          sixFour_tail_rotate closure start tail turns⟩
+    | @binary a b op left right used ihLeft _ =>
+      cases op with
+      | swap side => exact ⟨_, 0, .swap, .binary (.swap side) left right used, .zero .refl⟩
+      | stack =>
+        obtain ⟨r, k, root, start, tail⟩ := ihLeft
+        have controls := closure a left
+        have append := (stackAppend_iff_appendable _ _ controls).mpr (appendableDelta_stack a b controls)
+        refine ⟨r, k, root, start, ?_⟩
+        cases tail with
+        | zero chain => exact .zero (appendChain6 chain append)
+        | step prior chain => exact .step prior (appendChain6 chain append)
+  · rintro ⟨r, _, _, made, tail⟩
+    exact tailMade6 closure made tail
+
+/-- A ground crystal precludes a positive pin count in any manufacturing tail. -/
+theorem sixFour_zero_tail_of_ground_crystal
+    (closure : ∀ x : Skeleton sixFour, SpatialMake x → K x) (x : Skeleton sixFour)
+    (made : SpatialMake x) (q : Fin sixFour.n) (crystal : x 0 q = .C) :
+    ∃ r, SixFourRoot r ∧ SpatialMake r ∧ StackAppend r x := by
+  obtain ⟨r, k, root, source, tail⟩ := (spatialMake_six_four_tailForm_of_closure closure x).mp made
+  have bound := tailForm_pin_le_crystal tail 0 q crystal
+  change k ≤ 0 at bound
+  have zero : k = 0 := Nat.eq_zero_of_le_zero bound
+  subst k
+  cases tail with
+  | zero chain => exact ⟨r, root, source, chain⟩
+
 end TMAM

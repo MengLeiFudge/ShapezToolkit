@@ -577,4 +577,101 @@ theorem sixFour_make_of_top_pair_prefix (x : Skeleton sixFour)
   stackAppend_preserves_spatialMake made ((stackAppend_iff_appendable _ _ controls).mpr
     (sixFour_append_top_pair x middle right stop))
 
+/-! ## 引理 2.1 的逐项几何内容与局部可靠性 -/
+
+/-- 中列低格正下方的 `M0` 为空，故 `M1` 只能经 `L1` 取得支撑。 -/
+theorem bilateralFailure6_middle_hangs (x : Skeleton sixFour) (shape : bilateralFailure6 x = true) :
+    x 0 1 = .empty ∧ x 1 1 = .N ∧ x 2 1 = .empty ∧ (x 3 1 = .N ∨ x 3 1 = .C) := by
+  obtain ⟨left, middle, right⟩ := bilateralFailure6_columns x shape
+  exact ⟨left, middle, right, bilateralFailure6_middle x shape⟩
+
+/-- 失败域左列底层非空：中列低格的接地通路只经过 `L0`。 -/
+theorem bilateralFailure6_left_low_live (x : Skeleton sixFour) (shape : bilateralFailure6 x = true) :
+    x 0 0 ≠ .empty := by
+  obtain ⟨-, -, -, -, low, -⟩ := (bilateralFailure6_shape x).mp shape
+  exact bne_iff_ne.mp low
+
+/-- 失败域左列顶层只能是空位或针，否则它会把中列高格一并接走。 -/
+theorem bilateralFailure6_left_top (x : Skeleton sixFour) (shape : bilateralFailure6 x = true) :
+    x 3 0 = .empty ∨ x 3 0 = .P := by
+  obtain ⟨-, -, -, -, -, -, top, -⟩ := (bilateralFailure6_shape x).mp shape
+  rcases Bool.or_eq_true_iff.mp top with blank | pin
+  · exact Or.inl (beq_iff_eq.mp blank)
+  · exact Or.inr (beq_iff_eq.mp pin)
+
+/-- 失败域右列第 1 层是针：右列连续占满时 `R2` 由该针作下挡。 -/
+theorem bilateralFailure6_right_pin (x : Skeleton sixFour) (shape : bilateralFailure6 x = true) :
+    x 1 2 = .P := by
+  obtain ⟨-, -, -, -, -, -, -, -, pin, -⟩ := (bilateralFailure6_shape x).mp shape
+  exact beq_iff_eq.mp pin
+
+/-- 失败域右列顶层非针：`M3` 所在组要经 `R3` 接地。 -/
+theorem bilateralFailure6_high_live (x : Skeleton sixFour) (shape : bilateralFailure6 x = true) :
+    x 2 2 ≠ .empty := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, high, -⟩ := (bilateralFailure6_shape x).mp shape
+  exact bne_iff_ne.mp high
+
+/-- 失败域右列四层连续占满。 -/
+theorem bilateralFailure6_right_full (x : Skeleton sixFour) (shape : bilateralFailure6 x = true) :
+    x 0 2 ≠ .empty ∧ x 1 2 = .P ∧ x 2 2 ≠ .empty ∧ x 3 2 ≠ .empty := by
+  refine ⟨?_, bilateralFailure6_right_pin x shape, bilateralFailure6_high_live x shape, ?_⟩
+  · obtain ⟨-, -, -, -, -, -, -, low, -⟩ := (bilateralFailure6_shape x).mp shape
+    exact bne_iff_ne.mp low
+  · intro blank
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, high⟩ := (bilateralFailure6_shape x).mp shape
+    rcases nonPin6_true_cases (x 3 2) high with ordinary | crystal
+    · rw [ordinary] at blank
+      exact Role.noConfusion blank
+    · rw [crystal] at blank
+      exact Role.noConfusion blank
+
+private theorem mirrorCol6_two : mirrorCol6 (2 : Fin 6) = 0 := by decide
+
+/-- 相反方向的失败域要求 `L1` 是针，与正向要求的非针格冲突。 -/
+theorem bilateralFailure6_mirror_pin (x : Skeleton sixFour)
+    (shape : bilateralFailure6 (mirror6 x) = true) : x 1 0 = .P := by
+  obtain ⟨-, -, -, -, -, -, -, -, pin, -⟩ := (bilateralFailure6_shape (mirror6 x)).mp shape
+  have eq := beq_iff_eq.mp pin
+  simpa only [mirror6, mirrorCol6_two] using eq
+
+/-- 两个方向的失败域互斥，`acceptsHalf6` 的两处失败域分支不会同时成立。 -/
+theorem bilateralFailure6_mirror_disjoint (x : Skeleton sixFour) :
+    (bilateralFailure6 x && bilateralFailure6 (mirror6 x)) = false := by
+  cases here : bilateralFailure6 x
+  · simp
+  · cases there : bilateralFailure6 (mirror6 x)
+    · simp
+    · have pin := bilateralFailure6_mirror_pin x there
+      rcases bilateralFailure6_low x here with ordinary | crystal
+      · rw [ordinary] at pin
+        cases pin
+      · rw [crystal] at pin
+        cases pin
+
+/-- 失败域第 1 项：顶层双格可以从剥离前缀精确追加。 -/
+theorem bilateralB_top_pair_append (x : Skeleton sixFour) (shape : bilateralFailure6 x = true)
+    (middle : x 3 1 = .N) (right : x 3 2 = .N) : AppendableDelta (removeTopPair6 x) x :=
+  sixFour_append_top_pair x middle right (bilateralFailure6_high_live x shape)
+
+/-- 失败域第 1 项的可造性：剥离前缀可造且可控即可堆入顶层双格。 -/
+theorem bilateralB_top_pair_make (x : Skeleton sixFour) (shape : bilateralFailure6 x = true)
+    (middle : x 3 1 = .N) (right : x 3 2 = .N)
+    (made : SpatialMake (removeTopPair6 x)) (controls : K (removeTopPair6 x)) : SpatialMake x :=
+  sixFour_make_of_top_pair_prefix x middle right (bilateralFailure6_high_live x shape) made controls
+
+/-- A construction for left peeling transports to the right by reflection. -/
+theorem peelRightPass_sound_of_left
+    (left : ∀ x, StandardHalf6 x → Stable x → A x → peelLeftPass x = true → SpatialMake x)
+    (x : Skeleton sixFour) (half : StandardHalf6 x) (stable : Stable x) (rules : A x)
+    (pass : peelRightPass x = true) : SpatialMake x := by
+  have reflectedStable : Stable (mirror6 x) := by
+    unfold Stable at *
+    rw [spatialF_mirror, stable]
+  have reflectedRules : A (mirror6 x) := by
+    apply (admissibleHalf6_iff (mirror6 x)).mp
+    rw [admissibleHalf6_mirror]
+    exact (admissibleHalf6_iff x).mpr rules
+  have made := left (mirror6 x) (standardHalf6_mirror x half) reflectedStable reflectedRules pass
+  simpa only [mirror6_twice] using spatialMake_mirror6 (mirror6 x) made
+
 end TMAM
