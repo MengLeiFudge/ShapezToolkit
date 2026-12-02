@@ -896,3 +896,10 @@ end TMAM
 #print axioms TMAM.strip_make_col_N_gap_C
 #print axioms TMAM.stripEndRepair_right_make
 #print axioms TMAM.fixed_window_inadequate_of_omits_right
+#print axioms TMAM.strip_make_internal_support
+#print axioms TMAM.strip_make_top_helper
+#print axioms TMAM.strip_make_lower_drop
+#print axioms TMAM.strip_four_sound
+#print axioms TMAM.stripEndRepair_left_make
+#print axioms TMAM.stripEndRepair_make
+#print axioms TMAM.fixed_window_inadequate

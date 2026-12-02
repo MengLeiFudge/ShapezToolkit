@@ -18,4 +18,5 @@ import TMAM.SixFourStrip
 import TMAM.SixFourStripConstruction
 import TMAM.SixFourStripPeel
 import TMAM.SixFourStripBranches
+import TMAM.SixFourStripAssemble
 import TMAM.SixFourSolver
