@@ -247,6 +247,40 @@ class BatchReplay:
             raise ValueError('每批需有 1～4 个信号刻')
         return self.advance(width, values, pattern=(width,), trace=True)
 
+    def _start_native(self):
+        if isinstance(self.radio, RadioHistories):
+            raise ValueError('原生回放已经开始')
+        self._native = NativeReplay(self._native_api, self.nodes, self.order, self.inputs, self.outputs,
+                                    self._quadrants, self._max_layers)
+        for channel, events in self.radio.items():
+            for slot, event in events.items():
+                self._native.send(channel, slot, event)
+        self.radio = RadioHistories(self._native)
+
+    def periodic_clock(self, labels: tuple[str, ...], period: int):
+        """为原生回放标记可验证的独立时钟输出和候选周期。"""
+        if self._native is None and not self.tick and self._native_api:
+            self._start_native()
+        if self._native is None:
+            raise ValueError('周期信号源需要原生回放')
+        self._native.periodic_clock(labels, period)
+
+    def checkpoint(self) -> bytes:
+        """保存当前原生批边界，可在同一网表的新回放中继续。"""
+        if self._native is None:
+            raise ValueError('检查点需要已开始的原生回放')
+        return self._native.checkpoint()
+
+    def restore(self, data: bytes):
+        """恢复原生延迟环及寄存状态，下一次 advance 从保存的时刻启动。"""
+        if self.tick or self._native is not None or not self._native_api or self.radio:
+            raise ValueError('检查点只能恢复到未开始的原生回放')
+        native = NativeReplay(self._native_api, self.nodes, self.order, self.inputs, self.outputs,
+                              self._quadrants, self._max_layers)
+        self.tick = native.restore(data)
+        self._native = native
+        self.radio = RadioHistories(native)
+
     def advance(self, ticks, values, *, pattern=(4, 1, 4, 1), radio=None, trace=False, outputs=None):
         """保持输入推进多批，默认返回末刻。`trace='changes'` 记录起始值与变化偏移。"""
         if not isinstance(trace, bool) and trace != 'changes':
@@ -265,12 +299,7 @@ class BatchReplay:
                                              or any(len(row) != self._quadrants for row in value.layers)):
                 raise ValueError('回放信号的图形尺寸与网表不一致')
         if self.tick == 0 and self._native is None and self._native_api:
-            self._native = NativeReplay(self._native_api, self.nodes, self.order, self.inputs, self.outputs,
-                                        self._quadrants, self._max_layers)
-            for channel, events in self.radio.items():
-                for slot, event in events.items():
-                    self._native.send(channel, slot, event)
-            self.radio = RadioHistories(self._native)
+            self._start_native()
         if self._native:
             result = self._native.run(self.tick, ticks, pattern, values, labels, radio, trace)
             self.tick += ticks

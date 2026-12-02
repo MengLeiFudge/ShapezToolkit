@@ -5,6 +5,12 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap};
 use std::slice;
 
+#[path = "_native_replay_checkpoint.rs"]
+mod checkpoint;
+#[path = "_native_replay_clock.rs"]
+mod clock;
+use clock::{Cached, Clock, ClockBatch};
+
 const WIDTH: usize = 4;
 const DELAY: i64 = 12;
 const RING: usize = 2 * DELAY as usize;
@@ -64,6 +70,59 @@ struct Node {
     ends: [usize; 3],
 }
 
+#[derive(Clone, Copy)]
+struct Broadcast {
+    start: i64,
+    value: u32,
+}
+
+struct RadioLane {
+    events: [Event; RING],
+    // 等值广播一直延伸到全局批边界，按查询的时间槽还原时间戳。
+    live: Option<Broadcast>,
+    input: Option<u32>,
+    tx: Vec<usize>,
+    rx: Vec<usize>,
+    dirty: bool,
+    manual: bool,
+    watch_from: i64,
+    watch_until: i64,
+}
+
+impl RadioLane {
+    fn new() -> Self {
+        Self {
+            events: [ABSENT; RING],
+            live: None,
+            input: None,
+            tx: Vec::new(),
+            rx: Vec::new(),
+            dirty: false,
+            manual: false,
+            watch_from: i64::MAX,
+            watch_until: i64::MIN,
+        }
+    }
+
+    fn event(&self, slot: usize, end: i64) -> Event {
+        if let Some(live) = self.live {
+            let latest = end - 1 - (end - 1 - slot as i64).rem_euclid(RING as i64);
+            if latest >= live.start {
+                return (latest, live.value);
+            }
+        }
+        self.events[slot]
+    }
+
+    fn close(&mut self, end: i64) {
+        if let Some(live) = self.live.take() {
+            for tick in live.start.max(end - RING as i64)..end {
+                self.events[tick.rem_euclid(RING as i64) as usize] = (tick, live.value);
+            }
+        }
+    }
+}
+
 pub struct Engine {
     nodes: Vec<Node>,
     terms: Vec<usize>,
@@ -80,9 +139,14 @@ pub struct Engine {
     queue: BinaryHeap<Reverse<usize>>,
     queued: Vec<u32>,
     generation: u32,
-    radio: HashMap<u32, [Event; RING]>,
-    transmitters: Vec<(usize, u32)>,
-    receivers: Vec<usize>,
+    radio_slots: HashMap<u32, usize>,
+    radio: Vec<RadioLane>,
+    radio_end: Option<i64>,
+    radio_inputs: Vec<(usize, u32)>,
+    broadcasts: Vec<usize>,
+    radio_watch: Vec<usize>,
+    manual_lanes: Vec<usize>,
+    clock: Option<Clock>,
     last_width: usize,
 }
 
@@ -122,9 +186,14 @@ impl Engine {
             queue: BinaryHeap::new(),
             queued: Vec::new(),
             generation: 0,
-            radio: HashMap::new(),
-            transmitters: Vec::new(),
-            receivers: Vec::new(),
+            radio_slots: HashMap::new(),
+            radio: Vec::new(),
+            radio_end: None,
+            radio_inputs: Vec::new(),
+            broadcasts: Vec::new(),
+            radio_watch: Vec::new(),
+            manual_lanes: Vec::new(),
+            clock: None,
             last_width: 2 * WIDTH,
         };
         for signal in [
@@ -142,6 +211,14 @@ impl Engine {
         let count = rows.len() / 5;
         self.terms = terms.iter().map(|&value| value as usize).collect();
         self.readers = vec![Vec::new(); count + external];
+        self.clock = None;
+        self.broadcasts.clear();
+        self.radio_watch.clear();
+        self.manual_lanes.clear();
+        self.radio_end = None;
+        self.radio_slots.clear();
+        self.radio.clear();
+        self.radio_inputs.clear();
         self.nodes = rows
             .chunks_exact(5)
             .enumerate()
@@ -153,14 +230,20 @@ impl Engine {
                         list.push(i);
                     }
                 }
-                match row[0] {
-                    18 => self.receivers.push(i),
-                    19 => self.transmitters.push((i, row[1])),
-                    _ => (),
+                let mut config = row[1];
+                if matches!(row[0], 18 | 19) {
+                    let lane = self.radio_slot(config);
+                    if row[0] == 18 {
+                        self.radio[lane].rx.push(i);
+                    } else {
+                        self.radio[lane].tx.push(i);
+                        self.mark_broadcast(lane);
+                    }
+                    config = lane as u32;
                 }
                 Node {
                     op: row[0],
-                    config: row[1],
+                    config,
                     ends,
                 }
             })
@@ -320,69 +403,264 @@ impl Engine {
         ports
     }
 
+    fn radio_slot(&mut self, channel: u32) -> usize {
+        *self.radio_slots.entry(channel).or_insert_with(|| {
+            let slot = self.radio.len();
+            self.radio.push(RadioLane::new());
+            slot
+        })
+    }
+
     fn radio_at(&self, channel: u32, slot: usize) -> Event {
-        self.radio
-            .get(&channel)
-            .map_or(ABSENT, |events| events[slot])
+        self.radio_slots.get(&channel).map_or(ABSENT, |&lane| {
+            self.radio[lane].event(slot, self.radio_end.unwrap_or(0))
+        })
+    }
+
+    fn delayed(&self, lane: usize, tick: i64) -> u32 {
+        let (stamp, value) = self.radio[lane].event(
+            tick.rem_euclid(RING as i64) as usize,
+            self.radio_end.unwrap_or(0),
+        );
+        if stamp == tick { value } else { NULL }
+    }
+
+    fn watch_radio(&mut self, slot: usize, from: i64, until: i64) {
+        let lane = &mut self.radio[slot];
+        if from < until && !lane.rx.is_empty() {
+            if lane.watch_from == i64::MAX {
+                self.radio_watch.push(slot);
+            }
+            lane.watch_from = lane.watch_from.min(from);
+            lane.watch_until = lane.watch_until.max(until);
+        }
+    }
+
+    fn mark_broadcast(&mut self, slot: usize) {
+        if !self.radio[slot].dirty {
+            self.radio[slot].dirty = true;
+            self.broadcasts.push(slot);
+        }
+    }
+
+    fn manual_radio(&mut self, slot: usize) {
+        if !self.radio[slot].manual {
+            self.radio[slot].manual = true;
+            self.manual_lanes.push(slot);
+        }
+        self.watch_radio(slot, i64::MIN, i64::MAX);
     }
 
     fn send(&mut self, channel: u32, slot: usize, event: Event) {
-        self.radio.entry(channel).or_insert([ABSENT; RING])[slot] = event;
+        let index = self.radio_slot(channel);
+        self.manual_radio(index);
+        let lane = &mut self.radio[index];
+        lane.close(self.radio_end.unwrap_or(0));
+        lane.events[slot] = event;
     }
 
-    fn batch(&mut self, start: i64, width: usize) -> Result<(), u32> {
+    fn prepare_radio(&mut self, start: i64, inputs: &[u32]) {
+        if let Some(end) = self.radio_end.filter(|&end| end != start) {
+            for slot in 0..self.radio.len() {
+                self.radio[slot].close(end);
+                self.mark_broadcast(slot);
+                if start < end {
+                    self.manual_radio(slot);
+                } else {
+                    self.watch_radio(slot, start, start.saturating_add(DELAY + WIDTH as i64));
+                }
+            }
+        }
+        self.radio_end = Some(start);
+        let mut mapped: Vec<_> = inputs
+            .chunks_exact(2)
+            .map(|entry| (self.radio_slot(entry[0]), entry[1]))
+            .collect();
+        mapped.sort_by_key(|&(slot, _)| slot);
+        let previous = std::mem::take(&mut self.radio_inputs);
+        for (slot, _) in previous {
+            if mapped.binary_search_by_key(&slot, |&(key, _)| key).is_err() {
+                self.radio[slot].input = None;
+                self.mark_broadcast(slot);
+            }
+        }
+        for &(slot, value) in &mapped {
+            if self.radio[slot].input != Some(value) {
+                self.radio[slot].input = Some(value);
+                self.mark_broadcast(slot);
+            }
+        }
+        self.radio_inputs = mapped;
+    }
+
+    fn receive_radio(&mut self, start: i64, stop: i64, parked: Option<&Clock>) {
+        let mut i = 0;
+        while i < self.radio_watch.len() {
+            let slot = self.radio_watch[i];
+            if start >= self.radio[slot].watch_until {
+                self.radio[slot].watch_from = i64::MAX;
+                self.radio[slot].watch_until = i64::MIN;
+                self.radio_watch.swap_remove(i);
+                continue;
+            }
+            if stop > self.radio[slot].watch_from {
+                for j in 0..self.radio[slot].rx.len() {
+                    let rank = self.radio[slot].rx[j];
+                    if parked.is_none_or(|clock| !clock.selected[rank]) {
+                        self.flag(rank);
+                    }
+                }
+            }
+            i += 1;
+        }
+    }
+
+    fn broadcast_radio(&mut self, start: i64, stop: i64) {
+        for i in 0..self.manual_lanes.len() {
+            let slot = self.manual_lanes[i];
+            self.mark_broadcast(slot);
+        }
+        while let Some(slot) = self.broadcasts.pop() {
+            let lane = &mut self.radio[slot];
+            lane.dirty = false;
+            let mut values = [NULL; WIDTH];
+            let width = (stop - start) as usize;
+            let emitted = lane.input.is_some() || !lane.tx.is_empty();
+            for (offset, value) in values[..width].iter_mut().enumerate() {
+                let tick = start + offset as i64;
+                *value = lane.input.unwrap_or_else(|| {
+                    let (stamp, previous) = lane.events[tick.rem_euclid(RING as i64) as usize];
+                    if lane.manual && stamp == tick {
+                        previous
+                    } else {
+                        NULL
+                    }
+                });
+                for &rank in &lane.tx {
+                    *value = merge(*value, self.memory[rank][tick as usize % WIDTH][0]);
+                }
+            }
+            let uniform = !lane.manual && values[..width].iter().all(|&value| value == values[0]);
+            if uniform && emitted && lane.live.is_some_and(|live| live.value == values[0]) {
+                continue;
+            }
+            lane.close(start);
+            if uniform && emitted {
+                lane.live = Some(Broadcast {
+                    start,
+                    value: values[0],
+                });
+            } else if emitted {
+                for (offset, &value) in values[..width].iter().enumerate() {
+                    let tick = start + offset as i64;
+                    lane.events[tick.rem_euclid(RING as i64) as usize] = (tick, value);
+                }
+            }
+            // 继续观察到变化通过延迟环，混合的旧四槽由 pending 自行收敛。
+            self.watch_radio(
+                slot,
+                start.saturating_add(DELAY),
+                stop.saturating_add(DELAY + WIDTH as i64),
+            );
+        }
+        self.radio_end = Some(stop);
+    }
+
+    fn quiet_ticks(&self, start: i64, remaining: usize, parked: Option<&Clock>) -> usize {
+        // 明确写入环槽的未来事件可能被正常批次覆盖，不能越过这些写回。
+        if !self.pending.is_empty() || !self.broadcasts.is_empty() || !self.manual_lanes.is_empty()
+        {
+            return 0;
+        }
+        let mut limit = remaining.saturating_sub(if self.radio.is_empty() { 1 } else { RING });
+        for &slot in &self.radio_watch {
+            let lane = &self.radio[slot];
+            if lane.watch_until > start
+                && parked.is_none_or(|clock| {
+                    !clock.private.get(slot).copied().unwrap_or(false)
+                        && lane.rx.iter().any(|&rank| !clock.selected[rank])
+                })
+            {
+                limit = limit.min(lane.watch_from.saturating_sub(start).max(0) as usize);
+            }
+        }
+        limit
+    }
+
+    fn batch(
+        &mut self,
+        start: i64,
+        width: usize,
+        mut clock: Option<ClockBatch<'_>>,
+    ) -> Result<(), u32> {
+        let parked = clock
+            .as_ref()
+            .filter(|batch| batch.replaying())
+            .map(|batch| batch.clock);
+        let actions = clock.as_ref().map_or(&[][..], |batch| batch.actions);
+        let mut actions = actions.iter().peekable();
+        for action in actions.clone() {
+            self.flag(action.rank);
+        }
         self.generation = self.generation.wrapping_add(1);
         if self.generation == 0 {
             self.queued.fill(0);
             self.generation = 1;
         }
-        for j in 0..self.receivers.len() {
-            self.flag(self.receivers[j]);
-        }
+        let stop = start + width as i64;
+        self.receive_radio(start, stop, parked);
         for rank in self.pending.drain(..) {
             self.flagged[rank] = false;
             self.queued[rank] = self.generation;
             self.queue.push(Reverse(rank));
         }
-        let stop = start + width as i64;
         while let Some(Reverse(rank)) = self.queue.pop() {
             let node = self.nodes[rank];
             let old = self.memory[rank];
-            for tick in start..stop {
-                let mut result = [NULL; 2];
-                if node.op == 1 {
-                    result[0] = node.config;
-                } else if node.op == 18 {
-                    let reading = tick - DELAY;
-                    let (stamp, value) =
-                        self.radio_at(node.config, reading.rem_euclid(RING as i64) as usize);
-                    if stamp == reading {
-                        result[0] = value;
+            if actions.peek().is_some_and(|event| event.rank == rank) {
+                self.memory[rank] = actions.next().unwrap().memory;
+            } else {
+                for tick in start..stop {
+                    let mut result = [NULL; 2];
+                    if node.op == 1 {
+                        result[0] = node.config;
+                    } else if node.op == 18 {
+                        result[0] = self.delayed(node.config as usize, tick - DELAY);
+                    } else {
+                        let [a, b] = self.arguments(node, rank, tick);
+                        match node.op {
+                            0 | 19 => result[0] = a,
+                            2 => result[0] = if truth(b) { a } else { NULL },
+                            3 => result[0] = boolean(!truth(a)),
+                            4 => result[0] = boolean(truth(a) && truth(b)),
+                            5 => result[0] = boolean(truth(a) || truth(b)),
+                            6 => result[0] = boolean(truth(a) != truth(b)),
+                            7 => result[0] = self.compare(a, b, node.config).ok_or(node.config)?,
+                            op => result = self.shape(op, a, b),
+                        }
                     }
-                } else {
-                    let [a, b] = self.arguments(node, rank, tick);
-                    match node.op {
-                        0 | 19 => result[0] = a,
-                        2 => result[0] = if truth(b) { a } else { NULL },
-                        3 => result[0] = boolean(!truth(a)),
-                        4 => result[0] = boolean(truth(a) && truth(b)),
-                        5 => result[0] = boolean(truth(a) || truth(b)),
-                        6 => result[0] = boolean(truth(a) != truth(b)),
-                        7 => result[0] = self.compare(a, b, node.config).ok_or(node.config)?,
-                        op => result = self.shape(op, a, b),
-                    }
+                    self.memory[rank][tick as usize % WIDTH] = result;
                 }
-                self.memory[rank][tick as usize % WIDTH] = result;
             }
             let slots = self.memory[rank];
             let mixed = slots.iter().any(|&v| v != slots[0]);
             let changed = slots != old;
-            if mixed {
+            let cached = parked.is_some_and(|clock| clock.selected[rank]);
+            if mixed && !cached {
                 self.flag(rank);
             }
             if mixed || changed {
+                if let Some(batch) = &mut clock {
+                    batch.record(rank, slots);
+                }
+                if node.op == 19 && !cached {
+                    self.mark_broadcast(node.config as usize);
+                }
                 for j in 0..self.readers[rank].len() {
                     let reader = self.readers[rank][j];
+                    if parked.is_some_and(|clock| clock.selected[reader]) {
+                        continue;
+                    }
                     if mixed || reader <= rank {
                         self.flag(reader);
                     }
@@ -394,22 +672,7 @@ impl Engine {
             }
         }
         self.last_width = width;
-        for &(rank, channel) in &self.transmitters {
-            let history = self.radio.entry(channel).or_insert([ABSENT; RING]);
-            for tick in start..stop {
-                let slot = tick as usize % RING;
-                let value = self.memory[rank][tick as usize % WIDTH][0];
-                let (stamp, prior) = history[slot];
-                history[slot] = (
-                    tick,
-                    if stamp == tick {
-                        merge(prior, value)
-                    } else {
-                        value
-                    },
-                );
-            }
-        }
+        self.broadcast_radio(start, stop);
         Ok(())
     }
 
@@ -534,27 +797,66 @@ pub unsafe extern "C" fn shapez_replay_run(
     let mut sample = vec![NULL; if request.trace == 2 { points.len() } else { 0 }];
     let mut changed: usize = 0;
     engine.set_inputs(values);
+    engine.prepare_radio(request.start, radio);
+    let mut learned_clock = engine.clock.take();
+    let signature = learned_clock
+        .as_ref()
+        .and_then(|clock| clock.signature(engine, request.start, request.ticks, request.trace));
+    let cached = learned_clock
+        .as_ref()
+        .and_then(|clock| clock.cached.as_ref())
+        .filter(|cached| {
+            signature.as_ref() == Some(&cached.signature) && cached.pattern == pattern
+        });
+    let parked = cached.and(learned_clock.as_ref());
+    if let Some(clock) = parked {
+        clock.pause(engine);
+    }
+    let mut recorded = Vec::new();
+    let mut action = 0;
     let cycle: usize = pattern.iter().map(|&width| width as usize).sum();
     let mut spent = 0;
     let mut phase = 0;
     while spent < request.ticks {
-        // 只跳过完整批长循环，末尾仍执行真实批次，以保存逆序读所用的上一批宽度。
-        if (request.trace == 0 || (request.trace == 2 && spent > 0))
-            && engine.pending.is_empty()
-            && engine.receivers.is_empty()
-            && engine.transmitters.is_empty()
-            && radio.is_empty()
-        {
-            spent += (request.ticks - spent - 1) / cycle * cycle;
+        if request.trace == 0 || (request.trace == 2 && spent > 0) {
+            let mut quiet =
+                engine.quiet_ticks(request.start + spent as i64, request.ticks - spent, parked);
+            if let Some(event) = cached.and_then(|cached| cached.events.get(action)) {
+                quiet = quiet.min(event.offset - spent);
+            }
+            let skip = quiet / cycle * cycle;
+            if skip > 0 {
+                spent += skip;
+                engine.radio_end = Some(request.start + spent as i64);
+                engine.last_width = pattern[(phase + pattern.len() - 1) % pattern.len()] as usize;
+            }
         }
         let width = usize::from(pattern[phase]).min(request.ticks - spent);
         let start = request.start + spent as i64;
-        for entry in radio.chunks_exact(2) {
-            for tick in start..start + width as i64 {
-                engine.send(entry[0], tick as usize % RING, (tick, entry[1]));
+        let clock_batch = if let (Some(cached), Some(clock)) = (cached, parked) {
+            let first = action;
+            while cached
+                .events
+                .get(action)
+                .is_some_and(|event| event.offset == spent)
+            {
+                action += 1;
             }
-        }
-        if let Err(config) = engine.batch(start, width) {
+            Some(ClockBatch {
+                clock,
+                actions: &cached.events[first..action],
+                recording: None,
+            })
+        } else if signature.is_some() {
+            learned_clock.as_ref().map(|clock| ClockBatch {
+                clock,
+                actions: &[],
+                recording: Some((&mut recorded, spent)),
+            })
+        } else {
+            None
+        };
+        if let Err(config) = engine.batch(start, width, clock_batch) {
             return u64::from(config) + 1;
         }
         if request.trace == 1 {
@@ -582,6 +884,27 @@ pub unsafe extern "C" fn shapez_replay_run(
         spent += width;
         phase = (phase + 1) % pattern.len();
     }
+    if let (Some(clock), Some(cached)) = (parked, cached) {
+        clock.resume(engine, request.start, &cached.signature);
+    } else if let (Some(clock), Some(signature)) = (&mut learned_clock, signature) {
+        if clock
+            .signature(
+                engine,
+                request.start + request.ticks as i64,
+                request.ticks,
+                request.trace,
+            )
+            .as_ref()
+            == Some(&signature)
+        {
+            clock.cached = Some(Cached {
+                pattern: pattern.to_vec(),
+                signature,
+                events: recorded,
+            });
+        }
+    }
+    engine.clock = learned_clock;
     if request.trace == 0 {
         engine.read(points, request.start + request.ticks as i64 - 1, output);
     } else if request.trace == 2 {

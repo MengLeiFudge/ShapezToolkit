@@ -2,6 +2,7 @@
 
 from ctypes import POINTER, Structure, byref, c_bool, c_char_p, c_int64, c_size_t, c_uint32, c_uint64, c_uint8, c_void_p
 from functools import cache
+from hashlib import sha256
 from weakref import finalize
 
 from ...mari.shapes import Shape
@@ -37,6 +38,11 @@ def _api(library):
         ('radio', c_int64, c_void_p, c_uint32, c_size_t, _U32),
         ('run', c_uint64, c_void_p, POINTER(_Request), _U32),
     )
+    if all(hasattr(library, f'shapez_replay_{name}') for name in ('checkpoint', 'restore')):
+        signatures += (('checkpoint', c_size_t, c_void_p, c_void_p, c_size_t),
+                       ('restore', c_int64, c_void_p, c_char_p, c_size_t))
+    if hasattr(library, 'shapez_replay_periodic_clock'):
+        signatures += (('periodic_clock', c_bool, c_void_p, _U32, c_size_t, c_size_t),)
     functions = {}
     for name, result, *args in signatures:
         function = getattr(library, 'shapez_replay_' + name)
@@ -78,8 +84,51 @@ class NativeReplay:
                 ends.append(len(terms))
             ends.extend([len(terms)] * (3 - len(ends)))
             rows.extend((_OPS[op], config, *ends))
-        api['configure'](self._handle, (c_uint32 * len(rows))(*rows), len(order),
-                         (c_uint32 * len(terms))(*terms), len(terms), len(external))
+        row_buffer = (c_uint32 * len(rows))(*rows)
+        term_buffer = (c_uint32 * len(terms))(*terms)
+        api['configure'](self._handle, row_buffer, len(order), term_buffer, len(terms), len(external))
+        if 'checkpoint' in api:
+            layout = repr((quadrants, max_layers, len(rows), len(terms), self._inputs, sorted(self._labels.items())))
+            digest = sha256(layout.encode())
+            digest.update(row_buffer)
+            digest.update(term_buffer)
+            self._layout = digest.digest()
+
+    def periodic_clock(self, labels: tuple[str, ...], period: int):
+        """在周期边界核实独立信号源的全状态重复，再复用其真实波形。"""
+        if not labels or not 1 <= period < (1 << 63):
+            raise ValueError('周期信号源需要公开输出名与正整数周期')
+        if 'periodic_clock' not in self._api:
+            raise ValueError('本地回放库缺少周期信号源接口')
+        points = (c_uint32 * len(labels))(*(self._labels[name] for name in labels))
+        if not self._api['periodic_clock'](self._handle, points, len(labels), period):
+            raise ValueError('周期信号源不可独立回放')
+
+    def checkpoint(self) -> bytes:
+        """保存批边界状态与所属网表的指纹。"""
+        if 'checkpoint' not in self._api:
+            raise ValueError('本地回放库缺少检查点接口')
+        export = self._api['checkpoint']
+        size = export(self._handle, None, 0)
+        if not size:
+            raise ValueError('回放尚未到达有效的批边界')
+        buffer = (c_uint8 * size)()
+        if export(self._handle, buffer, size) != size:
+            raise ValueError('检查点长度发生变化')
+        payload = bytes(buffer)
+        return self._layout + sha256(payload).digest() + payload
+
+    def restore(self, data: bytes) -> int:
+        """在尚未运行的同一网表中恢复完整批边界。"""
+        if 'restore' not in self._api:
+            raise ValueError('本地回放库缺少检查点接口')
+        layout, checksum, payload = data[:32], data[32:64], data[64:]
+        if layout != self._layout or checksum != sha256(payload).digest():
+            raise ValueError('检查点校验失败或网表不匹配')
+        tick = self._api['restore'](self._handle, payload, len(payload))
+        if tick < 0:
+            raise ValueError('无法恢复检查点')
+        return tick
 
     def _encode(self, signal):
         try:
