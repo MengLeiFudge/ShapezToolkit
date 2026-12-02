@@ -869,3 +869,13 @@ end TMAM
 #print axioms TMAM.stripEndRepair_preserves_interval
 #print axioms TMAM.mixedTopStrip_make
 #print axioms TMAM.strip_mixed_top_counterexample
+#print axioms TMAM.strip_make_window_mask
+#print axioms TMAM.strip_make_tight_single
+#print axioms TMAM.strip_make_pinned_core
+#print axioms TMAM.strip_make_single_col
+#print axioms TMAM.strip_make_merge_at
+#print axioms TMAM.strip_make_peel_step
+#print axioms TMAM.strip_add_ordinary_pillars
+#print axioms TMAM.fixed_window_inadequate_of_end_repairs
+#print axioms TMAM.strip_make_peel_left
+#print axioms TMAM.strip_make_peel_right

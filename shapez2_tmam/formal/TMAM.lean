@@ -16,4 +16,5 @@ import TMAM.SixFourHalf
 import TMAM.SixFourHalfEquiv
 import TMAM.SixFourStrip
 import TMAM.SixFourStripConstruction
+import TMAM.SixFourStripPeel
 import TMAM.SixFourSolver
