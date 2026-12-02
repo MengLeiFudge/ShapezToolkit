@@ -135,6 +135,6 @@ everain 的 `8q8l` 目标稳定可制造，但每棵合法制造树都有某个�
 | L2e-2a（完成） | [02-13](../docs/proofs/02-four-quadrants.md#s02-13) 的 `HalfCB` 约化消去移动晶体并整理尾针。在保晶前像中，同一静止组下方的 `NN` 双格解释全部条件 E 失败，逆提升恢复双列 B。`spatialF_liftOrdinaryPair_of_empty_band` 也覆盖尚未结算的前态，接通 [02-12](../docs/proofs/02-four-quadrants.md#s02-12) 的同轴保留分支。两种切向的闭包给出 `four_half_make_iff_arb`、标签提升和左右普通支柱的 $S = B$。 |
 | L2e-2b（完成） | [02-14](../docs/proofs/02-four-quadrants.md#s02-14) 的半形判定在稳定的保晶尾部扩展下不变。`zeroPin_iff_minimalStart_arb` 给出任意高度的零尾针最小前缀充要条件。`solveFourArb_iff_spatialMake` 验证枚举前缀与有界前驱逆推的可靠性和完备性，并给出空间与标签制造性的 `Decidable`。 |
 | L2（完成） | 理论 II 的四、五层紧确尾针界，以及任意正高度四象限的半形判据、强制保晶前缀与制造性判定。推论 3.3 形式化为 $\mathcal{C}(4,H) = \mathcal{R}(4,H)$ 对应的求解等价。 |
-| L3a（进行中） | [理论 III](../docs/theory/zh/03-six-quadrants-4l.md) 的支撑闭包、尾部标准形、含地面晶体的零尾针结论、引理 1.1、引理 2.1、定理 2.1、根检查可靠性和定理 4.1 已证。命题 4.1 的修正判据已覆盖三列，`strip_four_sound` 证明任意正跨度的四条构造，辅助顶晶分支允许混合顶带。`fixed_window_inadequate` 完成推论 4.1。任意宽度必要性、统一一针上界和求解器完备性待证。 |
+| L3a（进行中） | [理论 III](../docs/theory/zh/03-six-quadrants-4l.md) 的支撑闭包、尾部标准形、含地面晶体的零尾针结论、引理 1.1、引理 2.1、定理 2.1、根检查可靠性和定理 4.1 已证。命题 4.1 的修正判据已覆盖三列，`strip_four_sound` 证明任意正跨度的四条构造，辅助顶晶分支允许混合顶带。`fixed_window_inadequate` 完成推论 4.1。[SixFourStripEquiv](TMAM/SixFourStripEquiv.lean) 排除了顶针输出中的任意宽度失效窗口，将交换回溯到一侧半切，并证明切割保留满列、顶带与左端含低晶时的低带。任意宽度必要性仍待证明切割与堆叠的失效窗口回溯。统一一针上界和求解器完备性待证。 |
 | L3 | 第 III、IV 篇 `6q4l`、`6q5l`。以三列释放、稳定与失稳两类起点及紧确尾针界为接口。 |
 | L4 | 第 V–VII 篇的任意象限与任意高度结果。包括单象限、奇数 $n=2k+1$ 不等分、精确上料商、半切及联合闭包，保留宽图失稳前驱。 |

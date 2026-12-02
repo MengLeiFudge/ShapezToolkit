@@ -903,3 +903,14 @@ end TMAM
 #print axioms TMAM.stripEndRepair_left_make
 #print axioms TMAM.stripEndRepair_make
 #print axioms TMAM.fixed_window_inadequate
+#print axioms TMAM.strip_wall_forces_low_origin
+#print axioms TMAM.strip_top_band_fixed
+#print axioms TMAM.strip_low_band_fixed_of_left_crystal
+#print axioms TMAM.failedStripWindow_no_pin
+#print axioms TMAM.failedStripWindow_swap_origin
+#print axioms TMAM.strip_cut_keeps_full_column
+#print axioms TMAM.failedStripWindow_cut_keeps_top_band
+#print axioms TMAM.failedStripWindow_cut_keeps_low_band_of_left_crystal
+#print axioms TMAM.spatialMake_avoids_failedStripWindow_of_reverse
+#print axioms TMAM.strip_four_make_iff_of_window_exclusion
+#print axioms TMAM.strip_four_make_iff_labeled_of_window_exclusion
