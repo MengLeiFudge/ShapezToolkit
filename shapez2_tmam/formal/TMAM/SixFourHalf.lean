@@ -1,4 +1,5 @@
 import TMAM.SixFourClosure
+import TMAM.HalfFourArb
 
 /-!
 # 六象限四层的半形判据核心（理论 III）
@@ -1051,5 +1052,520 @@ theorem peelHang6_distinct_rows (x : Skeleton sixFour) {a b : Nat}
     rw [row] at aFoot
     exact bLive aFoot
   omega
+
+/-! ## 单侧失败的参考间隙几何 -/
+
+/-- 单侧剥离失败在规则 A 下的参考间隙几何：中列存在悬挂格，其正下方为参考间隙底端的空位，
+同行右列不接线；该悬挂格本身是普通格，或由更下方的普通格隔着全空区段作下挡。 -/
+theorem peelLeftPass_failure_reference_gap (x : Skeleton sixFour) (good : A x)
+    (failed : peelLeftPass x = false) :
+    ∃ (z : Nat) (hz : z < 4), 0 < z ∧ x ⟨z, hz⟩ 1 ≠ .empty ∧
+      x ⟨z - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) hz⟩ 1 = .empty ∧
+      (x ⟨z, hz⟩ 2 = .empty ∨ x ⟨z, hz⟩ 2 = .P) ∧
+      (x ⟨z, hz⟩ 1 = .N ∨
+        ∃ (t : Nat) (ht : t < z), x ⟨t, Nat.lt_trans ht hz⟩ 1 = .N ∧
+          ∀ (s : Nat) (_low : t < s) (high : s < z),
+            x ⟨s, Nat.lt_trans high hz⟩ 1 = .empty) := by
+  obtain ⟨z, hz, pos, noPin, live, foot, apart⟩ := peelLeftPass_failure_hangs x failed
+  refine ⟨z, hz, pos, live, foot, apart, ?_⟩
+  rcases peelHang6_lower x good hz pos noPin live foot with ordinary | ⟨t, ht, lower, gap⟩
+  · exact Or.inl ordinary
+  · exact Or.inr ⟨t, ht, lower, gap⟩
+
+/-- 两条剥离分支都失败时，`acceptsHalf6` 的通过条件必落在某个方向的失败域分支上。 -/
+theorem acceptsHalf6_bilateral_branch (x : Skeleton sixFour) (accepted : acceptsHalf6 x = true)
+    (failed : peelB x = false) :
+    (bilateralFailure6 x && bilateralB x) = true ∨
+      (bilateralFailure6 (mirror6 x) && bilateralB (mirror6 x)) = true := by
+  obtain ⟨-, -, branches⟩ := (acceptsHalf6_iff x).mp accepted
+  rcases branches with pass | rest
+  · rw [pass] at failed
+    cases failed
+  · exact rest
+
+private theorem peelLeftRaw_keeps {x : Skeleton sixFour} (p : Site 6)
+    (side : p.q = 1 ∨ p.q = 2) : peelLeftRaw x p = Grid.raw .empty x p := by
+  cases p with
+  | mk z q =>
+    change q = 1 ∨ q = 2 at side
+    unfold peelLeftRaw Grid.raw
+    split <;> simp [side]
+
+/-- A failed left peel of a stable grid has a non-pin contact in the removed column. -/
+theorem peelLeft_group_has_contact (x : Skeleton sixFour) (stable : Stable x)
+    {g : Group 6} {z : Nat} (hg : g ∈ adhesionGroups (peelLeftRaw x) 4)
+    (base : (⟨z,1⟩ : Site 6) ∈ g) (pos : 0 < z)
+    (bottom : peelLeftRaw x ⟨z-1,1⟩ = .empty)
+    (only : ∀ v ∈ g, v.q = 1 ∧ z ≤ v.z) :
+    ∃ v ∈ g, nonPin6 (Grid.raw .empty x ⟨v.z,0⟩) = true := by
+  let raw := Grid.raw Role.empty x
+  let masked := peelLeftRaw x
+  let start : Site 6 := ⟨z,1⟩
+  have survives (p : Site 6) (keep : p.q = 1 ∨ p.q = 2) : masked p = raw p := peelLeftRaw_keeps p keep
+  have baseLive : start ∈ occupied raw 4 := by
+    obtain ⟨bounded, live⟩ := (occupied_iff _ _ _).mp (adhesionGroups_occupied masked 4 hg base)
+    exact (occupied_iff _ _ _).mpr ⟨bounded, by rwa [survives start (Or.inl rfl)] at live⟩
+  obtain ⟨h, hh, startH⟩ := adhesionGroups_cover raw 4 baseLive
+  apply Classical.byContradiction
+  intro absent
+  have extend (a b : Site 6) (aLive : a ∈ occupied raw 4) (bIn : b ∈ g)
+      (edge : connected raw a b = true) : a ∈ g := by
+    have bCol := (only b bIn).1
+    have aCol : a.q = 1 ∨ a.q = 2 := by
+      have near (q : Fin 6) : ringAdjacent q 1 = true → q = 0 ∨ q = 2 := by
+        revert q
+        decide +kernel
+      have type := edge
+      simp only [connected, Bool.or_eq_true_iff, Bool.and_eq_true_iff] at type
+      rcases type with vertical | horizontal
+      · exact Or.inl ((beq_iff_eq.mp vertical.1.2).trans bCol)
+      · rcases near a.q (by simpa only [bCol] using horizontal.2) with left | right
+        · have live := bne_iff_ne.mp horizontal.1.1.1.1.1
+          have notPin := bne_iff_ne.mp horizontal.1.1.1.2
+          have atRow := beq_iff_eq.mp horizontal.1.2
+          have aeq : a = ⟨b.z,0⟩ := by
+            cases a
+            rw [Site.mk.injEq]
+            exact ⟨atRow, left⟩
+          have role : nonPin6 (raw a) = true := by
+            cases mat : raw a with
+            | empty => exact (live mat).elim
+            | P => exact (notPin mat).elim
+            | C | N => rfl
+          exact (absent ⟨b, bIn, aeq ▸ role⟩).elim
+        · exact Or.inr right
+    have ha : a ∈ occupied masked 4 := by
+      obtain ⟨fit, live⟩ := (occupied_iff _ _ _).mp aLive
+      exact (occupied_iff _ _ _).mpr ⟨fit, by rwa [survives a aCol]⟩
+    have bond : connected masked a b = true := by
+      simpa only [connected, survives a aCol, survives b (Or.inl bCol)] using edge
+    exact adhesionGroups_closed masked 4 hg bIn
+      (.step ha bond (.seed (adhesionGroups_occupied masked 4 hg bIn) (by simp)))
+  have included (p : Site 6) (hp : p ∈ h) : p ∈ g := by
+    have path := adhesionGroups_connectedIn raw 4 hh hp startH
+    unfold ConnectedIn at path
+    clear hp
+    induction path with
+    | seed _ eq => exact (of_decide_eq_true eq).symm ▸ base
+    | step live edge _ ih => exact extend _ _ live ih edge
+  have fixed := stationaryGroups_of_stable x stable h hh
+  rcases stationaryGroups_supported (adhesionGroups raw 4) fixed with ground | ⟨below, hb, ne, support⟩
+  · obtain ⟨a, ha, low⟩ := List.any_eq_true.mp ground
+    have level := beq_iff_eq.mp low
+    have min := (only a (included a ha)).2
+    omega
+  · obtain ⟨a, ha, pair⟩ := List.any_eq_true.mp support
+    obtain ⟨b, hbMem, called⟩ := List.any_eq_true.mp pair
+    obtain ⟨same, above⟩ := Bool.and_eq_true_iff.mp called
+    have row := beq_iff_eq.mp above
+    obtain ⟨aCol, min⟩ := only a (included a ha)
+    have col : b.q = 1 := (beq_iff_eq.mp same).symm.trans aCol
+    by_cases eq : a.z = z
+    · have blank : raw b = .empty := by
+        have br : b.z = z - 1 := by omega
+        have beq : b = ⟨z-1,1⟩ := by
+          cases b
+          rw [Site.mk.injEq]
+          exact ⟨br, col⟩
+        rw [beq]
+        exact (survives _ (Or.inl rfl)).symm.trans bottom
+      exact ((occupied_iff _ _ _).mp (adhesionGroups_occupied raw 4 (stationaryGroups_subset _ hb) hbMem)).2 blank
+    · obtain ⟨q, foot, _, _, _⟩ := adhesionGroup_crosses_level raw 4 b.z hh startH ha
+        (by change z ≤ b.z; omega) (by omega)
+      have qCol : q = 1 := (only _ (included _ foot)).1
+      subst q
+      have beq : b = ⟨b.z,1⟩ := by cases b; rw [Site.mk.injEq]; exact ⟨rfl, col⟩
+      exact ne (adhesionGroups_eq_of_shared raw 4 hh (stationaryGroups_subset _ hb) (beq.symm ▸ foot) hbMem)
+
+private theorem mirror_peel_middle (x : Skeleton sixFour) (z : Nat) :
+    peelLeftRaw (mirror6 x) ⟨z,1⟩ = peelLeftRaw x ⟨z,1⟩ := by
+  by_cases hz : z < 4
+  · rw [peelLeftRaw_one hz, peelLeftRaw_one hz, mirror6_col_one x hz]
+  · simp [peelLeftRaw, Grid.raw, hz]
+
+private theorem common_bottom_group_in_mirror (x : Skeleton sixFour) {g h : Group 6} {z : Nat}
+    (hg : g ∈ adhesionGroups (peelLeftRaw x) 4)
+    (hh : h ∈ adhesionGroups (peelLeftRaw (mirror6 x)) 4)
+    (lowG : (⟨z,1⟩ : Site 6) ∈ g) (lowH : (⟨z,1⟩ : Site 6) ∈ h)
+    (only : ∀ p ∈ g, p.q = 1 ∧ z ≤ p.z) : ∀ p ∈ g, p ∈ h := by
+  let raw := peelLeftRaw x
+  let reflected := peelLeftRaw (mirror6 x)
+  have member (w : Nat) (low : z ≤ w) (hgW : (⟨w,1⟩ : Site 6) ∈ g) : (⟨w,1⟩ : Site 6) ∈ h := by
+    induction w using Nat.strongRecOn with
+    | ind w previous =>
+      by_cases eq : w = z
+      · subst w; exact lowH
+      · have gap : w - 1 + 1 = w := by omega
+        obtain ⟨q, before, _, foot, head⟩ := adhesionGroup_crosses_level raw 4 (w - 1) hg lowG hgW
+          (by change z ≤ w - 1; omega) (by change w - 1 < w; omega)
+        have col : q = 1 := (only _ before).1
+        subst q
+        have i := previous (w-1) (by omega) (by omega) before
+        rw [gap] at head
+        have foot' : reflected ⟨w-1,1⟩ = .C := (mirror_peel_middle x (w-1)).trans foot
+        have head' : reflected ⟨w,1⟩ = .C := (mirror_peel_middle x w).trans head
+        have fit : w < 4 := ((occupied_iff _ _ _).mp (adhesionGroups_occupied raw 4 hg hgW)).1
+        have site : (⟨w,1⟩ : Site 6) ∈ occupied reflected 4 :=
+          (occupied_iff _ _ _).mpr ⟨fit, by simp [head']⟩
+        have bond : connected reflected ⟨w,1⟩ ⟨w-1,1⟩ = true := by simp [connected, foot', head', gap]
+        exact adhesionGroups_closed reflected 4 hh i
+          (.step site bond (.seed (adhesionGroups_occupied reflected 4 hh i) (by simp)))
+  rintro ⟨w,q⟩ hp
+  obtain ⟨col, min⟩ := only _ hp
+  change q = 1 at col
+  subst q
+  exact member w min hp
+
+/-- In a stable grid, the failures of the two peels have distinct bottom rows. -/
+theorem peelB_failure_distinct_bottoms (x : Skeleton sixFour) (stable : Stable x)
+    (failed : peelB x = false) :
+    ∃ z w : Nat, ((z = 1 ∧ w = 3) ∨ (z = 3 ∧ w = 1)) ∧
+      (∃ g ∈ adhesionGroups (peelLeftRaw x) 4, (⟨z,1⟩ : Site 6) ∈ g ∧
+        peelLeftRaw x ⟨z-1,1⟩ = .empty ∧ ∀ p ∈ g, p.q = 1 ∧ z ≤ p.z ∧ peelLeftRaw x p ≠ .P) ∧
+      (∃ h ∈ adhesionGroups (peelLeftRaw (mirror6 x)) 4, (⟨w,1⟩ : Site 6) ∈ h ∧
+        peelLeftRaw (mirror6 x) ⟨w-1,1⟩ = .empty ∧ ∀ p ∈ h, p.q = 1 ∧ w ≤ p.z ∧ peelLeftRaw (mirror6 x) p ≠ .P) := by
+  obtain ⟨left, right⟩ := peelB_failure x failed
+  obtain ⟨g, ⟨z,q⟩, hg, lowG, colG, fitG, posG, footG, onlyG⟩ := peelLeftPass_failure_structure x left
+  obtain ⟨h, ⟨w,r⟩, hh, lowH, colH, fitH, posH, footH, onlyH⟩ := peelLeftPass_failure_structure (mirror6 x) right
+  change q = 1 at colG
+  change r = 1 at colH
+  subst q
+  subst r
+  have eachG (p : Site 6) (hp : p ∈ g) : p.q = 1 ∧ z ≤ p.z :=
+    ⟨(onlyG p hp).1, (onlyG p hp).2.2.1⟩
+  have eachH (p : Site 6) (hp : p ∈ h) : p.q = 1 ∧ w ≤ p.z :=
+    ⟨(onlyH p hp).1, (onlyH p hp).2.2.1⟩
+  have ne : z ≠ w := by
+    intro same
+    subst w
+    obtain ⟨p,hp,contact⟩ := peelLeft_group_has_contact x stable hg lowG posG footG eachG
+    have inH := common_bottom_group_in_mirror x hg hh lowG lowH eachG p hp
+    have bound : p.z < 4 := ((occupied_iff _ _ _).mp (adhesionGroups_occupied _ _ hh inH)).1
+    have reads : peelLeftRaw (mirror6 x) ⟨p.z,2⟩ = Grid.raw .empty x ⟨p.z,0⟩ := by
+      rw [peelLeftRaw_two bound, mirror6_col_two x bound]
+      simp [Grid.raw, bound]
+    have vacant := (onlyH p inH).2.2.2.2.2
+    rw [reads] at vacant
+    rcases vacant with empty | pin
+    · rw [empty] at contact; cases contact
+    · rw [pin] at contact; cases contact
+  let raw := Grid.raw Role.empty x
+  have raw_read (z : Nat) : peelLeftRaw x ⟨z,1⟩ = raw ⟨z,1⟩ := peelLeftRaw_keeps _ (Or.inl rfl)
+  have mir_read (z : Nat) : peelLeftRaw (mirror6 x) ⟨z,1⟩ = raw ⟨z,1⟩ :=
+    (mirror_peel_middle _ _).trans (raw_read _)
+  have aliveG : raw ⟨z,1⟩ ≠ .empty := by rw [← raw_read]; exact (onlyG _ lowG).2.2.2.2.1
+  have aliveH : raw ⟨w,1⟩ ≠ .empty := by rw [← mir_read]; exact (onlyH _ lowH).2.2.2.2.1
+  exact ⟨z, w, peelHang6_distinct_rows x fitG fitH posG posH ne aliveG aliveH
+    ((raw_read _).symm.trans footG) ((mir_read _).symm.trans footH),
+    ⟨g,hg,lowG,footG,fun p hp => ⟨(eachG p hp).1, (eachG p hp).2, (onlyG p hp).2.2.2.1⟩⟩,
+    ⟨h,hh,lowH,footH,fun p hp => ⟨(eachH p hp).1, (eachH p hp).2, (onlyH p hp).2.2.2.1⟩⟩⟩
+
+private theorem half6_walk (x : Skeleton sixFour) (half : StandardHalf6 x) (stable : Stable x)
+    (rules : A x) {p : Site 6} (present : p ∈ occupied (Grid.raw .empty x) 4) :
+    Reaches (occupied (Grid.raw .empty x) 4) (supportWalk (Grid.raw .empty x))
+      (supportSeed (Grid.raw .empty x) true) p := by
+  have mask : sixCutMask x .front = x := by
+    funext z q
+    by_cases h : q.val < 3
+    · simp [sixCutMask, Side.keeps, h]
+    · simp [sixCutMask, Side.keeps, h, half.2 z q (by omega)]
+  have keep (p : Site 6) (crystal : Grid.raw .empty x p = .C) : Side.front.keeps p.q = true := by
+    cases p with
+    | mk z q =>
+      by_cases hz : z < 4
+      · by_cases hq : q.val < 3
+        · simp [Side.keeps, hq]
+        · simp [Grid.raw, hz, half.2 ⟨z,hz⟩ q (by omega)] at crystal
+      · simp [Grid.raw, hz] at crystal
+  have step := sixFour_cut_K x rules .front
+  rw [sixFour_cut_stable_mask x .front keep (by rwa [mask]), mask] at step
+  exact controllable_walk_in x step _ 4 (fun _ h => ⟨h,rfl⟩) present
+
+private theorem walk_trapped {raw : Raw 6 Role} (inside : Site 6 → Prop)
+    (closed : ∀ p ∈ occupied raw 4, ∀ q ∈ occupied raw 4,
+      supportWalk raw p q = true → inside p → inside q)
+    (noSeed : ∀ p ∈ occupied raw 4, inside p → supportSeed raw true p ≠ true)
+    {p : Site 6} (path : Reaches (occupied raw 4) (supportWalk raw) (supportSeed raw true) p)
+    (inRegion : inside p) : False := by
+  induction path with
+  | seed live seed => exact noSeed _ live inRegion seed
+  | step live edge tail ih => exact ih (closed _ live _ (reaches_domain tail) edge inRegion)
+
+private theorem supportWalk_geometry (raw : Raw 6 Role) (a b : Site 6)
+    (edge : supportWalk raw a b = true) :
+    (a.q = b.q ∧ ((a.z + 1 = b.z ∧ raw a = .C) ∨ b.z + 1 = a.z)) ∨
+      (a.z = b.z ∧ ringAdjacent a.q b.q = true ∧ raw a ≠ .P ∧ raw b ≠ .P) := by
+  simp only [supportWalk, connected, lowerStep, Bool.or_eq_true_iff, Bool.and_eq_true_iff,
+    beq_iff_eq, bne_iff_ne] at edge
+  rcases edge with (vertical | horizontal) | down
+  · exact Or.inl ⟨vertical.1.2, vertical.2.imp_left (fun h => ⟨h,vertical.1.1.1⟩)⟩
+  · exact Or.inr ⟨horizontal.1.2, horizontal.2, horizontal.1.1.1.2, horizontal.1.1.2⟩
+  · exact Or.inl ⟨down.1, Or.inr down.2.symm⟩
+
+private theorem half6_no_back_cell (x : Skeleton sixFour) (half : StandardHalf6 x)
+    (p : Site 6) (hp : p ∈ occupied (Grid.raw .empty x) 4) : p.q.val < 3 := by
+  obtain ⟨fit,live⟩ := (occupied_iff _ _ _).mp hp
+  apply Nat.lt_of_not_ge
+  intro absent
+  exact live (by simp [Grid.raw, fit, half.2 ⟨p.z,fit⟩ p.q absent])
+
+private theorem upper_peel_has_stop (x : Skeleton sixFour) (half : StandardHalf6 x)
+    (stable : Stable x) (rules : A x) (middleTop : x 3 1 ≠ .empty) (topNonPin : x 3 1 ≠ .P)
+    (middleGap : x 2 1 = .empty) (leftTop : x 3 0 = .empty ∨ x 3 0 = .P)
+    (rightTop : x 3 2 ≠ .P) (low : Nat) (bounds : low = 2 ∨ low = 3)
+    (noStop : x ⟨low-1, by change low - 1 < 4; omega⟩ 2 = .empty) : False := by
+  let raw := Grid.raw Role.empty x
+  let region (p : Site 6) := low ≤ p.z ∧ (p.q = 1 ∨ p.q = 2)
+  have height (p : Site 6) (hp : p ∈ occupied raw 4) : p.z < 4 := ((occupied_iff _ _ _).mp hp).1
+  have live (p : Site 6) (hp : p ∈ occupied raw 4) : raw p ≠ .empty := ((occupied_iff _ _ _).mp hp).2
+  have read (z : Fin 4) (q : Fin 6) : raw ⟨z.val,q⟩ = x z q := by simp [raw, Grid.raw, z.isLt]
+  have gap : raw ⟨2,1⟩ = .empty := middleGap
+  have left : raw ⟨3,0⟩ = .empty ∨ raw ⟨3,0⟩ = .P := leftTop
+  have closed (a : Site 6) (ha : a ∈ occupied raw 4) (b : Site 6) (hb : b ∈ occupied raw 4)
+      (edge : supportWalk raw a b = true) (ar : region a) : region b := by
+    obtain ⟨az,ac⟩ := ar
+    have af := height a ha
+    have bf := height b hb
+    rcases supportWalk_geometry raw a b edge with ⟨col, row⟩ | ⟨row, near, _, bn⟩
+    · refine ⟨?_, col ▸ ac⟩
+      apply Nat.le_of_not_gt
+      intro below
+      have step := row.imp_left And.left
+      have br : b.z = low-1 := by omega
+      rcases ac with middle | right
+      · have ar3 : a.z = 3 := by
+          have notTwo : a.z ≠ 2 := by
+            intro eq
+            have ap : a = ⟨2,1⟩ := by cases a; rw [Site.mk.injEq]; exact ⟨eq,middle⟩
+            exact live a ha (ap ▸ gap)
+          omega
+        have bp : b = ⟨2,1⟩ := by
+          have at2 : b.z = 2 := by omega
+          cases b
+          rw [Site.mk.injEq]
+          exact ⟨at2,col.symm.trans middle⟩
+        exact live b hb (bp ▸ gap)
+      · have rq : b.q = 2 := col.symm.trans right
+        have bp : b = ⟨low-1,2⟩ := by cases b; rw [Site.mk.injEq]; exact ⟨br,rq⟩
+        have blank : raw ⟨low-1,2⟩ = .empty := (read ⟨low-1,by omega⟩ 2).trans noStop
+        exact live b hb (bp ▸ blank)
+    · refine ⟨by omega, ?_⟩
+      have front := half6_no_back_cell x half b hb
+      have neighbors : ∀ (p q : Fin 6), (p = 1 ∨ p = 2) → q.val < 3 →
+          ringAdjacent p q = true → q = 0 ∨ q = 1 ∨ q = 2 := by decide +kernel
+      rcases neighbors a.q b.q ac front near with outside | side
+      · have middle : a.q = 1 := by
+          have no : ringAdjacent (2 : Fin 6) (0 : Fin 6) = false := by decide
+          rcases ac with left | right
+          · exact left
+          · rw [right, outside, no] at near; contradiction
+        have ar3 : a.z = 3 := by
+          have notTwo : a.z ≠ 2 := by
+            intro eq
+            have ap : a = ⟨2,1⟩ := by cases a; rw [Site.mk.injEq]; exact ⟨eq,middle⟩
+            exact live a ha (ap ▸ gap)
+          omega
+        have b3 : b.z = 3 := row.symm.trans ar3
+        have bp : b = ⟨3,0⟩ := by cases b; rw [Site.mk.injEq]; exact ⟨b3,outside⟩
+        rcases left with empty | pin
+        · exact (live b hb (bp ▸ empty)).elim
+        · exact (bn (bp ▸ pin)).elim
+      · exact side
+  have forbidden (p : Site 6) (hp : p ∈ occupied raw 4) (pr : region p) : supportSeed raw true p ≠ true := by
+    obtain ⟨pz,pq⟩ := pr
+    have nz : p.z ≠ 0 := by omega
+    have fit := height p hp
+    intro seed
+    have pin : raw p = .P := by simpa [supportSeed, nz] using seed
+    rcases pq with mid | right
+    · have at3 : p.z = 3 := by
+        have notTwo : p.z ≠ 2 := by
+          intro eq
+          have pp : p = ⟨2,1⟩ := by cases p; rw [Site.mk.injEq]; exact ⟨eq,mid⟩
+          exact live p hp (pp ▸ gap)
+        omega
+      have pp : p = ⟨3,1⟩ := by cases p; rw [Site.mk.injEq]; exact ⟨at3,mid⟩
+      rw [pp] at pin
+      exact topNonPin pin
+    · have at3 : p.z ≠ 3 := by
+        intro eq
+        have pp : p = ⟨3,2⟩ := by cases p; rw [Site.mk.injEq]; exact ⟨eq,right⟩
+        rw [pp] at pin
+        exact rightTop pin
+      have bz : p.z = low := by omega
+      have pp : p = ⟨low,2⟩ := by cases p; rw [Site.mk.injEq]; exact ⟨bz,right⟩
+      have blank : raw ⟨low-1,2⟩ = .empty := (read ⟨low-1,by omega⟩ 2).trans noStop
+      have pins := (admissible_iff_column_rules x).mp rules |>.1
+      have checked := List.all_eq_true.mp pins p hp
+      change (raw p != .P || p.z == 0 || raw {p with z := p.z-1} != .empty) = true at checked
+      rw [pp] at pin checked
+      simp [pin, show low ≠ 0 by omega, blank] at checked
+  have present : (⟨3,1⟩ : Site 6) ∈ occupied raw 4 :=
+    (occupied_iff _ _ _).mpr ⟨by change 3 < 4; decide, middleTop⟩
+  exact walk_trapped region closed forbidden (half6_walk x half stable rules present) ⟨by change low ≤ 3; omega, Or.inl rfl⟩
+
+private theorem lower_peel_has_stop (x : Skeleton sixFour) (half : StandardHalf6 x)
+    (stable : Stable x) (rules : A x) (middle : x 1 1 = .N) (gap : x 0 1 = .empty)
+    (left : x 1 0 = .N ∨ x 1 0 = .C) (right : x 1 2 = .empty ∨ x 1 2 = .P) : x 0 0 ≠ .empty := by
+  intro blank
+  rcases left with ordinary | crystal
+  · let raw := Grid.raw Role.empty x
+    let region (p : Site 6) := p.z = 1 ∧ (p.q = 0 ∨ p.q = 1)
+    have role (p : Site 6) (hp : region p) : raw p = .N := by
+      obtain ⟨row,col⟩ := hp
+      cases p with
+      | mk z q =>
+        change z = 1 at row
+        subst z
+        rcases col with left | mid
+        · change q = 0 at left; subst q; exact ordinary
+        · change q = 1 at mid; subst q; exact middle
+    have closed (a : Site 6) (ha : a ∈ occupied raw 4) (b : Site 6) (hb : b ∈ occupied raw 4)
+        (edge : supportWalk raw a b = true) (ar : region a) : region b := by
+      have bl := ((occupied_iff _ _ _).mp hb).2
+      rcases supportWalk_geometry raw a b edge with ⟨col, step⟩ | ⟨row, _, _, bn⟩
+      · rcases step with ⟨_, c⟩ | down
+        · rw [role a ar] at c
+          cases c
+        · have at0 : b.z = 0 := by have := ar.1; omega
+          have whereB := col ▸ ar.2
+          cases b with
+          | mk z q =>
+            change z = 0 at at0
+            subst z
+            rcases whereB with b0 | b1
+            · change q = 0 at b0; subst q; exact (bl blank).elim
+            · change q = 1 at b1; subst q; exact (bl gap).elim
+      · have height : b.z = 1 := row.symm.trans ar.1
+        refine ⟨height, ?_⟩
+        have fin := half6_no_back_cell x half b hb
+        have cols : ∀ q : Fin 6, q.val < 3 → q = 0 ∨ q = 1 ∨ q = 2 := by decide +kernel
+        rcases cols b.q fin with b0 | b1 | b2
+        · exact Or.inl b0
+        · exact Or.inr b1
+        · have bp : b = ⟨1,2⟩ := by cases b; rw [Site.mk.injEq]; exact ⟨height,b2⟩
+          rw [bp] at bl bn
+          rcases right with gone | pin
+          · exact (bl gone).elim
+          · exact (bn pin).elim
+    have present : (⟨1,1⟩ : Site 6) ∈ occupied raw 4 :=
+      (occupied_iff _ _ _).mpr ⟨by change 1 < 4; decide, fun h => Role.noConfusion (middle.symm.trans h)⟩
+    exact walk_trapped region closed (fun a _ h => by simp [supportSeed,h.1,role a h])
+      (half6_walk x half stable rules present) ⟨rfl,Or.inr rfl⟩
+  · obtain ⟨t, ht, foot, _⟩ := ((admissible_iff_column_rules x).mp rules).2.2.1
+      1 (by decide) 0 crystal (by decide) blank
+    have zero : t = 0 := by omega
+    subst t
+    have impossible : x 0 0 = .N := foot
+    rw [blank] at impossible
+    cases impossible
+
+private theorem peeled_neighbor_nonbond (x : Skeleton sixFour) {g : Group 6} {z : Nat}
+    (hg : g ∈ adhesionGroups (peelLeftRaw x) 4) (base : (⟨z,1⟩ : Site 6) ∈ g)
+    (only : ∀ p ∈ g, p.q = 1) (hz : z < 4) (nonPin : x ⟨z,hz⟩ 1 ≠ .P) :
+    x ⟨z,hz⟩ 2 = .empty ∨ x ⟨z,hz⟩ 2 = .P := by
+  let raw := peelLeftRaw x
+  have present := adhesionGroups_occupied raw 4 hg base
+  have live := ((occupied_iff _ _ _).mp present).2
+  have normal : raw ⟨z,1⟩ ≠ .P := fun h => nonPin ((peelLeftRaw_one (x := x) hz).symm.trans h)
+  by_cases empty : x ⟨z,hz⟩ 2 = .empty
+  · exact Or.inl empty
+  by_cases needle : x ⟨z,hz⟩ 2 = .P
+  · exact Or.inr needle
+  have other : raw ⟨z,2⟩ ≠ .empty := fun h => empty ((peelLeftRaw_two (x := x) hz).symm.trans h)
+  have notNeedle : raw ⟨z,2⟩ ≠ .P := fun h => needle ((peelLeftRaw_two (x := x) hz).symm.trans h)
+  have adjacent : ringAdjacent (2 : Fin 6) 1 = true := by decide
+  have edge : connected raw ⟨z,2⟩ ⟨z,1⟩ = true := by simp [connected, adjacent, other, live, normal, notNeedle]
+  have joined := adhesionGroups_closed raw 4 hg base
+    (.step ((occupied_iff _ _ _).mpr ⟨hz,other⟩) edge (.seed present (by simp)))
+  have impossible : (2 : Fin 6) = 1 := only _ joined
+  exact (by decide : (2 : Fin 6) ≠ 1) impossible |>.elim
+
+private theorem bilateral_oriented (x : Skeleton sixFour) (half : StandardHalf6 x)
+    (stable : Stable x) (rules : A x)
+    (low : ∃ g ∈ adhesionGroups (peelLeftRaw x) 4, (⟨1,1⟩ : Site 6) ∈ g ∧
+      peelLeftRaw x ⟨1-1,1⟩ = .empty ∧ ∀ p ∈ g, p.q = 1 ∧ 1 ≤ p.z ∧ peelLeftRaw x p ≠ .P)
+    (high : ∃ h ∈ adhesionGroups (peelLeftRaw (mirror6 x)) 4, (⟨3,1⟩ : Site 6) ∈ h ∧
+      peelLeftRaw (mirror6 x) ⟨3-1,1⟩ = .empty ∧ ∀ p ∈ h, p.q = 1 ∧ 3 ≤ p.z ∧ peelLeftRaw (mirror6 x) p ≠ .P) : bilateralFailure6 x = true := by
+  obtain ⟨g,hg,base,foot,all⟩ := low
+  obtain ⟨h,hh,top,below,each⟩ := high
+  have bottomBlank : x 0 1 = .empty := (peelLeftRaw_one (x := x) (z := 0) (by decide)).symm.trans foot
+  have midBlank : x 2 1 = .empty := (peelLeftRaw_one (x := mirror6 x) (z := 2) (by decide)).symm.trans below
+    |> fun eq => (mirror6_col_one x (by decide : 2 < 4)).symm.trans eq
+  obtain ⟨midN,single⟩ := peelLeftPass_row_one_singleton x rules g hg base bottomBlank all
+  have lowNonPin : x 1 1 ≠ .P := by rw [midN]; decide
+  have rightLow := peeled_neighbor_nonbond x hg base (fun p hp => (all p hp).1) (by decide) lowNonPin
+  obtain ⟨p,hp,contact⟩ := peelLeft_group_has_contact x stable hg base (by decide) foot
+    (fun q hq => ⟨(all q hq).1, (all q hq).2.1⟩)
+  have eq := single p hp
+  rw [eq] at contact
+  have lowSide : nonPin6 (x 1 0) = true := contact
+  have leftBase := lower_peel_has_stop x half stable rules midN bottomBlank (nonPin6_true_cases _ lowSide) rightLow
+  have topRole : peelLeftRaw (mirror6 x) ⟨3,1⟩ = x 3 1 :=
+    (peelLeftRaw_one (x := mirror6 x) (by decide)).trans (mirror6_col_one x (by decide))
+  have topLive := ((occupied_iff _ _ _).mp (adhesionGroups_occupied _ _ hh top)).2
+  have topNonPin := (each _ top).2.2
+  rw [topRole] at topLive topNonPin
+  have topNonPinMirror : mirror6 x 3 1 ≠ .P := fun e => topNonPin ((mirror6_col_one x (by decide)).symm.trans e)
+  have leftTop := peeled_neighbor_nonbond (mirror6 x) hh top (fun p hp => (each p hp).1) (by decide) topNonPinMirror
+  rw [mirror6_col_two x (by decide : 3 < 4)] at leftTop
+  have mirrorStable : Stable (mirror6 x) := by
+    unfold Stable at *
+    rw [spatialF_mirror, stable]
+  obtain ⟨s,hs,touch⟩ := peelLeft_group_has_contact (mirror6 x) mirrorStable hh top (by decide) below
+    (fun q hq => ⟨(each q hq).1, (each q hq).2.1⟩)
+  have fit : s.z < 4 := ((occupied_iff _ _ _).mp (adhesionGroups_occupied _ _ hh hs)).1
+  have atTop : s.z = 3 := by have := (each s hs).2.1; omega
+  rw [atTop] at touch
+  have rightHigh : nonPin6 (x 3 2) = true := by
+    have read : Grid.raw .empty (mirror6 x) ⟨3,0⟩ = x 3 2 := by
+      have flip : mirrorCol6 (0 : Fin 6) = 2 := by decide
+      change mirror6 x 3 0 = _
+      unfold mirror6
+      rw [flip]
+    rwa [read] at touch
+  have rightNoPin : x 3 2 ≠ .P := by
+    rcases nonPin6_true_cases _ rightHigh with n | c
+    · rw [n]; decide
+    · rw [c]; decide
+  have rightPad : x 2 2 ≠ .empty := fun vacant =>
+    upper_peel_has_stop x half stable rules topLive topNonPin midBlank leftTop rightNoPin 3 (Or.inr rfl) vacant
+  have rightPin : x 1 2 = .P := rightLow.resolve_left (fun vacant =>
+    upper_peel_has_stop x half stable rules topLive topNonPin midBlank leftTop rightNoPin 2 (Or.inl rfl) vacant)
+  have rightBase : x 0 2 ≠ .empty := by
+    have pins := (admissible_iff_column_rules x).mp rules |>.1
+    have live : (⟨1,2⟩ : Site 6) ∈ occupied (Grid.raw .empty x) 4 := by
+      refine (occupied_iff _ _ _).mpr ⟨by decide, ?_⟩
+      change x 1 2 ≠ .empty
+      rw [rightPin]
+      decide
+    have stopped := List.all_eq_true.mp pins _ live
+    change (x 1 2 != .P || (1 : Nat) == 0 || x 0 2 != .empty) = true at stopped
+    simpa [rightPin] using stopped
+  have middleHigh : nonPin6 (x 3 1) = true := by
+    cases role : x 3 1 with
+    | empty => exact (topLive role).elim
+    | P => exact (topNonPin role).elim
+    | N | C => rfl
+  have topLeft : (x 3 0 == .empty || x 3 0 == .P) = true :=
+    Bool.or_eq_true_iff.mpr (leftTop.imp beq_iff_eq.mpr beq_iff_eq.mpr)
+  simp [bilateralFailure6, bottomBlank, midN, midBlank, middleHigh, leftBase,
+    lowSide, topLeft, rightBase, rightPin, rightPad, rightHigh]
+
+/-- Bilateral peel failure implies the oriented four-layer failure pattern up to reflection. -/
+theorem bilateral_failure_shape (x : Skeleton sixFour) (half : StandardHalf6 x)
+    (stable : Stable x) (rules : A x) (failed : peelB x = false) :
+    bilateralFailure6 x = true ∨ bilateralFailure6 (mirror6 x) = true := by
+  obtain ⟨z,w,rows,low,high⟩ := peelB_failure_distinct_bottoms x stable failed
+  rcases rows with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
+  · exact Or.inl (bilateral_oriented x half stable rules low high)
+  · have steady : Stable (mirror6 x) := by
+      unfold Stable at *
+      rw [spatialF_mirror, stable]
+    have good : A (mirror6 x) := (admissibleHalf6_iff _).mp (by
+      rw [admissibleHalf6_mirror]
+      exact (admissibleHalf6_iff _).mpr rules)
+    exact Or.inr (bilateral_oriented (mirror6 x) (standardHalf6_mirror x half) steady good high
+      (by simpa only [mirror6_twice] using low))
 
 end TMAM

@@ -800,3 +800,8 @@ end TMAM
 #print axioms TMAM.sixFour_make_merge_at
 #print axioms TMAM.sixFour_make_stable_window
 #print axioms TMAM.peelHang6_distinct_rows
+#print axioms TMAM.peelLeftPass_failure_reference_gap
+#print axioms TMAM.acceptsHalf6_bilateral_branch
+#print axioms TMAM.peelLeft_group_has_contact
+#print axioms TMAM.peelB_failure_distinct_bottoms
+#print axioms TMAM.bilateral_failure_shape
