@@ -944,3 +944,17 @@ end TMAM
 #print axioms TMAM.six_4l_tail_pin_exact_of_two_reduce
 #print axioms TMAM.solveSixFour_iff_of_two_reduce
 #print axioms TMAM.solveSixFour_make_iff_of_two_reduce
+#print axioms TMAM.acceptsHalf6_of_no_forbidden
+#print axioms TMAM.rootCheck6_of_seam_halves
+#print axioms TMAM.sixFour_two_trace
+#print axioms TMAM.sixFour_twoTrace_top_crystal
+#print axioms TMAM.sixFour_pinDeletes_horizontal
+#print axioms TMAM.sixFour_twoTrace_neighbor_crystals_undeleted
+#print axioms TMAM.sixFour_twoTrace_two_slots_columns
+#print axioms TMAM.sixFour_twoTrace_double_slot_rowOne
+#print axioms TMAM.sixFour_lowSlot_iff_stageDeletesLow
+#print axioms TMAM.sixFour_twoTrace_double_slot_geometry
+#print axioms TMAM.sixFour_twoTrace_replay_from_trimmed_first
+#print axioms TMAM.sixFour_twoTrace_double_slot_root
+#print axioms TMAM.sixFour_twoTrace_reduce_double_slot
+#print axioms TMAM.sixFourTwoReduce_of_oneSlot
