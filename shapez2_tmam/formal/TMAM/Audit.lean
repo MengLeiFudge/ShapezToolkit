@@ -855,3 +855,17 @@ end TMAM
 #print axioms TMAM.blindSpot_not_make
 #print axioms TMAM.eight_four_blind_spot
 #print axioms TMAM.fixed_window_inadequate_one
+#print axioms TMAM.strip_low_fixed_of_left_crystal
+#print axioms TMAM.strip_gap_swap_projection
+#print axioms TMAM.strip_pin_excludes_left_crystal
+#print axioms TMAM.strip_make_rectangular
+#print axioms TMAM.strip_cut_eq_stable_mask
+#print axioms TMAM.strip_make_stable_window
+#print axioms TMAM.strip_make_merge_stable
+#print axioms TMAM.stripHalf_grounded
+#print axioms TMAM.strip_ordinary_top_stackAppend
+#print axioms TMAM.strip_make_of_ordinary_top_prefix
+#print axioms TMAM.stripEndRepair_geometry
+#print axioms TMAM.stripEndRepair_preserves_interval
+#print axioms TMAM.mixedTopStrip_make
+#print axioms TMAM.strip_mixed_top_counterexample

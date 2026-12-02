@@ -627,9 +627,11 @@ private theorem strip_crystalFixed (k : Nat) (raw : Raw (stripConfig k).n Role) 
   subst s
   exact List.mem_flatten.mpr (settlement_crystal_group_fixed raw height pair role)
 
-/-- The low cells of an obstruction window already occupy their output sites before gravity. -/
-theorem badStripWindow_low_fixed (k start : Nat) (raw : Raw (stripConfig k).n Role) (height : Nat)
-    (window : BadStripWindow k (stripSettle k raw height) start) (i : Fin k) :
+private theorem strip_low_fixed_of_left_fixed (k start : Nat) (raw : Raw (stripConfig k).n Role) (height : Nat)
+    (leftFixed : (⟨1,stripTurn k start 0⟩ : Site (stripConfig k).n) ∈ stripFixed k raw height)
+    (ground : ∀ j, stripSettle k raw height 0 (stripTurn k start (stripInner k j)) = .empty)
+    (low : ∀ j, stripSettle k raw height 1 (stripTurn k start (stripInner k j)) = .N)
+    (rightPin : stripSettle k raw height 1 (stripTurn k start (stripRight k)) = .P) (i : Fin k) :
     (⟨1,stripTurn k start (stripInner k i)⟩ : Site (stripConfig k).n) ∈ stripFixed k raw height := by
   let x := stripSettle k raw height
   let left := stripTurn k start 0
@@ -637,12 +639,10 @@ theorem badStripWindow_low_fixed (k start : Nat) (raw : Raw (stripConfig k).n Ro
   let p : Site (stripConfig k).n := ⟨1,stripTurn k start (stripInner k i)⟩
   let view : Raw (stripConfig k).n Role := fun a => if a = l then .empty else Grid.raw .empty x a
   let inBand (a : Site (stripConfig k).n) := ∃ j : Fin k, a = ⟨1,stripTurn k start (stripInner k j)⟩
-  have leftFixed : l ∈ stripFixed k raw height := strip_crystalFixed k raw height 1 left ((window 1 0 (by simp)).trans rfl)
   have live : p ∈ occupied (Grid.raw .empty x) 4 := by
     apply (occupied_iff _ _ _).mpr
     refine ⟨by change 1 < 4; decide, ?_⟩
-    have h := (window 1 (stripInner k i) (by have hi := i.isLt; change i.val + 1 ≤ k+1; omega)).trans (badStrip_inner_low k i)
-    change x 1 (stripTurn k start (stripInner k i)) = .N at h
+    have h : x 1 (stripTurn k start (stripInner k i)) = .N := low i
     change x 1 (stripTurn k start (stripInner k i)) ≠ .empty
     rw [h]; decide
   have span (a b : Site (stripConfig k).n) (inside : inBand a) (edge : connected view a b = true) : inBand b := by
@@ -655,7 +655,7 @@ theorem badStripWindow_low_fixed (k start : Nat) (raw : Raw (stripConfig k).n Ro
       have bad : j.val + 1 = 0 := congrArg Fin.val (turnCol_injective (c := stripConfig k) start same)
       omega
     have role : view ⟨1,q'⟩ = .N := by
-      have reads := (window 1 q (by have hi := j.isLt; change j.val+1 ≤ k+1; omega)).trans (badStrip_inner_low k j)
+      have reads : x 1 q' = .N := low j
       have loc : (⟨1,q'⟩ : Site (stripConfig k).n) ≠ l := fun eq => notLeft (congrArg Site.q eq)
       simp only [view, ite_eq_right loc]
       exact reads
@@ -673,8 +673,7 @@ theorem badStripWindow_low_fixed (k start : Nat) (raw : Raw (stripConfig k).n Ro
     by_cases right : t.val = k + 1
     · have eq : t = stripRight k := Fin.ext right
       subst t
-      have rightRole : x 1 (stripTurn k start (stripRight k)) = .P :=
-        (window 1 _ (by change k+1 ≤ k+1; omega)).trans ((badStrip_right_read k 1).trans rfl)
+      have rightRole : x 1 (stripTurn k start (stripRight k)) = .P := rightPin
       by_cases omitted : (⟨1,stripTurn k start (stripRight k)⟩ : Site (stripConfig k).n) = l
       · exact False.elim (active (by simp [view,omitted]))
       · exact False.elim (pin (by simp [view,omitted,Grid.raw,rightRole]))
@@ -707,8 +706,29 @@ theorem badStripWindow_low_fixed (k start : Nat) (raw : Raw (stripConfig k).n Ro
       subst q
       rfl
   subst v
-  have h := (window 0 (stripInner k j) (by have hj := j.isLt; change j.val+1 ≤ k+1; omega)).trans (badStrip_inner_read k j 0)
+  have h := ground j
   exact ((occupied_iff _ _ _).mp vLive).2 (by simpa [Grid.raw] using h)
+
+/-- A fixed left crystal forces every cell in the low strip band to start at its output height. -/
+theorem strip_low_fixed_of_left_crystal (k start : Nat) (raw : Raw (stripConfig k).n Role) (height : Nat)
+    (leftCrystal : stripSettle k raw height 1 (stripTurn k start 0) = .C)
+    (ground : ∀ j, stripSettle k raw height 0 (stripTurn k start (stripInner k j)) = .empty)
+    (low : ∀ j, stripSettle k raw height 1 (stripTurn k start (stripInner k j)) = .N)
+    (rightPin : stripSettle k raw height 1 (stripTurn k start (stripRight k)) = .P) (i : Fin k) :
+    (⟨1,stripTurn k start (stripInner k i)⟩ : Site (stripConfig k).n) ∈ stripFixed k raw height :=
+  strip_low_fixed_of_left_fixed k start raw height (strip_crystalFixed k raw height 1 _ leftCrystal)
+    ground low rightPin i
+
+/-- The low cells of the specific obstruction already occupy their output sites before gravity. -/
+theorem badStripWindow_low_fixed (k start : Nat) (raw : Raw (stripConfig k).n Role) (height : Nat)
+    (window : BadStripWindow k (stripSettle k raw height) start) (i : Fin k) :
+    (⟨1,stripTurn k start (stripInner k i)⟩ : Site (stripConfig k).n) ∈ stripFixed k raw height := by
+  have bound (j : Fin k) : (stripInner k j).val ≤ k+1 := by
+    have h := j.isLt; change j.val+1 ≤ k+1; omega
+  exact strip_low_fixed_of_left_crystal k start raw height ((window 1 0 (by simp)).trans rfl)
+    (fun j => (window 0 _ (bound j)).trans (badStrip_inner_read k j 0))
+    (fun j => (window 1 _ (bound j)).trans (badStrip_inner_low k j))
+    ((window 1 _ (Nat.le_refl _)).trans ((badStrip_right_read k 1).trans rfl)) i
 
 private theorem strip_groundFixed (k : Nat) (raw : Raw (stripConfig k).n Role) (height : Nat)
     (q : StripCol k) (fits : 0 < height) (live : raw ⟨0,q⟩ ≠ .empty) :
@@ -859,6 +879,50 @@ theorem badStripWindow_no_pin (k start : Nat) (positive : 0 < k) (x : Skeleton (
   have foot := badStripWindow_raw_origin k start positive (pinInput spatial x) 4 (by decide) window 0 0 (by simp)
   change (if Grid.raw Role.empty x ⟨0,stripTurn k start 0⟩ != .empty then .P else .empty) = Role.N at foot
   split at foot <;> exact Role.noConfusion foot
+
+/-- A left crystal at row one or two keeps the entire inner low band in place, ruling out a last pin. -/
+theorem strip_pin_excludes_left_crystal (k start : Nat) (x target : Skeleton (stripConfig k))
+    (good : A x) (half : StripHalf k target) (crystal : target 1 0 = .C ∨ target 2 0 = .C)
+    (window : ∀ z (q : StripCol k), q.val ≤ k+1 →
+      pin spatial x z (turnCol (c := stripConfig k) q start) = target z q) : False := by
+  let raw := pinInput spatial x
+  let left := stripTurn k start 0
+  have leftFixed : (⟨1,left⟩ : Site (stripConfig k).n) ∈ stripFixed k raw 4 := by
+    rcases crystal with low | upper
+    · exact strip_crystalFixed k raw 4 1 left ((window 1 0 (by simp)).trans low)
+    · have fixed := strip_crystalFixed k raw 4 2 left ((window 2 0 (by simp)).trans upper)
+      have live1 : stripSettle k raw 4 1 left ≠ .empty := by
+        change pin spatial x 1 left ≠ .empty
+        change pin spatial x 1 (stripTurn k start 0) ≠ .empty
+        rw [window 1 0 (by simp)]
+        rcases half.leftLow with role | role <;> simp [role]
+      have pair1 := strip_readBelowFixed k raw 4 1 left (strip_fixedPair k raw 4 fixed) live1
+      have live0 : stripSettle k raw 4 0 left ≠ .empty := fun empty => half.leftGround ((window 0 0 (by simp)).symm.trans empty)
+      have pair0 := strip_readBelowFixed k raw 4 0 left pair1 live0
+      have below : raw ⟨0,left⟩ ≠ .empty := fun empty => live0 ((strip_readOrigin k raw 4 0 left pair0).trans empty)
+      have onGround := strip_groundFixed k raw 4 left (by decide) below
+      have first : (⟨1,left⟩ : Site (stripConfig k).n) ∈ occupied raw 4 :=
+        (occupied_iff _ _ _).mpr ⟨by change 1 < 4; decide,
+          fun empty => live1 ((strip_readOrigin k raw 4 1 left pair1).trans empty)⟩
+      exact stationary_cell_above raw 4 0 left onGround first
+  have bound (j : Fin k) : (stripInner k j).val ≤ k+1 := by
+    have h := j.isLt; change j.val+1 ≤ k+1; omega
+  let i : Fin k := ⟨0,half.positive⟩
+  let col := stripTurn k start (stripInner k i)
+  have fixed := strip_low_fixed_of_left_fixed k start raw 4 leftFixed
+    (fun j => (window 0 _ (bound j)).trans (half.innerGround j))
+    (fun j => (window 1 _ (bound j)).trans (half.innerLow j))
+    ((window 1 _ (Nat.le_refl _)).trans half.rightLow) i
+  have result := (strip_readOrigin k raw 4 1 col (strip_fixedPair k raw 4 fixed)).symm.trans
+    ((window 1 _ (bound i)).trans (half.innerLow i))
+  have blank : x 0 col = .empty := by
+    by_cases live : x 0 col = .empty
+    · exact live
+    have pin : pin spatial x 0 col = .P := (pin_ground_pin_iff_of_A x good col).mpr live
+    exact Role.noConfusion (((window 0 _ (bound i)).trans (half.innerGround i)).symm.trans pin)
+  have rawBlank : raw ⟨1,col⟩ = .empty := by
+    simp [raw,pinInput,Grid.raw,blank,spatial]
+  exact Role.noConfusion (rawBlank.symm.trans result)
 
 private def stripCutMask (k : Nat) (x : Skeleton (stripConfig k)) (side : Side) : Raw (stripConfig k).n Role :=
   fun p => if side.keeps p.q then Grid.raw .empty x p else .empty
@@ -1085,10 +1149,19 @@ private theorem settled_band_needs_support (k : Nat) (raw : Raw (stripConfig k).
       | step h bond _ ih => exact .step h (Bool.or_eq_true_iff.mpr (Or.inl bond)) ih
     exact noLower u v (stays (promote route) inside) down edge
 
+private structure StripBandGeometry (k : Nat) (target : Skeleton (stripConfig k)) : Prop where
+  innerGround : ∀ i, target 0 (stripInner k i) = .empty
+  innerLow : ∀ i, target 1 (stripInner k i) = .N
+  innerGap : ∀ i, target 2 (stripInner k i) = .empty
+  innerHigh : ∀ i, target 3 (stripInner k i) = .N ∨ target 3 (stripInner k i) = .C
+  leftTop : target 3 0 = .empty ∨ target 3 0 = .P
+  rightLow : target 1 (stripRight k) = .P
+
 set_option maxHeartbeats 600000 in
-private theorem strip_cut_band_needs_end (k start : Nat) (x : Skeleton (stripConfig k)) (side : Side)
+private theorem strip_cut_band_needs_end (k start : Nat) (x target : Skeleton (stripConfig k)) (side : Side)
+    (geometry : StripBandGeometry k target)
     (readKept : ∀ (z : Fin 4) (q : StripCol k), q.val ≤ k+1 → side.keeps (stripTurn k start q) = true →
-      cut spatial x side z (stripTurn k start q) = badStrip k z q)
+      cut spatial x side z (stripTurn k start q) = target z q)
     (i : Fin k) (keepsInner : side.keeps (stripTurn k start (stripInner k i)) = true)
     (row : Nat) (useRow : row = 1 ∨ row = 3) :
     side.keeps (stripTurn k start (if row = 1 then 0 else stripRight k)) = true := by
@@ -1101,7 +1174,7 @@ private theorem strip_cut_band_needs_end (k start : Nat) (x : Skeleton (stripCon
   have bound (j : Fin k) : (stripInner k j).val ≤ k+1 := by
     have h := j.isLt; change j.val+1 ≤ k+1; omega
   have read (z : Fin 4) (q : StripCol k) (inside : q.val ≤ k+1) :
-      after ⟨z.val,f q⟩ = if side.keeps (f q) then badStrip k z q else .empty := by
+      after ⟨z.val,f q⟩ = if side.keeps (f q) then target z q else .empty := by
     change Grid.raw .empty y ⟨z.val,f q⟩ = _
     rw [show Grid.raw .empty y ⟨z.val,f q⟩ = y z (f q) by simp [Grid.raw,z.isLt]]
     cases kept : side.keeps (f q)
@@ -1111,20 +1184,12 @@ private theorem strip_cut_band_needs_end (k start : Nat) (x : Skeleton (stripCon
   · exfalso
     have blankBelow (j : Fin k) : after ⟨row-1,f (stripInner k j)⟩ = .empty := by
       rcases useRow with rfl | rfl
-      · simpa [badStrip_inner_read] using read 0 (stripInner k j) (bound j)
-      · simpa [badStrip_inner_read] using read 2 (stripInner k j) (bound j)
+      · simpa [geometry.innerGround] using read 0 (stripInner k j) (bound j)
+      · simpa [geometry.innerGap] using read 2 (stripInner k j) (bound j)
     have rowRead (j : Fin k) : after ⟨row,f (stripInner k j)⟩ =
-        if side.keeps (f (stripInner k j)) then (if row = 1 then .N else .C) else .empty := by
-      rcases useRow with rfl | rfl
-      · have value := read 1 (stripInner k j) (bound j)
-        rw [badStrip_inner_low] at value
-        erw [show (if True then Role.N else Role.C) = Role.N from rfl]
-        exact value
-      · have value := read 3 (stripInner k j) (bound j)
-        rw [badStrip_inner_read] at value
-        have different : (3 : Nat) ≠ 1 := by decide
-        rw [ite_eq_right different]
-        exact value
+        if side.keeps (f (stripInner k j)) then (if h : row < 4 then target ⟨row,h⟩ (stripInner k j) else .empty) else .empty := by
+      rw [dite_eq_left rowBound]
+      exact read ⟨row,rowBound⟩ (stripInner k j) (bound j)
     have closed (u v) (hu : band u) (hv : v ∈ occupied after 4) (edge : connected after u v = true) : band v := by
       obtain ⟨j,rfl⟩ := hu
       obtain ⟨height,vLive⟩ := (occupied_iff _ _ _).mp hv
@@ -1132,7 +1197,11 @@ private theorem strip_cut_band_needs_end (k start : Nat) (x : Skeleton (stripCon
       · simp only [Bool.and_eq_true,beq_iff_eq,Bool.or_eq_true] at vertical
         obtain ⟨⟨⟨crystal, _⟩, col⟩, moves⟩ := vertical
         rcases useRow with atOne | atTop
-        · rw [rowRead, atOne, ite_eq_left rfl] at crystal
+        · have readLow := read 1 (stripInner k j) (bound j)
+          rw [geometry.innerLow] at readLow
+          rw [atOne] at crystal
+          change after ⟨1,f (stripInner k j)⟩ = _ at readLow
+          rw [readLow] at crystal
           split at crystal <;> exact Role.noConfusion crystal
         · change row+1 = v.z ∨ v.z+1 = row at moves
           have vRow : v.z = row - 1 := by omega
@@ -1147,22 +1216,23 @@ private theorem strip_cut_band_needs_end (k start : Nat) (x : Skeleton (stripCon
         by_cases left : q.val = 0
         · have qEq : q = 0 := Fin.ext left
           subst q
-          have blank : after ⟨row,f 0⟩ = .empty := by
-            rcases useRow with rfl | rfl
-            · have lost : side.keeps (f 0) = false := stopKept
-              simpa [lost] using read 1 0 (by simp)
-            · have top : badStrip k 3 0 = .empty := rfl
-              have value := read 3 0 (by simp)
-              rw [top] at value
-              split at value <;> exact value
-          exact False.elim (vLive (loc ▸ blank))
+          rcases useRow with rfl | rfl
+          · have lost : side.keeps (f 0) = false := stopKept
+            have blank : after ⟨1,f 0⟩ = .empty := by simpa [lost] using read 1 0 (by simp)
+            exact False.elim (vLive (loc ▸ blank))
+          · have value := read 3 0 (by simp)
+            split at value
+            · rcases geometry.leftTop with blank | pin
+              · exact False.elim (vLive (loc ▸ (value.trans blank)))
+              · have isPin : after v = .P := loc ▸ (value.trans pin)
+                simp [isPin] at notPin
+            · exact False.elim (vLive (loc ▸ value))
         by_cases right : q.val = k+1
         · have qEq : q = stripRight k := Fin.ext right
           subst q
           rcases useRow with rfl | rfl
-          · have pin : badStrip k 1 (stripRight k) = .P := by rw [badStrip_right_read]; rfl
-            have val := read 1 (stripRight k) (Nat.le_refl _)
-            rw [pin] at val
+          · have val := read 1 (stripRight k) (Nat.le_refl _)
+            rw [geometry.rightLow] at val
             split at val
             · have isPin : after v = .P := loc ▸ val
               simp [isPin] at notPin
@@ -1177,8 +1247,12 @@ private theorem strip_cut_band_needs_end (k start : Nat) (x : Skeleton (stripCon
           exact ⟨a,loc⟩
     have live : (⟨row,f (stripInner k i)⟩ : Site (stripConfig k).n) ∈ occupied after 4 := by
       apply (occupied_iff _ _ _).mpr ⟨rowBound,?_⟩
-      rw [rowRead, ite_eq_left keepsInner]
-      split <;> decide
+      rw [rowRead, ite_eq_left keepsInner, dite_eq_left rowBound]
+      rcases useRow with rfl | rfl
+      · exact fun h => Role.noConfusion ((geometry.innerLow i).symm.trans h)
+      · rcases geometry.innerHigh i with n | c
+        · exact fun h => Role.noConfusion (n.symm.trans h)
+        · exact fun h => Role.noConfusion (c.symm.trans h)
     have noFloor (u) (hu : band u) : 0 < u.z := by
       obtain ⟨j,rfl⟩ := hu; change 0 < row; omega
     have under (u) (hu : band u) : after {u with z := u.z-1} = .empty := by
@@ -1188,15 +1262,17 @@ private theorem strip_cut_band_needs_end (k start : Nat) (x : Skeleton (stripCon
     exact settled_band_needs_support k (stripCutRaw k x side) y settled band _ live ⟨i,rfl⟩ noFloor under closed
   · rfl
 
-private theorem strip_merge_window (k start : Nat) (positive : 0 < k)
-    (x y : Skeleton (stripConfig k))
-    (window : BadStripWindow k (mergeHalves (cut spatial x .front) (cut spatial y .back)) start) :
-    BadStripWindow k x start ∨ BadStripWindow k y start := by
+private theorem strip_merge_band (k start : Nat) (positive : 0 < k)
+    (x y target : Skeleton (stripConfig k)) (geometry : StripBandGeometry k target)
+    (window : ∀ z (q : StripCol k), q.val ≤ k+1 →
+      mergeHalves (cut spatial x .front) (cut spatial y .back) z (stripTurn k start q) = target z q) :
+    (∀ z (q : StripCol k), q.val ≤ k+1 → cut spatial x .front z (stripTurn k start q) = target z q) ∨
+    (∀ z (q : StripCol k), q.val ≤ k+1 → cut spatial y .back z (stripTurn k start q) = target z q) := by
   let f := stripTurn k start
   let a := cut spatial x .front
   let b := cut spatial y .back
   have front (z : Fin 4) (q : StripCol k) (inside : q.val ≤ k+1) (kept : Side.front.keeps (f q) = true) :
-      a z (f q) = badStrip k z q := by
+      a z (f q) = target z q := by
     have value := window z q inside
     change (if Side.front.keeps (f q) then a z (f q) else b z (f q)) = _ at value
     simpa only [kept,ite_true] using value
@@ -1206,19 +1282,19 @@ private theorem strip_merge_window (k start : Nat) (positive : 0 < k)
     · rw [decide_eq_false (Nat.not_le_of_lt front), decide_eq_true front]; rfl
     · rw [decide_eq_true (Nat.le_of_not_gt front), decide_eq_false front]; rfl
   have back (z : Fin 4) (q : StripCol k) (inside : q.val ≤ k+1) (kept : Side.back.keeps (f q) = true) :
-      b z (f q) = badStrip k z q := by
+      b z (f q) = target z q := by
     have off : Side.front.keeps (f q) = false := by simpa [compl] using kept
     have value := window z q inside
     change (if Side.front.keeps (f q) then a z (f q) else b z (f q)) = _ at value
     simpa only [off,Bool.false_eq_true,ite_false] using value
   have fEnds (i : Fin k) (hit : Side.front.keeps (f (stripInner k i)) = true) :
       Side.front.keeps (f 0) = true ∧ Side.front.keeps (f (stripRight k)) = true :=
-    ⟨strip_cut_band_needs_end k start x .front front i hit 1 (Or.inl rfl),
-     strip_cut_band_needs_end k start x .front front i hit 3 (Or.inr rfl)⟩
+    ⟨strip_cut_band_needs_end k start x target .front geometry front i hit 1 (Or.inl rfl),
+     strip_cut_band_needs_end k start x target .front geometry front i hit 3 (Or.inr rfl)⟩
   have bEnds (i : Fin k) (hit : Side.back.keeps (f (stripInner k i)) = true) :
       Side.back.keeps (f 0) = true ∧ Side.back.keeps (f (stripRight k)) = true :=
-    ⟨strip_cut_band_needs_end k start y .back back i hit 1 (Or.inl rfl),
-     strip_cut_band_needs_end k start y .back back i hit 3 (Or.inr rfl)⟩
+    ⟨strip_cut_band_needs_end k start y target .back geometry back i hit 1 (Or.inl rfl),
+     strip_cut_band_needs_end k start y target .back geometry back i hit 3 (Or.inr rfl)⟩
   let i : Fin k := ⟨0,positive⟩
   have all (side : Side) (l : side.keeps (f 0) = true) (r : side.keeps (f (stripRight k)) = true)
       (inner : ∀ j : Fin k, side.keeps (f (stripInner k j)) = true)
@@ -1236,16 +1312,43 @@ private theorem strip_merge_window (k start : Nat) (positive : 0 < k)
       · simp [compl,h]
       · have l := (fEnds j h).1
         simp [compl,l] at ends
-    exact Or.inr (badStripWindow_cut_input k start positive y .back
-      (fun z q inside => back z q inside (all .back ends.1 ends.2 inner q inside)))
+    exact Or.inr (fun z q inside => back z q inside (all .back ends.1 ends.2 inner q inside))
   · have ends := fEnds i picked
     have inner (j : Fin k) : Side.front.keeps (f (stripInner k j)) = true := by
       cases h : Side.front.keeps (f (stripInner k j))
       · have l := (bEnds j (by simp [compl,h])).1
         simp [compl,ends.1] at l
       · rfl
-    exact Or.inl (badStripWindow_cut_input k start positive x .front
-      (fun z q inside => front z q inside (all .front ends.1 ends.2 inner q inside)))
+    exact Or.inl (fun z q inside => front z q inside (all .front ends.1 ends.2 inner q inside))
+
+/-- A strip with an empty inner third row comes entirely from one half-cut of an exchange. -/
+theorem strip_gap_swap_projection (k start : Nat) (x y target : Skeleton (stripConfig k))
+    (half : StripHalf k target) (gap : ∀ i, target 2 (stripInner k i) = .empty) (side : Side)
+    (window : ∀ z (q : StripCol k), q.val ≤ k+1 →
+      swap spatial x y side z (turnCol (c := stripConfig k) q start) = target z q) :
+    (∃ outlet, ∀ z (q : StripCol k), q.val ≤ k+1 →
+      cut spatial x outlet z (turnCol (c := stripConfig k) q start) = target z q) ∨
+    (∃ outlet, ∀ z (q : StripCol k), q.val ≤ k+1 →
+      cut spatial y outlet z (turnCol (c := stripConfig k) q start) = target z q) := by
+  have geometry : StripBandGeometry k target :=
+    ⟨half.innerGround,half.innerLow,gap,half.innerTop,half.leftTop,half.rightLow⟩
+  cases side with
+  | front =>
+    exact (strip_merge_band k start half.positive x y target geometry window).imp
+      (fun matched => ⟨.front,matched⟩) (fun matched => ⟨.back,matched⟩)
+  | back =>
+    exact (strip_merge_band k start half.positive y x target geometry window).symm.imp
+      (fun matched => ⟨.back,matched⟩) (fun matched => ⟨.front,matched⟩)
+
+private theorem strip_merge_window (k start : Nat) (positive : 0 < k)
+    (x y : Skeleton (stripConfig k))
+    (window : BadStripWindow k (mergeHalves (cut spatial x .front) (cut spatial y .back)) start) :
+    BadStripWindow k x start ∨ BadStripWindow k y start := by
+  have geometry : StripBandGeometry k (badStrip k) := ⟨fun i => badStrip_inner_read k i 0,
+    badStrip_inner_low k, fun i => badStrip_inner_read k i 2, fun i => Or.inr (badStrip_inner_read k i 3),
+    Or.inl rfl, by rw [badStrip_right_read]; rfl⟩
+  exact (strip_merge_band k start positive x y _ geometry window).imp
+    (badStripWindow_cut_input k start positive x .front) (badStripWindow_cut_input k start positive y .back)
 
 /-- Exchange must inherit the whole obstruction window from one input. -/
 theorem badStripWindow_swap_input (k start : Nat) (positive : 0 < k) (x y : Skeleton (stripConfig k))
