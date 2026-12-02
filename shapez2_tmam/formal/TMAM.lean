@@ -11,3 +11,6 @@ import TMAM.SupportedColumn
 import TMAM.HalfFourArb
 import TMAM.HalfFourClosure
 import TMAM.Solver4Arb
+import TMAM.SixFourHalf
+import TMAM.SixFourStrip
+import TMAM.SixFourSolver

@@ -1,0 +1,382 @@
+import TMAM.TailNormal
+
+/-!
+# 六象限四层的半形判据核心（理论 III）
+
+本文件把 [理论 III](../../docs/theory/zh/03-six-quadrants-4l.md) 的三列半形判据
+（`n = 6`、`H = 4`，前半面为 `q0 q1 q2`）落成可复用的定义与结构结论：
+
+* `sixFour`：六象限四层配置；
+* `StandardHalf6`：前半面标准形（非空 + 后半面全空）；
+* `acceptsHalf6`：整列规则 A + 静止判据 + 剥离或失败域双侧分支；
+* `mirror6`：每半内部的列镜像，及其对规则 A、静止、非空与判据本身的对称性。
+
+工程实现见 `corners.py :: CornerBuilder.supported_half` 与 `_four_layer_half`
+（剥离、顶层双格补齐、顶助手末刀、低侧双格释放三条分支）。
+-/
+
+namespace TMAM
+
+/-- 六象限四层配置。 -/
+abbrev sixFour : Config := ⟨6, 4, by decide, by decide⟩
+
+/-- 前半面标准形：整图非空，且 `q3 q4 q5` 全空。 -/
+def StandardHalf6 (x : Skeleton sixFour) : Prop :=
+  NonemptyGrid spatial x ∧ ∀ z q, 3 ≤ q.val → x z q = .empty
+
+theorem standardHalf6_columns (x : Skeleton sixFour) (half : StandardHalf6 x) :
+    (∀ z, x z ⟨3, by decide⟩ = .empty) ∧ (∀ z, x z ⟨4, by decide⟩ = .empty) ∧
+      (∀ z, x z ⟨5, by decide⟩ = .empty) :=
+  ⟨fun z => half.2 z _ (by decide), fun z => half.2 z _ (by decide),
+    fun z => half.2 z _ (by decide)⟩
+
+/-- 半形第 `q` 列的剖面。 -/
+def columnProfile6 (x : Skeleton sixFour) (q : Fin 6) : Fin 4 → Role := fun z => x z q
+
+/-- 半形全部六列的规则 A。 -/
+def admissibleHalf6 (x : Skeleton sixFour) : Bool :=
+  (List.finRange 6).all fun q => admissible ((List.finRange 4).map (columnProfile6 x q))
+
+theorem admissibleHalf6_iff (x : Skeleton sixFour) : admissibleHalf6 x = true ↔ A x := by
+  simp [admissibleHalf6, A, List.all_eq_true, List.mem_finRange]
+  rfl
+
+/-- 逐格比较两张网格。 -/
+def sameGrid6 (x y : Skeleton sixFour) : Bool :=
+  (List.finRange 4).all fun z => (List.finRange 6).all fun q => x z q == y z q
+
+theorem sameGrid6_iff (x y : Skeleton sixFour) : sameGrid6 x y = true ↔ x = y := by
+  simp [sameGrid6, List.all_eq_true, beq_iff_eq, funext_iff]
+
+/-- 静止判据：空间结算不动。 -/
+def stableB (x : Skeleton sixFour) : Bool := sameGrid6 (spatialF x) x
+
+/-! ## 每半内部的列镜像 -/
+
+/-- 前后半面各自的内部反射：`q0↔q2`、`q1` 不动、`q3↔q5`、`q4` 不动。 -/
+def mirrorCol6 (q : Fin 6) : Fin 6 :=
+  match q.val with
+  | 0 => ⟨2, by decide⟩
+  | 1 => ⟨1, by decide⟩
+  | 2 => ⟨0, by decide⟩
+  | 3 => ⟨5, by decide⟩
+  | 4 => ⟨4, by decide⟩
+  | _ => ⟨3, by decide⟩
+
+def mirror6 (x : Skeleton sixFour) : Skeleton sixFour := fun z q => x z (mirrorCol6 q)
+
+private theorem mirror_twice : ∀ q : Fin 6, mirrorCol6 (mirrorCol6 q) = q := by decide +kernel
+
+private theorem mirror_keeps (side : Side) : ∀ q : Fin 6,
+    side.keeps (mirrorCol6 q) = side.keeps q := by
+  cases side <;> decide +kernel
+
+private def mirrorColumns : ColumnRelabel 6 where
+  forward := mirrorCol6
+  backward := mirrorCol6
+  left := mirror_twice
+  right := mirror_twice
+  adjacent := by decide +kernel
+
+theorem mirror6_twice (x : Skeleton sixFour) : mirror6 (mirror6 x) = x := by
+  funext z q
+  change x z (mirrorCol6 (mirrorCol6 q)) = x z q
+  rw [mirror_twice]
+
+theorem mirror6_injective {x y : Skeleton sixFour} (h : mirror6 x = mirror6 y) : x = y := by
+  funext z q
+  have point := congrFun (congrFun h z) (mirrorCol6 q)
+  simpa only [mirror6, mirror_twice] using point
+
+private theorem mirrorRaw (x : Skeleton sixFour) (p : Site 6) :
+    Grid.raw .empty (mirror6 x) (mirrorColumns.site p) = Grid.raw .empty x p := by
+  rcases p with ⟨z, q⟩
+  by_cases inside : z < 4
+  · change (if h : z < 4 then mirror6 x ⟨z, h⟩ (mirrorCol6 q) else .empty) =
+      (if h : z < 4 then x ⟨z, h⟩ q else .empty)
+    simp only [dite_eq_left inside]
+    change x ⟨z, inside⟩ (mirrorCol6 (mirrorCol6 q)) = x ⟨z, inside⟩ q
+    rw [mirror_twice]
+  · simp [ColumnRelabel.site, Grid.raw, inside]
+
+private theorem mirror_collapse (a b : Raw 6 Role) (height : Nat)
+    (roles : ∀ p, b (mirrorColumns.site p) = a p) :
+    mirror6 (collapse sixFour .empty id a height []) =
+      collapse sixFour .empty id b height [] := by
+  funext z q
+  have placed := collapse_relabel (c := sixFour) mirrorColumns a b height roles z (mirrorCol6 q)
+  change collapse sixFour .empty id b height [] z (mirrorCol6 (mirrorCol6 q)) =
+    collapse sixFour .empty id a height [] z (mirrorCol6 q) at placed
+  rw [mirror_twice] at placed
+  exact placed.symm
+
+theorem spatialF_mirror (x : Skeleton sixFour) : spatialF (mirror6 x) = mirror6 (spatialF x) := by
+  let a := Grid.raw Role.empty x
+  let b := Grid.raw Role.empty (mirror6 x)
+  have roles (p : Site 6) : b (mirrorColumns.site p) = a p := mirrorRaw x p
+  exact (mirror_collapse a b 4 roles).symm
+
+theorem stableB_mirror (x : Skeleton sixFour) : stableB (mirror6 x) = stableB x := by
+  unfold stableB
+  rw [spatialF_mirror]
+  apply Bool.eq_iff_iff.mpr
+  rw [sameGrid6_iff, sameGrid6_iff]
+  exact ⟨fun e => mirror6_injective e, fun e => by rw [e]⟩
+
+theorem admissibleHalf6_mirror (x : Skeleton sixFour) :
+    admissibleHalf6 (mirror6 x) = admissibleHalf6 x := by
+  apply Bool.eq_iff_iff.mpr
+  rw [admissibleHalf6_iff, admissibleHalf6_iff]
+  constructor
+  · intro h q
+    have hit := h (mirrorCol6 q)
+    change admissible ((List.finRange 4).map (fun z => x z (mirrorCol6 (mirrorCol6 q)))) = true at hit
+    simpa only [mirror_twice] using hit
+  · intro h q
+    exact h (mirrorCol6 q)
+
+/-- The kept cells before applying gravity and fusion deletion at a native seam. -/
+def sixCutMask (x : Skeleton sixFour) (side : Side) : Skeleton sixFour :=
+  fun z q => if side.keeps q then x z q else .empty
+
+/-- After removing q0, groups meeting q2 can use the outer pillar.
+The lowest site of each remaining non-pin group in q1 needs a local stop. -/
+def peelLeftPass (x : Skeleton sixFour) : Bool :=
+  let raw := Grid.raw .empty (fun z q => if q = 1 ∨ q = 2 then x z q else .empty : Skeleton sixFour)
+  (adhesionGroups raw 4).all fun g =>
+    if g.all (fun p => p.q == 1 && raw p != .P) then
+      let bottom := (g.map Site.z).min?.getD 0
+      bottom == 0 || raw ⟨bottom - 1, 1⟩ != .empty
+    else true
+
+def peelRightPass (x : Skeleton sixFour) : Bool := peelLeftPass (mirror6 x)
+
+def peelB (x : Skeleton sixFour) : Bool := peelLeftPass x || peelRightPass x
+
+private def nonPin6 (r : Role) : Bool := r == .N || r == .C
+
+/-- The oriented failure domain, with the low suspension held by q0. -/
+def bilateralFailure6 (x : Skeleton sixFour) : Bool :=
+  x 0 1 == .empty && x 1 1 == .N && x 2 1 == .empty && nonPin6 (x 3 1) &&
+  x 0 0 != .empty && nonPin6 (x 1 0) && (x 3 0 == .empty || x 3 0 == .P) &&
+  x 0 2 != .empty && x 1 2 == .P && x 2 2 != .empty && nonPin6 (x 3 2)
+
+/-- The three constructive branches on the oriented failure domain. -/
+def bilateralB (x : Skeleton sixFour) : Bool :=
+  (x 3 1 == .N && x 3 2 == .N) ||
+  (x 3 1 == .N && (x 2 0 == .N || (x 1 0 == .N && x 2 0 != .C))) ||
+  (x 3 1 == .C && x 1 0 == .N && x 2 0 != .C && x 2 2 == .P)
+
+/-- The two forbidden branches in the oriented failure domain. -/
+def sixFourForbidden (x : Skeleton sixFour) : Bool := bilateralFailure6 x &&
+  ((x 3 1 == .C && (x 1 0 == .C || x 2 0 == .C || x 2 2 != .P)) ||
+   (x 3 1 == .N && x 3 2 == .C && (x 1 0 == .C || x 2 0 == .C) && x 2 0 != .N))
+
+/-- On the oriented domain, the allowed branches and forbidden branches are complementary. -/
+theorem sixFourForbidden_eq_not_bilateralB (x : Skeleton sixFour) (shape : bilateralFailure6 x = true) :
+    sixFourForbidden x = !bilateralB x := by
+  have casesOf (r : Role) : nonPin6 r = true → r = .N ∨ r = .C := by cases r <;> decide
+  have facts := shape
+  simp only [bilateralFailure6, Bool.and_eq_true_iff] at facts
+  have l := casesOf (x 1 0) facts.1.1.1.1.1.2
+  have m := casesOf (x 3 1) facts.1.1.1.1.1.1.1.2
+  have r := casesOf (x 3 2) facts.2
+  rcases l with lo | lo <;> rcases m with middle | middle <;> rcases r with hi | hi <;>
+    cases l2 : x 2 0 <;> cases r2 : x 2 2 <;>
+    simp only [sixFourForbidden,shape,bilateralB,lo,middle,hi,l2,r2] <;> decide
+
+/-- The candidate scan checks the rule-A and stability prerequisites first. -/
+def acceptsHalf6 (x : Skeleton sixFour) : Bool :=
+  stableB x && admissibleHalf6 x && (peelB x ||
+    ((bilateralFailure6 x && bilateralB x) || (bilateralFailure6 (mirror6 x) && bilateralB (mirror6 x))))
+
+theorem acceptsHalf6_iff (x : Skeleton sixFour) :
+    acceptsHalf6 x = true ↔ Stable x ∧ A x ∧
+      (peelB x = true ∨ (bilateralFailure6 x && bilateralB x) = true ∨
+        (bilateralFailure6 (mirror6 x) && bilateralB (mirror6 x)) = true) := by
+  simp [acceptsHalf6, stableB, sameGrid6_iff, Stable, admissibleHalf6_iff, Bool.and_eq_true,
+    Bool.or_eq_true, and_assoc]
+
+theorem peelB_mirror (x : Skeleton sixFour) : peelB (mirror6 x) = peelB x := by
+  unfold peelB peelRightPass
+  rw [mirror6_twice]
+  exact Bool.or_comm _ _
+
+theorem nonempty_mirror (x : Skeleton sixFour) (live : NonemptyGrid spatial x) :
+    NonemptyGrid spatial (mirror6 x) := by
+  obtain ⟨z, q, cell⟩ := live
+  refine ⟨z, mirrorCol6 q, ?_⟩
+  change spatial.role (x z (mirrorCol6 (mirrorCol6 q))) ≠ .empty
+  rwa [mirror_twice]
+
+private theorem mirror_back : ∀ q : Fin 6, 3 ≤ q.val → 3 ≤ (mirrorCol6 q).val := by
+  decide +kernel
+
+theorem standardHalf6_mirror (x : Skeleton sixFour) (half : StandardHalf6 x) :
+    StandardHalf6 (mirror6 x) := by
+  obtain ⟨live, blank⟩ := half
+  refine ⟨nonempty_mirror x live, ?_⟩
+  intro z q hq
+  change x z (mirrorCol6 q) = .empty
+  exact blank z (mirrorCol6 q) (mirror_back q hq)
+
+/-- 判据在每半内部镜像下不变：`acceptsHalf6` 的两个失败域方向已显式并列。 -/
+theorem acceptsHalf6_mirror (x : Skeleton sixFour) :
+    acceptsHalf6 (mirror6 x) = acceptsHalf6 x := by
+  unfold acceptsHalf6
+  rw [stableB_mirror, admissibleHalf6_mirror, peelB_mirror, mirror6_twice,
+    Bool.or_comm (bilateralFailure6 (mirror6 x) && bilateralB (mirror6 x))]
+
+private theorem mirror_rotate (x : Skeleton sixFour) (k : Nat) :
+    mirror6 (rotate x k) = rotate (mirror6 x) (6 - k % 6) := by
+  have reverse : ∀ q t : Fin 6, unturnCol (c := sixFour) (mirrorCol6 q) t.val =
+      mirrorCol6 (unturnCol (c := sixFour) q (6 - t.val)) := by decide +kernel
+  funext z q
+  change x z (unturnCol (c := sixFour) (mirrorCol6 q) k) =
+    x z (mirrorCol6 (unturnCol (c := sixFour) q (6 - k % 6)))
+  have same : unturnCol (c := sixFour) (mirrorCol6 q) k =
+      unturnCol (c := sixFour) (mirrorCol6 q) (k % 6) := by
+    apply Fin.ext
+    simp [unturnCol]
+  rw [same]
+  exact congrArg (x z) (reverse q ⟨k % 6, Nat.mod_lt _ (by decide)⟩)
+
+private theorem mirror_cut (x : Skeleton sixFour) (side : Side) :
+    mirror6 (cut spatial x side) = cut spatial (mirror6 x) side := by
+  let a := Grid.raw Role.empty x
+  let b := Grid.raw Role.empty (mirror6 x)
+  let lower : Raw 6 Role := fun p => if side.keeps p.q then a p else .empty
+  let upper : Raw 6 Role := fun p => if side.keeps p.q then b p else .empty
+  have roles (p : Site 6) : b (mirrorColumns.site p) = a p := mirrorRaw x p
+  have masks (p : Site 6) : upper (mirrorColumns.site p) = lower p := by
+    change (if side.keeps (mirrorCol6 p.q) then b (mirrorColumns.site p) else .empty) = _
+    rw [mirror_keeps, roles]
+  change mirror6 (collapse _ .empty id lower 4 (fusionGroups a 4)) =
+    collapse _ .empty id upper 4 (fusionGroups b 4)
+  calc
+    _ = mirror6 (collapse sixFour .empty id (removeBroken lower (fusionGroups a 4)) 4 []) :=
+      congrArg mirror6 (collapse_spatial_prepared sixFour lower 4 (fusionGroups a 4))
+    _ = collapse sixFour .empty id (removeBroken upper (fusionGroups b 4)) 4 [] :=
+      mirror_collapse _ _ 4 (removeBroken_relabel mirrorColumns a b lower upper 4 roles masks)
+    _ = _ := (collapse_spatial_prepared sixFour upper 4 (fusionGroups b 4)).symm
+
+private theorem mirror_swap (x y : Skeleton sixFour) (side : Side) :
+    mirror6 (swap spatial x y side) = swap spatial (mirror6 x) (mirror6 y) side := by
+  have merge (a b : Skeleton sixFour) : mirror6 (mergeHalves a b) = mergeHalves (mirror6 a) (mirror6 b) := by
+    funext z q
+    change (if Side.front.keeps (mirrorCol6 q) then a z (mirrorCol6 q) else b z (mirrorCol6 q)) = _
+    rw [mirror_keeps]
+    rfl
+  cases side <;> simp only [swap, merge, mirror_cut]
+
+private theorem mirror_stack (x y : Skeleton sixFour) :
+    mirror6 (stack spatial x y) = stack spatial (mirror6 x) (mirror6 y) := by
+  apply mirror_collapse _ _ (2 * 4 + 1)
+  intro p
+  cases p with
+  | mk z q =>
+    by_cases lower : z < 4 + 1
+    · have shifted : (mirrorColumns.site ⟨z, q⟩).z < 4 + 1 := lower
+      simpa only [stackInput, lower, shifted, ite_true] using (show Grid.raw spatial.empty (mirror6 x) (mirrorColumns.site ⟨z, q⟩) = Grid.raw spatial.empty x ⟨z, q⟩ from mirrorRaw x ⟨z, q⟩)
+    · have shifted : ¬ (mirrorColumns.site ⟨z, q⟩).z < 4 + 1 := lower
+      simp only [stackInput, lower, shifted, ite_false]
+      exact mirrorRaw y ⟨z - (4 + 1), q⟩
+
+private theorem mirror_pin (x : Skeleton sixFour) :
+    mirror6 (pin spatial x) = pin spatial (mirror6 x) := by
+  let a := Grid.raw Role.empty x
+  let b := Grid.raw Role.empty (mirror6 x)
+  have roles (p : Site 6) : b (mirrorColumns.site p) = a p := mirrorRaw x p
+  have broken (p : Site 6) :
+      (pinBroken sixFour b).any (·.contains (mirrorColumns.site p)) =
+        (pinBroken sixFour a).any (·.contains p) :=
+    fusion_touches_relabel mirrorColumns a b 4 (4 - 1) (mirrorRaw x) p
+  apply mirror_collapse _ _ 4
+  rintro ⟨z, q⟩
+  cases z with
+  | zero =>
+    change (if b (mirrorColumns.site ⟨0, q⟩) != .empty then Role.P else .empty) =
+      (if a ⟨0, q⟩ != .empty then .P else .empty)
+    rw [roles]
+  | succ z =>
+    change (if z < 4 - 1 && !(pinBroken sixFour b).any (·.contains (mirrorColumns.site ⟨z, q⟩)) then
+        b (mirrorColumns.site ⟨z, q⟩) else Role.empty) =
+      (if z < 4 - 1 && !(pinBroken sixFour a).any (·.contains ⟨z, q⟩) then a ⟨z, q⟩ else .empty)
+    rw [broken, roles]
+
+private theorem mirror_crystallize (x : Skeleton sixFour) (color : Color) :
+    mirror6 (crystallize spatial color x) = crystallize spatial color (mirror6 x) := by
+  let a := Grid.raw Role.empty x
+  let b := Grid.raw Role.empty (mirror6 x)
+  funext z q
+  have mirrorLive (p : Site 6) : mirrorColumns.site p ∈ occupied b 4 ↔ p ∈ occupied a 4 := by
+    have roles : b (mirrorColumns.site p) = a p := mirrorRaw x p
+    rw [occupied_iff, occupied_iff, roles]
+    rfl
+  have same : (occupied a 4).any (fun p => z.val ≤ p.z) = (occupied b 4).any (fun p => z.val ≤ p.z) := by
+    apply Bool.eq_iff_iff.mpr
+    constructor
+    · rintro hit
+      obtain ⟨p, hp, high⟩ := List.any_eq_true.mp hit
+      exact List.any_eq_true.mpr ⟨_, (mirrorLive p).mpr hp, high⟩
+    · rintro hit
+      obtain ⟨⟨h, p⟩, hp, high⟩ := List.any_eq_true.mp hit
+      have reflected : mirrorColumns.site ⟨h, mirrorCol6 p⟩ = ⟨h, p⟩ := by
+        change (⟨h, mirrorCol6 (mirrorCol6 p)⟩ : Site 6) = ⟨h, p⟩
+        rw [mirror_twice]
+      exact List.any_eq_true.mpr ⟨⟨h, mirrorCol6 p⟩, (mirrorLive _).mp (reflected.symm ▸ hp), high⟩
+  change (if (occupied a 4).any (fun p => z.val ≤ p.z) &&
+      (x z (mirrorCol6 q) == .empty || x z (mirrorCol6 q) == .P) then Role.C else x z (mirrorCol6 q)) =
+    (if (occupied b 4).any (fun p => z.val ≤ p.z) &&
+      (x z (mirrorCol6 q) == .empty || x z (mirrorCol6 q) == .P) then Role.C else x z (mirrorCol6 q))
+  rw [same]
+
+theorem spatialMake_mirror6 (x : Skeleton sixFour) (made : SpatialMake x) : SpatialMake (mirror6 x) := by
+  induction made with
+  | @base x initial =>
+    exact .base ⟨nonempty_mirror x initial.1, fun z q => initial.2 z (mirrorCol6 q)⟩
+  | @unary x op before live ih =>
+    have reflected := nonempty_mirror _ live
+    cases op with
+    | rotate k =>
+      change NonemptyGrid spatial (mirror6 (rotate x k)) at reflected
+      simp only [Unary.apply]
+      rw [mirror_rotate] at reflected ⊢
+      exact .unary (.rotate (6 - k % 6)) ih reflected
+    | cut side =>
+      change NonemptyGrid spatial (mirror6 (cut spatial x side)) at reflected
+      simp only [Unary.apply]
+      rw [mirror_cut] at reflected ⊢
+      exact .unary (.cut side) ih reflected
+    | pin =>
+      change NonemptyGrid spatial (mirror6 (pin spatial x)) at reflected
+      simp only [Unary.apply]
+      rw [mirror_pin] at reflected ⊢
+      exact .unary .pin ih reflected
+    | crystallize color =>
+      change NonemptyGrid spatial (mirror6 (crystallize spatial color x)) at reflected
+      simp only [Unary.apply]
+      rw [mirror_crystallize] at reflected ⊢
+      exact .unary (.crystallize color) ih reflected
+    | paint _ => exact ih
+  | @binary x y op _ _ live first second =>
+    have reflected := nonempty_mirror _ live
+    cases op with
+    | stack =>
+      change NonemptyGrid spatial (mirror6 (stack spatial x y)) at reflected
+      simp only [Binary.apply]
+      rw [mirror_stack] at reflected ⊢
+      exact .binary .stack first second reflected
+    | swap side =>
+      change NonemptyGrid spatial (mirror6 (swap spatial x y side)) at reflected
+      simp only [Binary.apply]
+      rw [mirror_swap] at reflected ⊢
+      exact .binary (.swap side) first second reflected
+
+/-- Without crystals, stability alone decides manufacturing of a nonempty half. -/
+theorem sixFour_crystalFree_half_iff (x : Skeleton sixFour) (half : StandardHalf6 x)
+    (noCrystal : ∀ z q, x z q ≠ .C) : SpatialMake x ↔ Stable x := by
+  rw [crystal_free_spatialMake_iff x noCrystal]
+  exact ⟨And.left, fun stable => ⟨stable, half.1⟩⟩
+
+end TMAM
