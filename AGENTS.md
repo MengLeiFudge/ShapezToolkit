@@ -56,7 +56,9 @@ ShapezToolkit 是一、二代 Shapez 工具箱，核心使用 Python 标准库�
 - 功能源码、说明及默认工作数据以各包为边界。配置入口见 `common/settings.py`，`.gitignore` 记录本机下载、存档对照和中间资料的保留范围。
 - 二代蓝图按通用火车、配料、实体、电路分册。频道和采样以对应蓝图的同名 JSON 为准。
 - 理论完备性、网表与几何静态检查、虚拟回放、实机出货分别记录。验收条件见 [整厂约定](shapez2_tmam/blueprints/整厂约定.md)。
-- 本机同一时间只运行一个高负载总控作业，包括回放、布局搜索、批量生成和性能对照。Windows 下允许该作业在动态探测的 P 核预算内并行，至少留一颗 P 核和全部 E 核，主进程及 worker 使用 Below Normal。`SHAPEZ_WORKERS=1` 强制串行。启动前核对任务树和近期 CPU 增量。轻量常驻服务不占重任务名额。退出或超时后核对整组 worker。
+- 所有高负载总控作业（包括回放、布局搜索、批量生成、性能对照、Lean 构建与审计、论文重排等）须统一经 [heavy_queue.py](scripts/heavy_queue.py) 提交排队（`run` 前台阻塞排队、`enqueue` 后台 FIFO 自动续跑，`status` / `wait` / `cancel` / `reap` 管理）；同一时间只执行一个重负载作业，前序完成或超时后自动拉起队列中的下一个作业，禁止绕过队列并发重任务或人工定时轮询。
+- **单作业硬限时 5 分钟（300 秒）**：默认且最高运行时限均为 5 分钟，超时由调度器立即强杀整棵进程树（含全部子 worker）并推进下一个排队作业，超过 5 分钟的未受管本仓库重负载进程同样会自动清理；单次无法在 5 分钟内完成的任务必须先拆分、增量缓存、缩小规模或优化实现，严禁提交超长作业。
+- Windows 下允许当前执行中的单个作业在动态探测的 P 核预算内并行，至少留一颗 P 核和全部 E 核，主进程及 worker 使用 Below Normal（`SHAPEZ_WORKERS=1` 强制串行）。轻量常驻服务（如 `maibot-*`、`run_dashboard.py`、`runner_main`）不占重任务名额。
 - 高负载任务长时间无进度时，按 [任务诊断](README.md#排查长时间运行的任务) 查看进程和最近的日志。
 - `.codex/` 为本机 AI 工作区，根目录仅允许 `README.md` 与 `drafts/`、`tests/`、`tmp/`、`sources/`、`trash/` 五个固定子目录：进行中草稿写 `drafts/`，一次性探针、实验与本机临时工具脚本写 `tests/<主题>/`，可重建运行产物写 `tmp/<主题>/` 并优先同名覆盖，外部参考摘录放 `sources/`，废弃缓冲放 `trash/`。`sources/` 超 250 MiB 或 `.codex/` 总量超 512 MiB 时先整理再继续写入；细则见 [.codex/README.md](.codex/README.md)。
 
@@ -84,6 +86,7 @@ ShapezToolkit 是一、二代 Shapez 工具箱，核心使用 Python 标准库�
 | 蓝图目标、编译与静态报告 | `python main.py tmam2 blueprint --list`、`python main.py tmam2 blueprint decoder-4q5l`、`python main.py tmam2 blueprint --reports` |
 | 蓝图解析与升级 | `python main.py tmam2 web --decode 蓝图.spz2bp`、`python main.py tmam2 web --upgrade 蓝图.spz2bp`、`python main.py tmam2 web --verify 目录` |
 | 论文排版 | `pip install -e ".[docs]"` 后运行 `python main.py tmam2 paper --all --lang zh` |
+| 高负载作业排队 | `python scripts/heavy_queue.py run -- ...`、`enqueue`、`status`、`reap`（5 分钟硬超时） |
 | `.codex` 巡检与回收 | `powershell -ExecutionPolicy Bypass -File scripts/codex_gc.ps1`（加 `-Apply` 执行删除） |
 
 本地格式化、Ruff 检查和 `ty` 类型检查的命令见 [开发命令](README.md#格式化与静态检查)。Python 兼容下限由 [pyproject.toml](pyproject.toml) 声明。

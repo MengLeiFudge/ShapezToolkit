@@ -46,6 +46,24 @@ uvx ty check
 
 Ruff 按 `pyproject.toml` 检查 Python 3.10 语法、无效控制流和未定义名称。GitHub Actions 在推送和拉取请求时运行同一条 Ruff 静态检查。格式化与 `ty` 类型检查可单独运行。
 
+## 高负载作业排队
+
+本机高负载任务（回放、布局搜索、批量生成、性能对照、Lean 构建与审计、论文重排等）统一通过 `scripts/heavy_queue.py` 按 FIFO 顺序串行排队，前序完成或超时后自动续跑下一个作业。**单作业硬超时上限为 5 分钟（300 秒）**，超时自动终止整个进程树（含全部子 worker）。
+
+```powershell
+# 前台排队执行（阻塞等待自身轮到并完成）
+python scripts/heavy_queue.py run --name my-job --timeout 300 -- python -u my_task.py
+
+# 后台 FIFO 入队（立即返回 job_id，前序结束自动拉起下一个）
+python scripts/heavy_queue.py enqueue --name my-job -- python -u my_task.py
+
+# 查看队列与外部重进程状态 / 等待指定作业 / 取消 / 清理超 5 分钟未受管重进程
+python scripts/heavy_queue.py status
+python scripts/heavy_queue.py wait <job_id>
+python scripts/heavy_queue.py cancel <job_id> [--kill]
+python scripts/heavy_queue.py reap [--dry-run]
+```
+
 ## 排查长时间运行的任务
 
 在 Windows 上从仓库根目录运行。默认按命令识别本项目的 Python 和 Rust 进程，也可以在任务管理器中查到 PID 后指定进程。

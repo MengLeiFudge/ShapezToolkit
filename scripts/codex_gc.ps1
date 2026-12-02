@@ -81,6 +81,17 @@ $tmpRoot = Join-Path $codexRoot 'tmp'
 if (Test-Path -LiteralPath $tmpRoot) {
     $cutoff = (Get-Date).AddDays(-$TmpMaxAgeDays)
     Get-ChildItem -LiteralPath $tmpRoot -Force | ForEach-Object {
+        if ($_.Name -eq 'heavy-queue') {
+            $activeQueueFile = Join-Path $_.FullName 'active.json'
+            $queueTicketDir = Join-Path $_.FullName 'queue'
+            $hasQueuedTickets = (Test-Path -LiteralPath $queueTicketDir) -and (
+                @(Get-ChildItem -LiteralPath $queueTicketDir -Filter '*.json' -File -ErrorAction SilentlyContinue).Count -gt 0
+            )
+            if ((Test-Path -LiteralPath $activeQueueFile) -or $hasQueuedTickets) {
+                $warnings.Add('[heavy-queue] Skipped .codex/tmp/heavy-queue because active/queued jobs exist.')
+                return
+            }
+        }
         if ($CleanTmp) {
             Add-Candidate -Category 'tmp-all' -Path $_.FullName
         } else {
