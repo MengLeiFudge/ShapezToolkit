@@ -650,4 +650,848 @@ theorem strip_make_peel_right (k : Nat) (x : Skeleton (stripConfig k))
     simp only [withScaffold,show ¬ q.val < k+1 by omega,ite_false] at crystal
     split at crystal <;> exact Role.noConfusion crystal
 
+/-- A focal column and one ordinary pillar, with every other column empty. -/
+def stripPillarColumn (k : Nat) (focus pillar : Fin (stripConfig k).n)
+    (col : Fin 4 → Role) : Skeleton (stripConfig k) := fun z q =>
+  if q = focus then col z else if q = pillar then .N else .empty
+
+/-- An adjacent ordinary pillar grounds a rule-A column, whose pins have their own vertical support. -/
+theorem stripPillarColumn_grounded (k : Nat) (focus pillar : Fin (stripConfig k).n)
+    (distinct : focus ≠ pillar) (adjacent : ringAdjacent focus pillar = true) (col : Fin 4 → Role)
+    (good : admissible ((List.finRange 4).map col) = true) : G (stripPillarColumn k focus pillar col) := by
+  let x := stripPillarColumn k focus pillar col
+  let raw := Grid.raw .empty x
+  let path (z : Nat) (q : Fin (stripConfig k).n) : Prop :=
+    Reaches (occupied raw 4) (supportWalk raw) (fun p => p.z == 0) ⟨z,q⟩
+  have rules : A x := by
+    intro q
+    by_cases center : q = focus
+    · subst q; simpa [x,stripPillarColumn] using good
+    · by_cases side : q = pillar
+      · simpa [x,stripPillarColumn,center,side,Ne.symm distinct] using
+          (show admissible ((List.finRange 4).map (fun _ => Role.N)) = true by decide)
+      · simpa [x,stripPillarColumn,center,side,Ne.symm distinct] using
+          (show admissible ((List.finRange 4).map (fun _ => Role.empty)) = true by decide)
+  have pins := ((admissible_iff_column_rules x).mp rules).1
+  have read (z : Nat) (fit : z < 4) (q : Fin (stripConfig k).n) : raw ⟨z,q⟩ = x ⟨z,fit⟩ q := by
+    simp [raw,Grid.raw,fit]
+  have wall (z : Nat) (fit : z < 4) : raw ⟨z,pillar⟩ = .N := by
+    rw [read z fit pillar]
+    simp [x,stripPillarColumn,Ne.symm distinct]
+  have occupiedWall (z : Nat) (fit : z < 4) :
+      (⟨z,pillar⟩ : Site (stripConfig k).n) ∈ occupied raw 4 :=
+    (occupied_iff _ _ _).mpr ⟨fit,by rw [wall z fit]; decide⟩
+  apply grounded_of_walks
+  intro ⟨z,q⟩ present
+  change (⟨z,q⟩ : Site (stripConfig k).n) ∈ occupied raw 4 at present
+  change path z q
+  induction z using Nat.strongRecOn generalizing q with
+  | ind z ih =>
+    by_cases floor : z = 0
+    · exact .seed present (by simp [floor])
+    obtain ⟨fit,live⟩ := (occupied_iff _ _ _).mp present
+    change z < 4 at fit
+    have lower (stop : raw ⟨z-1,q⟩ ≠ .empty) : path z q := by
+      have below := (occupied_iff raw 4 ⟨z-1,q⟩).mpr ⟨by change z-1 < 4; omega,stop⟩
+      exact .step present (by simp [supportWalk,lowerStep,show z-1+1=z by omega])
+        (ih (z-1) (by omega) q below)
+    by_cases center : q = focus
+    · subst q
+      cases role : raw ⟨z,focus⟩ with
+      | empty => exact (live role).elim
+      | P =>
+        have check := (List.all_eq_true.mp pins) _ present
+        change (raw ⟨z,focus⟩ != .P || z == 0 || raw ⟨z-1,focus⟩ != .empty) = true at check
+        exact lower (by simpa [role,floor] using check)
+      | N | C =>
+        have here := occupiedWall z fit
+        have below := occupiedWall (z-1) (by omega)
+        exact .step present (by simp [supportWalk,connected,role,wall z fit,adjacent])
+          (.step here (by simp [supportWalk,lowerStep,show z-1+1=z by omega])
+            (ih (z-1) (by omega) pillar below))
+    · by_cases side : q = pillar
+      · subst q; exact lower (by rw [wall _ (by omega)]; decide)
+      · exact (live (by rw [read z fit q]; simp [x,stripPillarColumn,center,side])).elim
+
+/-- A crystal-free rule-A column with one adjacent ordinary pillar is manufacturable. -/
+theorem strip_make_col_with_pillar_of_no_crystal (k : Nat) (focus pillar : Fin (stripConfig k).n)
+    (distinct : focus ≠ pillar) (adjacent : ringAdjacent focus pillar = true) (col : Fin 4 → Role)
+    (good : admissible ((List.finRange 4).map col) = true) (free : ∀ z, col z ≠ .C) :
+    SpatialMake (stripPillarColumn k focus pillar col) := by
+  apply crystal_free_make_of_grounded _ (stripPillarColumn_grounded k focus pillar distinct adjacent col good)
+  · intro z q; by_cases center : q = focus <;> by_cases side : q = pillar <;>
+      simp [stripPillarColumn,center,side,free z,Ne.symm distinct]
+  · exact ⟨0,pillar,by simp [spatial,stripPillarColumn,Ne.symm distinct]⟩
+
+/-- A vertically packed rule-A column can take an ordinary pillar on either side. -/
+theorem strip_make_col_with_pillar_of_solid (k : Nat) (focus pillar : Fin (stripConfig k).n)
+    (distinct : focus ≠ pillar) (col : Fin 4 → Role) (good : admissible ((List.finRange 4).map col) = true)
+    (live : ∃ z, col z ≠ .empty)
+    (solid : ∀ z : Fin 4, 0 < z.val → col z ≠ .empty →
+      col ⟨z.val-1,Nat.lt_of_le_of_lt (Nat.sub_le _ _) z.isLt⟩ ≠ .empty) :
+    SpatialMake (stripPillarColumn k focus pillar col) := by
+  let x := stripSingle focus col
+  have made := strip_make_single_col k focus col good live solid
+  have padded := strip_add_ordinary_pillars x (fun q => q == pillar) made
+    (grounded_controllable x (strip_solid_single focus col solid)) (by
+      intro z q selected
+      have eq : q = pillar := beq_iff_eq.mp selected
+      subst q
+      simp [x,stripSingle,Ne.symm distinct])
+  have eq : (fun z q => if q == pillar then .N else x z q) = stripPillarColumn k focus pillar col := by
+    funext z q
+    by_cases center : q = focus
+    · subst q; simp [x,stripSingle,stripPillarColumn,distinct]
+    · simp [x,stripSingle,stripPillarColumn,center]
+  exact eq ▸ padded
+
+private theorem strip_make_ordinary_columns {c : Config} (chosen : Fin c.n → Bool)
+    (live : NonemptyGrid spatial (fun _ q => if chosen q then .N else .empty)) :
+    SpatialMake (fun _ q => if chosen q then .N else .empty) := by
+  let x : Skeleton c := fun _ q => if chosen q then .N else .empty
+  apply crystal_free_make_of_grounded x
+  · apply solid_columns_grounded
+    intro z q _ occupied
+    exact occupied
+  · intro z q; cases h : chosen q <;> simp [x,h]
+  · exact live
+
+/-- After removing `t` columns on the left, fill the new positions on the right with ordinary pillars. -/
+def stripPeelSuffix (k t : Nat) (x : Skeleton (stripConfig k)) : Skeleton (stripConfig k) := fun z q =>
+  if t ≤ q.val ∧ q.val < k+2 then x z q
+  else if k+2 ≤ q.val ∧ q.val < t+(k+2) then .N else .empty
+
+private def peelLeftFocus (k t : Nat) (bound : t < k+2) : Fin (stripConfig k).n :=
+  ⟨t,by change t < 2*(k+2); omega⟩
+
+private def peelLeftPillar (k t : Nat) (bound : t < k+2) : Fin (stripConfig k).n :=
+  ⟨if t = 0 then 2*(k+2)-1 else t-1,by change (if t = 0 then _ else _) < 2*(k+2); split <;> omega⟩
+
+/-- Reassemble stable suffixes from right to left, using a donor pillar past the removed end. -/
+theorem strip_make_peel_chain_left (k : Nat) (x : Skeleton (stripConfig k))
+    (confined : ∀ z q, k+2 ≤ q.val → x z q = .empty)
+    (stable : ∀ t ≤ k+2, Stable (stripPeelSuffix k t x))
+    (live : ∀ t ≤ k+2, NonemptyGrid spatial (stripPeelSuffix k t x))
+    (donor : ∀ t (bound : t < k+2),
+      let focus := peelLeftFocus k t bound
+      let pillar := peelLeftPillar k t bound
+      SpatialMake (stripPillarColumn k focus pillar (fun z => x z focus)) ∧
+      Stable (stripPillarColumn k focus pillar (fun z => x z focus))) : SpatialMake x := by
+  let w := k+2
+  have stages (fuel : Nat) (fit : fuel ≤ w) : SpatialMake (stripPeelSuffix k (w-fuel) x) := by
+    induction fuel with
+    | zero =>
+      have eq : stripPeelSuffix k (w-0) x =
+          (fun _ q => if decide (w ≤ q.val ∧ q.val < w+w) then .N else .empty) := by
+        funext z q
+        have noData : ¬ (w ≤ q.val ∧ q.val < w) := by omega
+        simp [stripPeelSuffix,← show w = k+2 from rfl,noData]
+      rw [eq]
+      apply strip_make_ordinary_columns
+      rw [← eq]
+      exact live _ (by omega)
+    | succ fuel ih =>
+      let t := w-(fuel+1)
+      have bound : t < k+2 := by dsimp [t,w]; omega
+      let focus := peelLeftFocus k t bound
+      let pillar := peelLeftPillar k t bound
+      let b := stripPillarColumn k focus pillar (fun z => x z focus)
+      let a := stripPeelSuffix k (t+1) x
+      have focusVal : focus.val = t := rfl
+      have pillarOut : pillar.val < t ∨ t+(k+2) ≤ pillar.val := by
+        change (if t = 0 then 2*(k+2)-1 else t-1) < t ∨
+          t+(k+2) ≤ (if t = 0 then 2*(k+2)-1 else t-1)
+        split <;> omega
+      have aMade : SpatialMake a := by
+        have prev := ih (by omega)
+        simpa [a,show w-fuel = t+1 by dsimp [t]; omega] using prev
+      obtain ⟨bMade,bStable⟩ := donor t bound
+      change SpatialMake (stripPeelSuffix k t x)
+      have seam := strip_kept_nonwrapping k (t+1) (by omega)
+      have window := strip_kept_nonwrapping k t (by omega)
+      refine strip_make_peel_step (stripPeelSuffix k t x) a b (t+1) t aMade bMade
+        (stable _ (by omega)) bStable ?_ ?_ ?_ ?_ ?_ ?_ (stable _ (by omega)) (live _ (by omega))
+      · intro z q out
+        have neg : ¬ (t+1 ≤ q.val ∧ q.val < t+1+(k+2)) := by simp [← seam q,out]
+        simp [a,stripPeelSuffix,show ¬ (t+1 ≤ q.val ∧ q.val < k+2) by omega,
+          show ¬ (k+2 ≤ q.val ∧ q.val < t+1+(k+2)) by omega]
+      · intro z q inside
+        obtain ⟨lo,hi⟩ := (seam q).mp inside
+        have diff : q ≠ pillar := by
+          intro eq; subst q
+          have v : pillar.val < t ∨ t+1+(k+2) ≤ pillar.val := by
+            change (if t = 0 then 2*(k+2)-1 else t-1) < t ∨
+              t+1+(k+2) ≤ (if t = 0 then 2*(k+2)-1 else t-1)
+            split <;> omega
+          omega
+        have ne : q ≠ focus := by intro eq; subst q; omega
+        simp [b,stripPillarColumn,ne,diff]
+      · intro z q kept
+        obtain ⟨lo,hi⟩ := (window q).mp kept
+        by_cases atEnd : q.val = t
+        · have eq : q = focus := Fin.ext atEnd
+          have out : stripWindowKeeps (c := stripConfig k) (t+1) q = false := by
+            simp [Bool.eq_false_iff,seam q,show ¬ t+1 ≤ q.val by omega]
+          rw [out]
+          simp [b,stripPillarColumn,eq,stripPeelSuffix,focusVal,bound]
+        · have inside := (seam q).mpr ⟨by omega,by omega⟩
+          simp [inside,a,stripPeelSuffix,show t+1 ≤ q.val by omega,show t ≤ q.val by omega,
+            show q.val < t+1+(k+2) by omega,hi]
+      · intro z q out
+        have neg : ¬ (t ≤ q.val ∧ q.val < t+(k+2)) := by simp [← window q,out]
+        simp [stripPeelSuffix,show ¬ (t ≤ q.val ∧ q.val < k+2) by omega,
+          show ¬ (k+2 ≤ q.val ∧ q.val < t+(k+2)) by omega]
+      · intro z q crystal
+        apply (window q).mpr
+        by_cases inData : t+1 ≤ q.val ∧ q.val < k+2
+        · omega
+        · simp only [a,stripPeelSuffix,inData,ite_false] at crystal
+          split at crystal <;> exact Role.noConfusion crystal
+      · intro z q crystal
+        apply (window q).mpr
+        by_cases center : q = focus
+        · subst q; omega
+        · simp only [b,stripPillarColumn,center,ite_false] at crystal
+          split at crystal <;> exact Role.noConfusion crystal
+  have made : SpatialMake (stripPeelSuffix k 0 x) := by simpa using stages w (Nat.le_refl _)
+  have eq : stripPeelSuffix k 0 x = x := by
+    funext z q
+    by_cases fit : q.val < k+2
+    · simp [stripPeelSuffix,fit]
+    · simp [stripPeelSuffix,fit,confined z q (by omega)]
+  exact eq ▸ made
+
+/-- Keep the first `t` data columns of the back half, with ordinary pillars immediately to their left. -/
+def stripPeelPrefix (k t : Nat) (x : Skeleton (stripConfig k)) : Skeleton (stripConfig k) := fun z q =>
+  if k+2 ≤ q.val ∧ q.val < t+(k+2) then x z q
+  else if t ≤ q.val ∧ q.val < k+2 then .N else .empty
+
+private def peelRightFocus (k t : Nat) (bound : t < k+2) : Fin (stripConfig k).n :=
+  ⟨t+(k+2),by change t+(k+2) < 2*(k+2); omega⟩
+
+private def peelRightPillar (k t : Nat) (bound : t < k+2) : Fin (stripConfig k).n :=
+  ⟨if t+1 = k+2 then 0 else t+1+(k+2),by
+    change (if t+1 = k+2 then _ else _) < 2*(k+2)
+    split <;> omega⟩
+
+/-- Reassemble stable prefixes from left to right, with the target aligned to the back half. -/
+theorem strip_make_peel_chain_right (k : Nat) (x : Skeleton (stripConfig k))
+    (confined : ∀ z q, q.val < k+2 → x z q = .empty)
+    (stable : ∀ t ≤ k+2, Stable (stripPeelPrefix k t x))
+    (live : ∀ t ≤ k+2, NonemptyGrid spatial (stripPeelPrefix k t x))
+    (donor : ∀ t (bound : t < k+2),
+      let focus := peelRightFocus k t bound
+      let pillar := peelRightPillar k t bound
+      SpatialMake (stripPillarColumn k focus pillar (fun z => x z focus)) ∧
+      Stable (stripPillarColumn k focus pillar (fun z => x z focus))) : SpatialMake x := by
+  have stages (t : Nat) (fit : t ≤ k+2) : SpatialMake (stripPeelPrefix k t x) := by
+    induction t with
+    | zero =>
+      have eq : stripPeelPrefix k 0 x = (fun _ q => if decide (q.val < k+2) then .N else .empty) := by
+        funext z q
+        have noData : ¬ (k+2 ≤ q.val ∧ q.val < k+2) := by omega
+        simp [stripPeelPrefix,noData]
+      rw [eq]
+      apply strip_make_ordinary_columns
+      rw [← eq]
+      exact live _ (by omega)
+    | succ t ih =>
+      have bound : t < k+2 := by omega
+      let focus := peelRightFocus k t bound
+      let pillar := peelRightPillar k t bound
+      let a := stripPeelPrefix k t x
+      let b := stripPillarColumn k focus pillar (fun z => x z focus)
+      have focusVal : focus.val = t+(k+2) := rfl
+      have pillarOut : pillar.val < t+1 ∨ t+1+(k+2) ≤ pillar.val := by
+        change (if t+1 = k+2 then 0 else t+1+(k+2)) < t+1 ∨
+          t+1+(k+2) ≤ (if t+1 = k+2 then 0 else t+1+(k+2))
+        split <;> omega
+      obtain ⟨bMade,bStable⟩ := donor t bound
+      have seam := strip_kept_nonwrapping k t (by omega)
+      have window := strip_kept_nonwrapping k (t+1) fit
+      refine strip_make_peel_step (stripPeelPrefix k (t+1) x) a b t (t+1) (ih (by omega)) bMade
+        (stable _ (by omega)) bStable ?_ ?_ ?_ ?_ ?_ ?_ (stable _ fit) (live _ fit)
+      · intro z q out
+        have neg : ¬ (t ≤ q.val ∧ q.val < t+(k+2)) := by simp [← seam q,out]
+        simp [a,stripPeelPrefix,show ¬ (k+2 ≤ q.val ∧ q.val < t+(k+2)) by omega,
+          show ¬ (t ≤ q.val ∧ q.val < k+2) by omega]
+      · intro z q inside
+        obtain ⟨lo,hi⟩ := (seam q).mp inside
+        have diff : q ≠ pillar := by
+          intro eq; subst q
+          change t ≤ (if t+1 = k+2 then 0 else t+1+(k+2)) at lo
+          change (if t+1 = k+2 then 0 else t+1+(k+2)) < t+(k+2) at hi
+          split at lo <;> split at hi <;> omega
+        have ne : q ≠ focus := by intro eq; subst q; omega
+        simp [b,stripPillarColumn,ne,diff]
+      · intro z q kept
+        obtain ⟨lo,hi⟩ := (window q).mp kept
+        by_cases atEnd : q.val = t+(k+2)
+        · have eq : q = focus := Fin.ext atEnd
+          have out : stripWindowKeeps (c := stripConfig k) t q = false := by
+            simp [Bool.eq_false_iff,seam q,atEnd]
+          rw [out]
+          simp [b,stripPillarColumn,eq,stripPeelPrefix,focusVal,show k+2 ≤ t+(k+2) by omega,
+            show t+(k+2) < t+1+(k+2) by omega]
+        · have hi' : q.val < t+(k+2) := by omega
+          have inside := (seam q).mpr ⟨by omega,hi'⟩
+          simp [inside,a,stripPeelPrefix,lo,show t ≤ q.val by omega,hi,hi']
+      · intro z q out
+        have neg : ¬ (t+1 ≤ q.val ∧ q.val < t+1+(k+2)) := by simp [← window q,out]
+        simp [stripPeelPrefix,show ¬ (k+2 ≤ q.val ∧ q.val < t+1+(k+2)) by omega,
+          show ¬ (t+1 ≤ q.val ∧ q.val < k+2) by omega]
+      · intro z q crystal
+        apply (window q).mpr
+        by_cases inData : k+2 ≤ q.val ∧ q.val < t+(k+2)
+        · omega
+        · simp only [a,stripPeelPrefix,inData,ite_false] at crystal
+          split at crystal <;> exact Role.noConfusion crystal
+      · intro z q crystal
+        apply (window q).mpr
+        by_cases center : q = focus
+        · subst q; omega
+        · simp only [b,stripPillarColumn,center,ite_false] at crystal
+          split at crystal <;> exact Role.noConfusion crystal
+  have eq : stripPeelPrefix k (k+2) x = x := by
+    funext z q
+    have fit : q.val < (k+2)+(k+2) := by have := q.isLt; change q.val < 2*(k+2) at this; omega
+    by_cases lower : k+2 ≤ q.val
+    · simp [stripPeelPrefix,lower,fit]
+    · simp [stripPeelPrefix,lower,confined z q (by omega)]
+  exact eq ▸ stages (k+2) (Nat.le_refl _)
+
+/-- A connected ordinary/crystal band may use the support under its leftmost column.
+    Every other occupied site has an immediate vertical support. -/
+theorem strip_grounded_of_band {c : Config} (x : Skeleton c) (row : Fin c.H) (left : Fin c.n)
+    (right : Nat) (positive : 0 < row.val)
+    (foot : x ⟨row.val-1,Nat.lt_of_le_of_lt (Nat.sub_le _ _) row.isLt⟩ left ≠ .empty)
+    (band : ∀ q, left.val ≤ q.val → q.val ≤ right → x row q = .N ∨ x row q = .C)
+    (rests : ∀ z q, 0 < z.val → x z q ≠ .empty →
+      x ⟨z.val-1,Nat.lt_of_le_of_lt (Nat.sub_le _ _) z.isLt⟩ q ≠ .empty ∨
+        (z = row ∧ left.val ≤ q.val ∧ q.val ≤ right)) : G x := by
+  let raw := Grid.raw .empty x
+  let path (z : Nat) (q : Fin c.n) : Prop :=
+    Reaches (occupied raw c.H) (supportWalk raw) (fun p => p.z == 0) ⟨z,q⟩
+  have read (z : Fin c.H) (q : Fin c.n) : raw ⟨z.val,q⟩ = x z q := by simp [raw,Grid.raw,z.isLt]
+  have haveSite (z : Fin c.H) (q : Fin c.n) (live : x z q ≠ .empty) :
+      (⟨z.val,q⟩ : Site c.n) ∈ occupied raw c.H := (occupied_iff _ _ _).mpr ⟨z.isLt,by rwa [read]⟩
+  have horizontal (q : Fin c.n) (lo : left.val ≤ q.val) (hi : q.val ≤ right)
+      (under : path (row.val-1) left) : path row.val q := by
+    induction level : q.val using Nat.strongRecOn generalizing q with
+    | ind n ih =>
+      have top := band q lo hi
+      have live : x row q ≠ .empty := by rcases top with h | h <;> simp [h]
+      have origin := haveSite row q live
+      by_cases start : q = left
+      · subst q
+        exact .step origin (by simp [supportWalk,lowerStep,show row.val-1+1 = row.val by omega]) under
+      · let prev : Fin c.n := ⟨q.val-1,Nat.lt_of_le_of_lt (Nat.sub_le _ _) q.isLt⟩
+        have ne : q.val ≠ left.val := fun eq => start (Fin.ext eq)
+        have lt : prev.val < n := by change q.val-1 < n; omega
+        have plo : left.val ≤ prev.val := by change left.val ≤ q.val-1; omega
+        have phi : prev.val ≤ right := by change q.val-1 ≤ right; omega
+        have a := ih prev.val lt prev plo phi rfl
+        have edge : ringAdjacent q prev = true := by
+          have sum : prev.val + 1 = q.val := by change q.val-1+1 = q.val; omega
+          simp [ringAdjacent,sum,Nat.mod_eq_of_lt q.isLt]
+        have link : supportWalk raw ⟨row.val,q⟩ ⟨row.val,prev⟩ = true := by
+          rcases top with g | g <;> rcases band prev plo phi with b | b <;>
+            simp [supportWalk,connected,read,g,b,edge]
+        exact .step origin link a
+  apply grounded_of_walks
+  intro ⟨z,q⟩ occupiedSite
+  change path z q
+  induction z using Nat.strongRecOn generalizing q with
+  | ind z ih =>
+    by_cases ground : z = 0
+    · exact .seed occupiedSite (by simp [ground])
+    obtain ⟨fit,live⟩ := (occupied_iff _ _ _).mp occupiedSite
+    change z < c.H at fit
+    let h : Fin c.H := ⟨z,fit⟩
+    have material : x h q ≠ .empty := by simpa only [← read h q] using live
+    rcases rests h q (by change 0 < z; omega) material with below | ⟨eq,lo,hi⟩
+    · have target := haveSite ⟨z-1,by omega⟩ q below
+      exact .step occupiedSite (by simp [supportWalk,lowerStep,show z-1+1 = z by omega])
+        (ih (z-1) (by omega) q target)
+    · have same : z = row.val := congrArg Fin.val eq
+      have target := haveSite ⟨row.val-1,by have := row.isLt; omega⟩ left foot
+      rw [same]
+      exact horizontal q lo hi (ih (row.val-1) (by omega) left target)
+
+private theorem strip_peel_right_adjacent (k t : Nat) (bound : t < k+2) :
+    peelRightFocus k t bound ≠ peelRightPillar k t bound ∧
+      ringAdjacent (peelRightFocus k t bound) (peelRightPillar k t bound) = true := by
+  constructor
+  · intro eq
+    have values := congrArg Fin.val eq
+    change t+(k+2) = (if t+1 = k+2 then 0 else t+1+(k+2)) at values
+    split at values <;> omega
+  · have next : ((peelRightFocus k t bound).val+1) % (stripConfig k).n =
+        (peelRightPillar k t bound).val := by
+      change (t+(k+2)+1) % (2*(k+2)) = (if t+1 = k+2 then 0 else t+1+(k+2))
+      split
+      · rw [show t+(k+2)+1 = 2*(k+2) by omega, Nat.mod_self]
+      · rw [Nat.mod_eq_of_lt (by omega)]
+        omega
+    simp [ringAdjacent,next]
+
+private theorem strip_row_cases : ∀ z : Fin 4, z = 0 ∨ z = 1 ∨ z = 2 ∨ z = 3 := by decide
+
+private theorem strip_fusion_ground_iff {c : Config} (raw : Raw c.n Role)
+    (noFirst : ∀ q, raw ⟨1,q⟩ ≠ .C) {g : Group c.n} (group : g ∈ fusionGroups raw c.H)
+    {a b : Site c.n} (insideA : a ∈ g) (insideB : b ∈ g) : a.z = 0 ↔ b.z = 0 := by
+  let domain := (sites c.n c.H).filter (fun p => raw p == .C)
+  have edges (p q : Site c.n) (edge : fused raw p q = true) : p.z = 0 ↔ q.z = 0 := by
+    have pair := fused_connected raw p q edge
+    have roles := (Bool.and_eq_true_iff.mp edge).1
+    have crystalP : raw p = .C := beq_iff_eq.mp (Bool.and_eq_true_iff.mp roles).1
+    have crystalQ : raw q = .C := beq_iff_eq.mp (Bool.and_eq_true_iff.mp roles).2
+    have later (s : Site c.n) (h : raw s = .C) : s.z ≠ 1 := by
+      intro row
+      obtain ⟨z,r⟩ := s
+      change z = 1 at row
+      subst z
+      exact noFirst _ h
+    have aboveP := later p crystalP
+    have aboveQ := later q crystalQ
+    simp [connected,crystalP,crystalQ,Bool.and_eq_true,Bool.or_eq_true] at pair
+    rcases pair with ⟨_,below | above⟩ | ⟨same,_⟩ <;> omega
+  obtain ⟨seed,_,eq⟩ := components_seed domain (fused raw) group
+  have walk {p : Site c.n} (hp : p ∈ g) : p.z = 0 ↔ seed.z = 0 := by
+    have path : ConnectedIn domain (fused raw) p seed := by
+      apply (reach_iff _ _ _ _).mp
+      rw [eq] at hp
+      exact hp
+    clear hp
+    induction path with
+    | seed _ yes => rw [of_decide_eq_true yes]
+    | step _ edge _ ih => exact (edges _ _ edge).trans ih
+  exact (walk insideA).trans (walk insideB).symm
+
+/-- A ground crystal can be cut away through an adjacent ground trigger while higher
+    crystals survive, provided there are no crystals on row one. -/
+theorem strip_make_ground_gap_from_trigger {c : Config} (x y : Skeleton c) (q trigger : Fin c.n)
+    (made : SpatialMake x) (stable : Stable y) (live : NonemptyGrid spatial y)
+    (keep : Side.front.keeps q = true) (remove : Side.front.keeps trigger = false)
+    (adjacent : ringAdjacent trigger q = true) (groundQ : (0:Nat) < c.H)
+    (atQ : x ⟨0,groundQ⟩ q = .C) (atTrigger : x ⟨0,groundQ⟩ trigger = .C)
+    (uniqueGround : ∀ p, Side.front.keeps p = true → x ⟨0,groundQ⟩ p = .C → p = q)
+    (separated : ∀ p : Site c.n, p.z = 1 → Grid.raw .empty x p ≠ .C)
+    (outside : ∀ p : Site c.n, Grid.raw .empty x p = .C → Side.front.keeps p.q = false → p.z = 0)
+    (target : ∀ z p, y z p = if Side.front.keeps p && !(p == q && z.val == 0) then x z p else .empty) :
+    SpatialMake y := by
+  let raw := Grid.raw .empty x
+  let clipped : Raw c.n Role := fun p => if Side.front.keeps p.q then raw p else .empty
+  let groups := fusionGroups raw c.H
+  have read (z : Fin c.H) (p : Fin c.n) : clipped ⟨z.val,p⟩ = if Side.front.keeps p then x z p else .empty := by
+    simp [clipped,raw,Grid.raw,z.isLt]
+  have visible (p : Site c.n) (crystal : raw p = .C) (kept : Side.front.keeps p.q = true) : clipped p = .C := by
+    obtain ⟨level,r⟩ := p
+    by_cases h : level < c.H
+    · simpa [clipped,kept] using crystal
+    · simp [raw,Grid.raw,h] at crystal
+  have dropGround : removeBroken clipped groups ⟨0,q⟩ = .empty := by
+    let a : Site c.n := ⟨0,q⟩
+    let b : Site c.n := ⟨0,trigger⟩
+    have aRole : raw a = .C := by simp [a,raw,Grid.raw,groundQ,atQ]
+    have bRole : raw b = .C := by simp [b,raw,Grid.raw,groundQ,atTrigger]
+    have inDomain : a ∈ (sites c.n c.H).filter (fun p => raw p == .C) := by
+      apply List.mem_filter.mpr
+      refine ⟨?_,by simp [aRole]⟩
+      exact List.mem_flatMap.mpr ⟨0,List.mem_range.mpr groundQ,List.mem_map.mpr ⟨q,List.mem_finRange _,rfl⟩⟩
+    obtain ⟨g,hg,ha⟩ := components_cover _ _ inDomain
+    have edge : fused raw b a = true := by simp [fused,connected,aRole,bRole,a,b,adjacent]
+    have hb := fusionGroups_closed_at_edge raw c.H hg ha groundQ edge
+    have bGone : clipped b = .empty := by simpa [b,groundQ,remove] using read ⟨0,groundQ⟩ trigger
+    have dropped : (groups.filter (fun g => g.any fun p => clipped p == .empty)).any
+        (·.contains a) = true := by
+      apply List.any_eq_true.mpr
+      refine ⟨g,List.mem_filter.mpr ⟨hg,?_⟩,by simpa using ha⟩
+      exact List.any_eq_true.mpr ⟨b,hb,by simp [bGone]⟩
+    change removeBroken clipped groups a = .empty
+    unfold removeBroken
+    rw [dropped]
+    rfl
+  have cells (z : Fin c.H) (p : Fin c.n) : removeBroken clipped groups ⟨z.val,p⟩ = y z p := by
+    rw [target]
+    cases h : Side.front.keeps p
+    · rcases removeBroken_eq_or_empty clipped groups ⟨z.val,p⟩ with eq | eq <;> simp [eq,h,read]
+    · by_cases ground : p = q ∧ z.val = 0
+      · obtain ⟨rfl,hz⟩ := ground
+        rw [hz,dropGround]
+        simp
+      · have retained : removeBroken clipped groups ⟨z.val,p⟩ = x z p := by
+          by_cases crystal : x z p = .C
+          · by_cases low : z.val = 0
+            · have z0 : z = ⟨0,groundQ⟩ := Fin.ext low
+              exact (ground ⟨uniqueGround p h (z0 ▸ crystal),low⟩).elim
+            · have survives : (groups.filter (fun g => g.any fun s => clipped s == .empty)).any
+                    (·.contains (⟨z.val,p⟩ : Site c.n)) = false := by
+                apply Bool.eq_false_iff.mpr
+                intro erased
+                obtain ⟨g,hg,hp⟩ := List.any_eq_true.mp erased
+                obtain ⟨absent,habsent,missing⟩ := List.any_eq_true.mp (List.mem_filter.mp hg).2
+                have wasCrystal := fusionGroups_sites_crystal raw c.H (List.mem_filter.mp hg).1 habsent
+                have out : Side.front.keeps absent.q = false := by
+                  cases tag : Side.front.keeps absent.q
+                  · rfl
+                  · have present := visible absent wasCrystal tag
+                    simp [present] at missing
+                have same := strip_fusion_ground_iff raw (fun s => separated _ rfl) (List.mem_filter.mp hg).1
+                  (show (⟨z.val,p⟩ : Site c.n) ∈ g by simpa using hp) habsent
+                exact low (same.mpr (outside absent wasCrystal out))
+              unfold removeBroken
+              rw [survives]
+              simp only [Bool.false_eq_true,ite_false,read,h,ite_true]
+          · rw [removeBroken_eq_of_not_member clipped groups _ (fun g hg hp =>
+              crystal (by simpa [raw,Grid.raw,z.isLt] using fusionGroups_sites_crystal raw c.H hg hp)),read,h]
+            rfl
+        have valid : (true && !(p == q && z.val == 0)) = true := by
+          by_cases focus : p = q
+          · have nonzero : z.val ≠ 0 := fun same => ground ⟨focus,same⟩
+            simp [focus,nonzero]
+          · simp [focus]
+        rw [valid,ite_eq_left rfl]
+        exact retained
+  have eq : removeBroken clipped groups = Grid.raw .empty y := by
+    funext p
+    obtain ⟨z,r⟩ := p
+    by_cases fit : z < c.H
+    · simpa [Grid.raw,fit] using cells ⟨z,fit⟩ r
+    · have vacant : Grid.raw .empty y ⟨z,r⟩ = .empty := by simp [Grid.raw,fit]
+      rw [vacant]
+      rcases removeBroken_eq_or_empty clipped groups ⟨z,r⟩ with same | gone
+      · rw [same]
+        simp [clipped,raw,Grid.raw,fit]
+      · exact gone
+  have cutEq : cut spatial x .front = y := by
+    change collapse c .empty id clipped c.H groups = _
+    rw [collapse_spatial_prepared,eq]
+    exact stable
+  have cutLive : NonemptyGrid spatial (cut spatial x .front) := by rw [cutEq]; exact live
+  have result : SpatialMake (cut spatial x .front) := .unary (.cut .front) made cutLive
+  exact cutEq ▸ result
+
+/-- Release the ground gap of a `·NC·` column with a right pillar at any strip width. -/
+theorem strip_make_col_ground_gap_NC (k : Nat) :
+    SpatialMake (stripPillarColumn k 0 1 (fourRowColumn .empty .N .C .empty)) := by
+  let c := stripConfig k
+  let last : Fin c.n := ⟨2*(k+2)-1,by change 2*(k+2)-1 < 2*(k+2); omega⟩
+  let core := fourRowColumn .C .N .C .empty
+  let target := fourRowColumn .empty .N .C .empty
+  let a := stripPillarColumn k 0 1 core
+  let b := stripSingle last (fourRowColumn .C .empty .empty .empty)
+  let y := stripPillarColumn k 0 1 target
+  let x : Skeleton c := fun z q => if stripWindowKeeps (c := c) 0 q then a z q else b z q
+  have adj : ringAdjacent (0 : Fin c.n) 1 = true := by
+    simp [ringAdjacent,show (1:Nat) % c.n = 1 from Nat.mod_eq_of_lt (by change 1 < 2*(k+2); omega)]
+  have aMade : SpatialMake a := strip_make_col_with_pillar_of_solid k 0 1 (by
+    intro h; have h' := congrArg Fin.val h; change (0:Nat) = 1 at h'; omega) core (by decide)
+    ⟨0,by decide⟩ (by decide)
+  have aStable : Stable a := grounded_stable _
+    (stripPillarColumn_grounded k 0 1 (by intro h; have h' := congrArg Fin.val h; change (0:Nat) = 1 at h'; omega)
+      adj core (by decide))
+  have bMade : SpatialMake b := strip_make_tight_single k last _ 0 (by decide) (by decide)
+  have bStable : Stable b := grounded_stable _ (strip_solid_single last _ (by
+    intro z positive live
+    rcases strip_row_cases z with rfl | rfl | rfl | rfl
+    · contradiction
+    · exact (live rfl).elim
+    · exact (live rfl).elim
+    · exact (live rfl).elim))
+  have lastVal : last.val = 2*(k+2)-1 := rfl
+  have lastOut : stripWindowKeeps (c := c) 0 last = false := by
+    simp [Bool.eq_false_iff,strip_kept_zero k last,lastVal,show ¬ 2*(k+2)-1 < k+2 by omega]
+  have leftIn : stripWindowKeeps (c := c) 0 0 = true := (strip_kept_zero k 0).mpr (by change 0 < k+2; omega)
+  have rightIn : stripWindowKeeps (c := c) 0 1 = true := (strip_kept_zero k 1).mpr (by change 1 < k+2; omega)
+  have made : SpatialMake x := by
+    apply strip_make_merge_at a b 0 aMade bMade aStable bStable
+    · intro z q outside
+      have ne : q ≠ 0 := by intro e; subst q; simp [leftIn] at outside
+      have ne' : q ≠ 1 := by intro e; subst q; simp [rightIn] at outside
+      simp [a,stripPillarColumn,ne,ne']
+    · intro z q inside
+      have ne : q ≠ last := by intro e; subst q; simp [lastOut] at inside
+      simp [b,stripSingle,ne]
+  have zeroNe : (0 : Fin c.n) ≠ 1 := by intro eq; have h := congrArg Fin.val eq; change (0:Nat)=1 at h; omega
+  have keep_eq (q : Fin c.n) : stripWindowKeeps (c := c) 0 q = Side.front.keeps q := by
+    unfold stripWindowKeeps
+    congr 1
+    apply Fin.ext
+    change (q.val+c.n-0%c.n)%c.n=q.val
+    simp [Nat.mod_eq_of_lt q.isLt]
+  refine strip_make_ground_gap_from_trigger x y 0 last made
+    (grounded_stable _ (stripPillarColumn_grounded k 0 1 zeroNe adj target (by decide)))
+    ⟨0,1,by simp [spatial,y,stripPillarColumn,Ne.symm zeroNe]⟩
+    ((keep_eq _).symm ▸ leftIn) ((keep_eq _).symm ▸ lastOut) ?_ (by change 0 < 4; decide) ?_ ?_ ?_ ?_ ?_ ?_
+  · have next : (last.val+1) % c.n = 0 := by
+      change (2*(k+2)-1+1) % (2*(k+2)) = 0
+      rw [show 2*(k+2)-1+1=2*(k+2) by omega,Nat.mod_self]
+    simp [ringAdjacent,next]
+  · simp [x,leftIn,a,stripPillarColumn,core,fourRowColumn]
+  · simp [x,lastOut,b,stripSingle,fourRowColumn]
+  · intro q kept crystal
+    have win : stripWindowKeeps (c := c) 0 q = true := (keep_eq q).trans kept
+    change x (0 : Fin 4) q = .C at crystal
+    have xa : x 0 q = a 0 q := ite_eq_left win
+    rw [xa] at crystal
+    by_cases center : q = 0
+    · exact center
+    · by_cases side : q = 1 <;> simp [a,stripPillarColumn,center,side,Ne.symm zeroNe] at crystal
+  · intro ⟨z,q⟩ row
+    change z = 1 at row
+    subst z
+    simp only [Grid.raw,show 1 < c.H from by change 1 < 4; decide,dite_true]
+    change x 1 q ≠ .C
+    cases win : stripWindowKeeps (c := c) 0 q
+    · have xb : x 1 q = b 1 q := ite_eq_right (by simp [win])
+      rw [xb]
+      by_cases lastCol : q = last <;> simp [b,stripSingle,lastCol,fourRowColumn]
+    · have xa : x 1 q = a 1 q := ite_eq_left win
+      rw [xa]
+      by_cases center : q = 0 <;> by_cases side : q = 1 <;>
+        simp [a,stripPillarColumn,center,side,Ne.symm zeroNe,core,fourRowColumn]
+  · intro ⟨z,q⟩ crystal out
+    have win : stripWindowKeeps (c := c) 0 q = false := (keep_eq q).trans out
+    by_cases fit : z < c.H
+    · have fit4 : z < 4 := fit
+      have role : x ⟨z,fit⟩ q = .C := by simpa [Grid.raw,fit] using crystal
+      have xb : x ⟨z,fit⟩ q = b ⟨z,fit⟩ q := ite_eq_right (by simp [win])
+      rw [xb] at role
+      by_cases lastCol : q = last
+      · rcases strip_row_cases ⟨z,fit4⟩ with eq | eq | eq | eq
+        all_goals
+          have h := congrArg Fin.val eq
+          first | exact h | simp [b,stripSingle,lastCol,fourRowColumn,show z = _ from h] at role
+      · simp [b,stripSingle,lastCol] at role
+    · simp [Grid.raw,fit] at crystal
+  · intro z q
+    rw [← keep_eq]
+    by_cases center : q = 0
+    · subst q
+      rcases strip_row_cases z with rfl | rfl | rfl | rfl <;>
+        simp [y,a,x,leftIn,stripPillarColumn,core,target,fourRowColumn]
+    · by_cases side : q = 1
+      · subst q; simp [y,a,x,rightIn,stripPillarColumn,Ne.symm zeroNe]
+      · cases win : stripWindowKeeps (c := c) 0 q <;> simp [y,a,x,win,stripPillarColumn,center,side]
+
+private theorem strip_make_right_donor_NC (k t : Nat) (bound : t < k+2) :
+    SpatialMake (stripPillarColumn k (peelRightFocus k t bound) (peelRightPillar k t bound)
+      (fourRowColumn .empty .N .C .empty)) := by
+  let focus := peelRightFocus k t bound
+  let pillar := peelRightPillar k t bound
+  have focusEq : turnCol (0 : Fin (stripConfig k).n) focus.val = focus := by
+    apply Fin.ext
+    change (0+focus.val%(stripConfig k).n)%(stripConfig k).n = focus.val
+    simp [Nat.mod_eq_of_lt focus.isLt]
+  have pillarEq : turnCol (1 : Fin (stripConfig k).n) focus.val = pillar := by
+    apply Fin.ext
+    change (1+focus.val%(stripConfig k).n)%(stripConfig k).n = pillar.val
+    rw [Nat.mod_eq_of_lt focus.isLt]
+    change (1+(t+(k+2)))%(2*(k+2)) = (if t+1 = k+2 then 0 else t+1+(k+2))
+    split
+    · rw [show 1+(t+(k+2)) = 2*(k+2) by omega,Nat.mod_self]
+    · rw [Nat.mod_eq_of_lt (by omega)]; omega
+  let col := fourRowColumn .empty .N .C .empty
+  have eq : rotate (stripPillarColumn k 0 1 col) focus.val = stripPillarColumn k focus pillar col := by
+    funext z q
+    have same (r : Fin (stripConfig k).n) : unturnCol q focus.val = r ↔ q = turnCol r focus.val :=
+      ⟨fun h => (turn_unturn q focus.val).symm.trans (congrArg (fun p => turnCol p focus.val) h),
+        fun h => h ▸ unturn_turn r focus.val⟩
+    change (if unturnCol q focus.val = 0 then col z else if unturnCol q focus.val = 1 then .N else .empty) = _
+    simp [same,focusEq,pillarEq,stripPillarColumn]
+  exact eq ▸ peel_rotate_make (strip_make_col_ground_gap_NC k) focus.val
+
+/-- The ordinary top band can be added after right peels build the three-row prefix. -/
+theorem strip_make_ordinary_top (k : Nat) (x : Skeleton (stripConfig k)) (half : StripHalf k x)
+    (innerTop : ∀ i, x 3 (stripInner k i) = .N) (rightTop : x 3 (stripRight k) = .N) :
+    SpatialMake x := by
+  let w := k+2
+  let d := prefixGrid x (fun _ => 3)
+  have at0 (q : Fin (stripConfig k).n) : d 0 q = x 0 q := rfl
+  have at1 (q : Fin (stripConfig k).n) : d 1 q = x 1 q := rfl
+  have at2 (q : Fin (stripConfig k).n) : d 2 q = x 2 q := rfl
+  have at3 (q : Fin (stripConfig k).n) : d 3 q = .empty := rfl
+  have innerAt (q : Fin (stripConfig k).n) (lo : 0 < q.val) (hi : q.val < k+1) :
+      ∃ i, q = stripInner k i := by
+    refine ⟨⟨q.val-1,by omega⟩,Fin.ext ?_⟩
+    change q.val = q.val-1+1
+    omega
+  have noTopCrystal (q : Fin (stripConfig k).n) : x 3 q ≠ .C := by
+    by_cases left : q.val = 0
+    · have eq : q = 0 := Fin.ext left
+      subst q
+      rcases half.leftTop with g | g <;> simp [g]
+    · by_cases right : q.val = k+1
+      · have eq : q = stripRight k := Fin.ext right
+        simp [eq,rightTop]
+      · by_cases past : k+2 ≤ q.val
+        · simp [half.confined 3 q past]
+        · obtain ⟨i,rfl⟩ := innerAt q (by omega) (by omega)
+          simp [innerTop i]
+  have legal : A d := columnPrefix_preserves_A half.admissible (by
+    intro q
+    refine ⟨3,by change 3 ≤ 4; decide,fun _ => rfl,?_⟩
+    intro z crystal
+    rcases strip_row_cases z with rfl | rfl | rfl | rfl
+    · change 0 < 3; decide
+    · change 1 < 3; decide
+    · change 2 < 3; decide
+    · exact (noTopCrystal q crystal).elim)
+  have solidEnd (q : Fin (stripConfig k).n) (atEnd : q = 0 ∨ q = stripRight k) :
+      ∀ z : Fin 4, 0 < z.val → d z q ≠ .empty →
+        d ⟨z.val-1,Nat.lt_of_le_of_lt (Nat.sub_le _ _) z.isLt⟩ q ≠ .empty := by
+    intro z positive live
+    rcases strip_row_cases z with rfl | rfl | rfl | rfl
+    · contradiction
+    · change x 0 q ≠ .empty
+      rcases atEnd with rfl | rfl
+      · exact half.leftGround
+      · exact half.rightFull 0
+    · change x 1 q ≠ .empty
+      rcases atEnd with rfl | rfl
+      · rcases half.leftLow with g | g <;> simp [g]
+      · exact half.rightFull 1
+    · exact (live (at3 q)).elim
+  let source (q : Fin (stripConfig k).n) : Fin (stripConfig k).n :=
+    ⟨q.val-w,Nat.lt_of_le_of_lt (Nat.sub_le _ _) q.isLt⟩
+  let y : Skeleton (stripConfig k) := fun z q => if w ≤ q.val then d z (source q) else .empty
+  have normalize : rotate y w = d := by
+    funext z q
+    have qFit : q.val < 2*w := q.isLt
+    have wFit : w < 2*w := by dsimp [w]; omega
+    have atBack : (unturnCol q w).val = (q.val+w) % (2*w) := by
+      change (q.val+2*w-w%(2*w))%(2*w) = _
+      rw [Nat.mod_eq_of_lt wFit,show q.val+2*w-w=q.val+w by omega]
+    change (if w ≤ (unturnCol q w).val then d z (source (unturnCol q w)) else .empty) = d z q
+    by_cases front : q.val < w
+    · have read : (unturnCol q w).val = q.val+w := atBack.trans (Nat.mod_eq_of_lt (by omega))
+      have back : w ≤ (unturnCol q w).val := by omega
+      have same : source (unturnCol q w) = q := Fin.ext (by change (unturnCol q w).val-w = q.val; omega)
+      simp [back,same]
+    · have read : (unturnCol q w).val = q.val-w := by
+        rw [atBack,show q.val+w=(q.val-w)+2*w by omega,Nat.add_mod_right,Nat.mod_eq_of_lt (by omega)]
+      have back : ¬ w ≤ (unturnCol q w).val := by omega
+      have vacant : d z q = .empty := by simp [d,prefixGrid,half.confined z q (by omega)]
+      simp [back,vacant]
+  have stableStages (t : Nat) (bound : t ≤ w) : G (stripPeelPrefix k t y) := by
+    let stage := stripPeelPrefix k t y
+    have dataCell (z : Fin 4) (q : Fin (stripConfig k).n) (lo : w ≤ q.val) (hi : q.val < t+w) :
+        stage z q = d z (source q) := by simp [stage,stripPeelPrefix,y,← show w=k+2 from rfl,lo,hi]
+    have scaffold (z : Fin 4) (q : Fin (stripConfig k).n) (lo : t ≤ q.val) (hi : q.val < w) :
+        stage z q = .N := by simp [stage,stripPeelPrefix,← show w=k+2 from rfl,lo,hi,Nat.not_le_of_lt hi]
+    have offStage (z : Fin 4) (q : Fin (stripConfig k).n)
+        (nd : ¬ (w ≤ q.val ∧ q.val < t+w)) (ns : ¬ (t ≤ q.val ∧ q.val < w)) :
+        stage z q = .empty := by simp [stage,stripPeelPrefix,← show w=k+2 from rfl,nd,ns]
+    by_cases zero : t = 0
+    · subst t
+      apply solid_columns_grounded
+      intro z q _ live
+      change stage ⟨z.val-1,_⟩ q ≠ .empty
+      by_cases h : q.val < w
+      · rw [scaffold _ q (Nat.zero_le _) h]; decide
+      · exact (live (offStage _ q (by omega) (by omega))).elim
+    · let left : Fin (stripConfig k).n := ⟨w,by change w < 2*w; dsimp [w]; omega⟩
+      have readLeft : source left = 0 := Fin.ext (by change w-w = 0; omega)
+      have band (q : Fin (stripConfig k).n) (lo : w ≤ q.val) (hi : q.val ≤ w+min (t-1) k) :
+          stage 1 q = .N ∨ stage 1 q = .C := by
+        rw [dataCell 1 q lo (by omega),at1]
+        by_cases edge : q.val = w
+        · have eq : source q = 0 := Fin.ext (by change q.val-w = 0; omega)
+          simpa [eq] using half.leftLow
+        · obtain ⟨i,h⟩ := innerAt (source q) (by change 0 < q.val-w; omega)
+            (by change q.val-w < k+1; omega)
+          exact Or.inl (h ▸ half.innerLow i)
+      refine strip_grounded_of_band stage 1 left (w+min (t-1) k) (by change 0 < 1; decide) ?_ band ?_
+      · change stage 0 left ≠ .empty
+        rw [dataCell 0 left (by change w ≤ w; omega) (by change w < t+w; omega),readLeft,at0]
+        exact half.leftGround
+      · intro z q positive live
+        by_cases putPillar : t ≤ q.val ∧ q.val < w
+        · exact Or.inl (by rw [scaffold _ q putPillar.1 putPillar.2]; decide)
+        · by_cases putData : w ≤ q.val ∧ q.val < t+w
+          · have sourceBound : (source q).val ≤ k+1 := by change q.val-w ≤ k+1; dsimp [w] at *; omega
+            rcases strip_row_cases z with rfl | rfl | rfl | rfl
+            · contradiction
+            · by_cases endpoint : q.val = w ∨ q.val = w+(k+1)
+              · left
+                change stage 0 q ≠ .empty
+                rw [dataCell 0 q putData.1 putData.2,at0]
+                rcases endpoint with low | high
+                · have eq : source q = 0 := Fin.ext (by change q.val-w = 0; omega)
+                  simpa [eq] using half.leftGround
+                · have eq : source q = stripRight k := Fin.ext (by change q.val-w = k+1; omega)
+                  simpa [eq] using half.rightFull 0
+              · exact Or.inr ⟨rfl,putData.1,by change q.val ≤ w+min (t-1) k; omega⟩
+            · left
+              change stage 1 q ≠ .empty
+              rw [dataCell 1 q putData.1 putData.2,at1]
+              by_cases low : q.val = w
+              · have eq : source q = 0 := Fin.ext (by change q.val-w=0; omega)
+                rcases half.leftLow with g | g <;> simp [eq,g]
+              · by_cases high : q.val = w+(k+1)
+                · have eq : source q = stripRight k := Fin.ext (by change q.val-w=k+1; omega)
+                  simpa [eq] using half.rightFull 1
+                · obtain ⟨i,eq⟩ := innerAt (source q) (by change 0 < q.val-w; omega)
+                    (by change q.val-w < k+1; omega)
+                  simp [eq,half.innerLow i]
+            · exact (live ((dataCell 3 q putData.1 putData.2).trans (at3 _))).elim
+          · exact (live (offStage z q putData putPillar)).elim
+  have yMade : SpatialMake y := by
+    refine strip_make_peel_chain_right k y (fun z q h => by
+      simp [y,show ¬ w ≤ q.val by omega]) (fun t b => grounded_stable _ (stableStages t b)) ?_ ?_
+    · intro t _
+      by_cases zero : t = 0
+      · subst t
+        exact ⟨0,0,by simp [spatial,stripPeelPrefix,show (0:Nat) < k+2 by omega]⟩
+      · let q : Fin (stripConfig k).n := ⟨w,by change w < 2*w; dsimp [w]; omega⟩
+        have atStart : source q = 0 := Fin.ext (by change w-w = 0; omega)
+        have eq : stripPeelPrefix k t y 0 q = x 0 0 := by
+          have fit : q.val < t+w := by change w < t+w; omega
+          simp [stripPeelPrefix,y,← show w=k+2 from rfl,q,fit,atStart,at0]
+        exact ⟨0,q,fun absent => half.leftGround (eq.symm.trans absent)⟩
+    · intro t bound
+      let focus := peelRightFocus k t bound
+      let pillar := peelRightPillar k t bound
+      obtain ⟨distinct,adjacent⟩ := strip_peel_right_adjacent k t bound
+      have cell (z : Fin 4) : y z focus = d z (source focus) := by
+        simp [y,show w ≤ focus.val by change w ≤ t+w; omega]
+      have focusSource : (source focus).val = t := by change t+w-w=t; omega
+      have colEq : (fun z => y z focus) = fun z => d z (source focus) := funext cell
+      have good := legal (source focus)
+      dsimp only
+      change SpatialMake (stripPillarColumn k focus pillar (fun z => y z focus)) ∧
+        Stable (stripPillarColumn k focus pillar (fun z => y z focus))
+      rw [colEq]
+      refine ⟨?_,grounded_stable _ (stripPillarColumn_grounded k focus pillar distinct adjacent _ good)⟩
+      by_cases edge : t = 0 ∨ t = k+1
+      · have atEnd : source focus = 0 ∨ source focus = stripRight k := by
+          rcases edge with low | high
+          · exact Or.inl (Fin.ext (focusSource.trans low))
+          · exact Or.inr (Fin.ext (focusSource.trans high))
+        apply strip_make_col_with_pillar_of_solid k focus pillar distinct _ good _ (solidEnd _ atEnd)
+        rcases atEnd with h | h
+        · exact ⟨0,by simpa only [at0,h] using half.leftGround⟩
+        · exact ⟨0,by simpa only [at0,h] using half.rightFull 0⟩
+      · obtain ⟨i,h⟩ := innerAt (source focus) (by omega) (by omega)
+        by_cases crystal : x 2 (stripInner k i) = .C
+        · have profile : (fun z => d z (source focus)) = fourRowColumn .empty .N .C .empty := by
+            funext z
+            rcases strip_row_cases z with rfl | rfl | rfl | rfl
+            · exact (at0 _).trans (h ▸ half.innerGround i)
+            · exact (at1 _).trans (h ▸ half.innerLow i)
+            · exact (at2 _).trans (h ▸ crystal)
+            · rfl
+          rw [profile]
+          exact strip_make_right_donor_NC k t bound
+        · apply strip_make_col_with_pillar_of_no_crystal k focus pillar distinct adjacent _ good
+          intro z
+          rcases strip_row_cases z with rfl | rfl | rfl | rfl
+          · simp [at0,h,half.innerGround]
+          · simp [at1,h,half.innerLow]
+          · simpa [at2,h] using crystal
+          · simp [at3]
+  have made : SpatialMake d := normalize ▸ peel_rotate_make yMade w
+  exact strip_make_of_ordinary_top_prefix k x half innerTop rightTop made
+
 end TMAM

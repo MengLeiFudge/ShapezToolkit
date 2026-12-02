@@ -879,3 +879,12 @@ end TMAM
 #print axioms TMAM.fixed_window_inadequate_of_end_repairs
 #print axioms TMAM.strip_make_peel_left
 #print axioms TMAM.strip_make_peel_right
+#print axioms TMAM.stripPillarColumn_grounded
+#print axioms TMAM.strip_make_col_with_pillar_of_no_crystal
+#print axioms TMAM.strip_make_col_with_pillar_of_solid
+#print axioms TMAM.strip_make_peel_chain_left
+#print axioms TMAM.strip_make_peel_chain_right
+#print axioms TMAM.strip_grounded_of_band
+#print axioms TMAM.strip_make_ground_gap_from_trigger
+#print axioms TMAM.strip_make_col_ground_gap_NC
+#print axioms TMAM.strip_make_ordinary_top
