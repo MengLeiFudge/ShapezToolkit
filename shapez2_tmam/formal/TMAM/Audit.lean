@@ -888,3 +888,11 @@ end TMAM
 #print axioms TMAM.strip_make_ground_gap_from_trigger
 #print axioms TMAM.strip_make_col_ground_gap_NC
 #print axioms TMAM.strip_make_ordinary_top
+#print axioms TMAM.strip_NPC_not_admissible
+#print axioms TMAM.strip_cut_of_crystal_barrier
+#print axioms TMAM.strip_make_col_with_pillar_of_bottom_gap
+#print axioms TMAM.strip_make_col_bottom_gap_donor
+#print axioms TMAM.strip_released_band_lands
+#print axioms TMAM.strip_make_col_N_gap_C
+#print axioms TMAM.stripEndRepair_right_make
+#print axioms TMAM.fixed_window_inadequate_of_omits_right
