@@ -150,7 +150,7 @@ def _report_ports(report, external):
     for side in ('inputs', 'outputs', 'observe'):
         ports = report[side]
         for name in tuple(ports):
-            key = name.removeprefix('core_')
+            key: str = name.removeprefix('core_')
             if key in clock_ports:
                 key = clock_ports[key]
             else:
