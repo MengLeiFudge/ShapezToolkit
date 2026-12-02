@@ -2,3 +2,7 @@
 *.pdf binary
 *.png binary
 *.zip binary
+
+# 保留已验收整厂蓝图和接口表的原始字节。
+/shapez2_tmam/blueprints/电路/四象限五层/factory-v1.spz2bp -text
+/shapez2_tmam/blueprints/电路/四象限五层/factory-v1.json -text

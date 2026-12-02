@@ -19,6 +19,7 @@ BLUEPRINT_TARGETS: dict[str, tuple[str, tuple[str, ...]]] = {
     "stage-writer-4q5l": ("stage_writer", ()),
     "tail-frame-writer-wired": ("compiler_backend.ported_tail_frame_writer", ()),
     "success-path-wired": ("compiler_backend.ported_success_path", ()),
+    "factory-v1": ("compiler_backend.ported_factory", ()),
     "factory-wired": ("compiler_backend.ported_factory", ()),
     "workcell-4q5l": ("local_workcell", ()),
     "angle-rom-4q5l": ("angle_reader", ()),
