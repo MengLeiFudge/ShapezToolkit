@@ -34,7 +34,7 @@ def _clock(bp, report, cuts):
     return clock
 
 
-def wire(scan, control, *, target_entry=False):
+def wire(scan, control, *, target_entry=False, tail_edge=False):
     """以共享支撑扫描真实回报推进顶盖枚举和正向复查。"""
     scan = orient(scan)
     control = orient(control, 1)
@@ -73,6 +73,18 @@ def wire(scan, control, *, target_entry=False):
         for name in names:
             nets['target', name] = nets.pop((None, name), [('scan', name)])
         first = tuple(('target', name) for name in names) + tuple(src for src in first if src[1] not in names)
+    if tail_edge:
+        # 尾控从西侧接余量与回溯命令，再从紧邻的板读 Pin 回报。
+        commands = ('remaining_pins', 'proof_missed')
+        results = ('accepted', 'exhausted', 'fault', 'skip_start')
+        placed['commands'] = (*orient(ported_pin_filter._side_lines(commands)), (-9, -1))
+        placed['results'] = (*orient(ported_pin_filter._side_lines(results), 2), (-9, 0))
+        for name in commands:
+            nets['commands', name] = nets.pop((None, name), [('control', name)])
+        for name in results:
+            nets.setdefault(('control', name), []).append(('results', name))
+            published.pop(('control', name), None)
+        first = (*(('commands', name) for name in commands), *(('control', name) for name in results), *first)
     bp, report = trim_unused_wires(*_wire(placed, nets, published, (-26, -22, 64, 40), LeafFloor,
                                           blank_cost=1.5, route_attempts=96, retries=4, priority=first))
     cuts = tuple(f'{part}_{name}' for part, item in (('control', control), ('scan', scan))
@@ -81,7 +93,7 @@ def wire(scan, control, *, target_entry=False):
     return bp, report
 
 
-def close_dispatch(pin, closure, *, column_offset=0):
+def close_dispatch(pin, closure, *, column_offset=0, tail_edge=False):
     fields = (*_ROWS, 'closure_start')
     start = ported_pin_sample.build(fields, forward_clock=True)
     result = ported_pin_sample.build(_VERDICTS, local_clock=False)
@@ -90,7 +102,11 @@ def close_dispatch(pin, closure, *, column_offset=0):
         return {name: _gate(c, 'And', p[name], p['closure_start']) for name in _VERDICTS}
 
     gate = _place(_model(('closure_start', *_VERDICTS), valid), separate=False)
-    parts = {'pin': (*orient(pin), (0, 0)), 'sample': (*orient(start, 2), (5, 29)),
+    pin = orient(pin)
+    if tail_edge:
+        # 顶盖合法性已在调度件内消费，不占用尾控接口。
+        ported_pin_filter._omit_ports(pin[0], pin[1]['outputs'], ('cap_valid',))
+    parts = {'pin': (*pin, (0, 0)), 'sample': (*orient(start, 2), (5, 29)),
              'closure': (*orient(closure, 2), (6, 32)), 'gate': (*orient(gate, 2), (2, 39)),
              'result': (*orient(result, 2), (3, 31))}
     source = (*(f'source{z}' for z in range(4)), 'cap4', 'closure_start')
@@ -110,8 +126,9 @@ def close_dispatch(pin, closure, *, column_offset=0):
     if column_offset:
         for name, (bp, interface, (x, y)) in tuple(parts.items()):
             if name != 'pin':
-                parts[name] = (bp, interface, (x, y + column_offset))
-        parts['clock'] = (*orient(ported_pin_filter._side_lines(_BITS)), (1, 26))
+                parts[name] = (bp, interface, (x + int(tail_edge), y + column_offset))
+        clock_position = (3, 27) if tail_edge else (1, 26)
+        parts['clock'] = (*orient(ported_pin_filter._side_lines(_BITS)), clock_position)
         for name in _BITS:
             nets['clock', name] = nets.pop((None, name))
         first = (('sample', 'row2'), *(('clock', name) for name in _BITS))
@@ -125,10 +142,10 @@ def close_dispatch(pin, closure, *, column_offset=0):
     return bp, report
 
 
-def build_dispatch(*, with_s_work=False):
+def build_dispatch(*, with_s_work=False, tail_edge=False):
     filters = ported_pin_filter.build_with_source(ported_pin_source.build())
     scan = ported_pin_filter.link(ported_support_hub.build(sampled=True), filters, source_offset=7)
-    dispatch = wire(scan, ported_factory_pin.build(), target_entry=with_s_work)
+    dispatch = wire(scan, ported_factory_pin.build(), target_entry=with_s_work, tail_edge=tail_edge)
     return link_s_scan(dispatch, build_s_work(), feed_pin_target=True) if with_s_work else dispatch
 
 
