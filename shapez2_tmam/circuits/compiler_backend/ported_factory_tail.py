@@ -88,13 +88,16 @@ def build_pin_dispatch(*, tail_edge=False, node_edge=False, common_edge=False):
 
 
 @compute_scope()
-def build_pin_search(*, tail_edge=False, node_edge=False):
+def build_pin_search(*, tail_edge=False, node_edge=False, common_edge=False):
     """导出接收当前节点和搜索命令的 Pin/S 运算区。"""
     tail_edge = tail_edge or node_edge
-    pin, offset = build_pin_dispatch(tail_edge=tail_edge, node_edge=node_edge)
+    pin, offset = build_pin_dispatch(tail_edge=tail_edge, node_edge=node_edge, common_edge=common_edge)
     closure = ported_factory_closure.build()
-    bp, report = ported_factory_pin_schedule.close_dispatch(pin, closure, column_offset=offset, tail_edge=tail_edge)
-    if node_edge:
+    bp, report = ported_factory_pin_schedule.close_dispatch(pin, closure, column_offset=offset,
+                                                           tail_edge=tail_edge, common_edge=common_edge)
+    if common_edge:
+        report['component'] = 'factory-pin-search-common-edge'
+    elif node_edge:
         report['component'] = 'factory-pin-search-node-edge'
     else:
         report['component'] = 'factory-pin-search-tail-edge' if tail_edge else 'factory-pin-search-wired'

@@ -13,7 +13,7 @@ from .ported_auto_scan import _BITS
 from .ported_closure_logic import _gate, _model
 from .ported_factory_pin_proof import models
 from .ported_floor_overlay import trim_unused_wires
-from .ported_floor_wires import orient
+from .ported_floor_wires import _end, _shift, orient
 from .ported_leaf_recipe import _build_part
 from .ported_pin_enum import _BANK, _place, _timing
 from .ported_tail_workers import _edge_buses, build_s_work, link_s_scan
@@ -91,9 +91,18 @@ def wire(scan, control, *, target_entry=False, tail_edge=False, common_edge=Fals
         placed['col_entry'] = (*orient(ported_pin_filter._side_lines(columns), 1), (7, -4))
         for name in columns:
             nets['col_entry', name] = nets.pop((None, name))
-        first = (*(('col_entry', name) for name in columns),
-                 *_edge_buses(placed, nets, published, inlets=inlets, outlets=outlets), *first)
-        bounds = (-12, -21, 62, 26)
+        fields = ('closure_start', *_BITS)
+        board, ports = orient(ported_pin_filter._side_lines(fields), 1)
+        placed['closure_edge'] = board, ports, (4, 20)
+        buses = _edge_buses(placed, nets, published, inlets=inlets, outlets=outlets)
+        outputs = cast(dict[str, tuple[int, dict]], ports['outputs'])
+        for name in _BITS:
+            nets['clock', name].append(('closure_edge', name))
+            outputs[f'closure_{name}'] = outputs.pop(name)
+        nets['control', 'closure_start'].append(('closure_edge', 'closure_start'))
+        published.pop(('control', 'closure_start'))
+        first = (('control', 'closure_start'), *(('col_entry', name) for name in columns), *buses, *first)
+        bounds = (-12, -21, 66, 28)
     elif tail_edge:
         # 尾控从西侧接余量与回溯命令，再从紧邻的板读 Pin 回报。
         commands = ('remaining_pins', 'proof_missed')
@@ -114,7 +123,7 @@ def wire(scan, control, *, target_entry=False, tail_edge=False, common_edge=Fals
     return bp, report
 
 
-def close_dispatch(pin, closure, *, column_offset=0, tail_edge=False):
+def close_dispatch(pin, closure, *, column_offset=0, tail_edge=False, common_edge=False):
     fields = (*_ROWS, 'closure_start')
     start = ported_pin_sample.build(fields, forward_clock=True)
     result = ported_pin_sample.build(_VERDICTS, local_clock=False)
@@ -124,7 +133,7 @@ def close_dispatch(pin, closure, *, column_offset=0, tail_edge=False):
 
     gate = _place(_model(('closure_start', *_VERDICTS), valid), separate=False)
     pin = orient(pin)
-    if tail_edge:
+    if tail_edge or common_edge:
         # 顶盖合法性已在调度件内消费，不占用尾控接口。
         ported_pin_filter._omit_ports(pin[0], pin[1]['outputs'], ('cap_valid',))
     parts = {'pin': (*pin, (0, 0)), 'sample': (*orient(start, 2), (5, 29)),
@@ -144,16 +153,42 @@ def close_dispatch(pin, closure, *, column_offset=0, tail_edge=False):
     published = {('pin', name): name for name in ('cap4', *source[:4], 'mode')}
     first = tuple(sorted(nets, key=lambda src: src[0] is not None))
     bounds, retries = (-40, -8, 64, 65), 4
-    if column_offset:
+    if column_offset or common_edge:
         for name, (bp, interface, (x, y)) in tuple(parts.items()):
             if name != 'pin':
-                parts[name] = (bp, interface, (x + int(tail_edge), y + column_offset))
-        clock_position = (3, 27) if tail_edge else (1, 26)
-        parts['clock'] = (*orient(ported_pin_filter._side_lines(_BITS)), clock_position)
-        for name in _BITS:
-            nets['clock', name] = nets.pop((None, name))
-        first = (('sample', 'row2'), *(('clock', name) for name in _BITS))
-        bounds, retries = (-40, -8, 86, 85), 10
+                parts[name] = (bp, interface, (x + int(tail_edge or common_edge), y + column_offset + 6 * common_edge))
+        if common_edge:
+            # 西侧闭包沿用调度器内部四相分支，东侧相位口不再绕回。
+            tile, side, *_ = _end(parts['sample'], 'inputs', 'armed')
+            parts['local_clock'] = (*orient(ported_pin_filter._side_lines(_BITS), 2), _shift(tile, side))
+            for name in _BITS:
+                del nets[None, name]
+                nets['pin', f'closure_{name}'] = [('local_clock', name)]
+                nets['local_clock', name] = [('sample', name)]
+            child = (*source[:4], 'cap4')
+            parts['child_out'] = (*orient(ported_pin_filter._side_lines(child)), (53, 53))
+            for name in child:
+                nets['pin', name].append(('child_out', name))
+                published.pop(('pin', name))
+            replies = ('accepted', 'exhausted', 'fault', 'skip_start')
+            parts['reply_out'] = (*orient(ported_pin_filter._side_lines(replies)), (81, 19))
+            for name in replies:
+                nets['pin', name] = [('reply_out', name)]
+            commands = ('remaining_pins', 'proof_missed')
+            parts['commands'] = (*orient(ported_pin_filter._side_lines(commands), 2), (81, 21))
+            for name in commands:
+                nets['commands', name] = [('pin', name)]
+            first = (('pin', 'closure_start'), *(('commands', name) for name in commands),
+                     *(('pin', name) for name in (*child, *replies)),
+                     *(('pin', f'closure_{name}') for name in _BITS), ('sample', 'row2'))
+            bounds, retries = (-12, -9, 104, 95), 6
+        else:
+            clock_position = (3, 27) if tail_edge else (1, 26)
+            parts['clock'] = (*orient(ported_pin_filter._side_lines(_BITS)), clock_position)
+            for name in _BITS:
+                nets['clock', name] = nets.pop((None, name))
+            first = (('sample', 'row2'), *(('clock', name) for name in _BITS))
+            bounds, retries = (-40, -8, 86, 85), 10
     bp, report = trim_unused_wires(*_wire(parts, nets, published, bounds, LeafFloor,
                                           blank_cost=1.5, route_attempts=80, retries=retries, priority=first))
     cuts = tuple(f'pin_{name}' for name in pin[1]['feedback_cuts'])
