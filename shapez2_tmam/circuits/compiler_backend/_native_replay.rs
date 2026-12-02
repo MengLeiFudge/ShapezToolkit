@@ -1,8 +1,8 @@
 //! 单线程信号批更新。Python 只编排网表、传输输入和读取结果。
 
 use crate::shapes::{self, Cell};
-use std::cmp::{Ordering, Reverse};
-use std::collections::{BinaryHeap, HashMap};
+use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::slice;
 
 #[path = "_native_replay_checkpoint.rs"]
@@ -123,6 +123,58 @@ impl RadioLane {
     }
 }
 
+// 上一层记录下一层的非空字，始终按原节点 rank 从小到大取出。
+struct RankQueue(Vec<Vec<u64>>);
+
+impl RankQueue {
+    fn new(mut ranks: usize) -> Self {
+        let mut levels = Vec::new();
+        loop {
+            ranks = ranks.div_ceil(64).max(1);
+            levels.push(vec![0; ranks]);
+            if ranks == 1 {
+                return Self(levels);
+            }
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.last().unwrap()[0] == 0
+    }
+
+    fn push(&mut self, mut rank: usize) {
+        for level in &mut self.0 {
+            let word = &mut level[rank / 64];
+            let empty = *word == 0;
+            *word |= 1 << (rank % 64);
+            if !empty {
+                break;
+            }
+            rank /= 64;
+        }
+    }
+
+    fn pop(&mut self) -> Option<usize> {
+        if self.is_empty() {
+            return None;
+        }
+        let mut first = 0;
+        for level in self.0.iter().rev() {
+            first = first * 64 + level[first].trailing_zeros() as usize;
+        }
+        let mut rank = first;
+        for level in &mut self.0 {
+            let word = &mut level[rank / 64];
+            *word &= !(1 << (rank % 64));
+            if *word != 0 {
+                break;
+            }
+            rank /= 64;
+        }
+        Some(first)
+    }
+}
+
 pub struct Engine {
     nodes: Vec<Node>,
     terms: Vec<usize>,
@@ -136,7 +188,7 @@ pub struct Engine {
     external: Vec<u32>,
     pending: Vec<usize>,
     flagged: Vec<bool>,
-    queue: BinaryHeap<Reverse<usize>>,
+    queue: RankQueue,
     queued: Vec<u32>,
     generation: u32,
     radio_slots: HashMap<u32, usize>,
@@ -183,7 +235,7 @@ impl Engine {
             external: Vec::new(),
             pending: Vec::new(),
             flagged: Vec::new(),
-            queue: BinaryHeap::new(),
+            queue: RankQueue::new(0),
             queued: Vec::new(),
             generation: 0,
             radio_slots: HashMap::new(),
@@ -253,6 +305,7 @@ impl Engine {
         self.pending = (0..count).collect();
         self.flagged = vec![true; count];
         self.queued = vec![0; count];
+        self.queue = RankQueue::new(count);
     }
 
     fn intern(&mut self, value: Signal) -> u32 {
@@ -612,13 +665,38 @@ impl Engine {
         for rank in self.pending.drain(..) {
             self.flagged[rank] = false;
             self.queued[rank] = self.generation;
-            self.queue.push(Reverse(rank));
+            self.queue.push(rank);
         }
-        while let Some(Reverse(rank)) = self.queue.pop() {
+        while let Some(rank) = self.queue.pop() {
             let node = self.nodes[rank];
             let old = self.memory[rank];
             if actions.peek().is_some_and(|event| event.rank == rank) {
                 self.memory[rank] = actions.next().unwrap().memory;
+            } else if matches!(node.op, 0 | 19)
+                && node.ends[2] == node.ends[0] + 1
+                && node.ends[1] == node.ends[2]
+                && self.terms[node.ends[0]] / 2 != rank
+            {
+                let reference = self.terms[node.ends[0]];
+                let source = reference / 2;
+                let port = reference % 2;
+                let delay = if source < rank { 0 } else { self.last_width };
+                let slots = if source >= self.nodes.len() {
+                    [self.external[source - self.nodes.len()]; WIDTH]
+                } else if delay > WIDTH {
+                    [NULL; WIDTH]
+                } else {
+                    self.memory[source].map(|ports| ports[port])
+                };
+                let lag = if source < self.nodes.len() && delay <= WIDTH {
+                    delay
+                } else {
+                    0
+                };
+                for tick in start..stop {
+                    self.memory[rank][tick as usize % WIDTH] =
+                        [slots[(tick as usize).wrapping_sub(lag) % WIDTH], NULL];
+                }
             } else {
                 for tick in start..stop {
                     let mut result = [NULL; 2];
@@ -666,7 +744,7 @@ impl Engine {
                     }
                     if changed && reader > rank && self.queued[reader] != self.generation {
                         self.queued[reader] = self.generation;
-                        self.queue.push(Reverse(reader));
+                        self.queue.push(reader);
                     }
                 }
             }
