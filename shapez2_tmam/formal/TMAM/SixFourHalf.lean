@@ -877,11 +877,9 @@ theorem peelHang6_lower (x : Skeleton sixFour) (good : A x) {z : Nat} (hz : z < 
 def withSidePillars6 (col : Fin 4 → Role) : Skeleton sixFour := fun z q =>
   if q = 1 then col z else if q = 0 ∨ q = 2 then .N else .empty
 
-/-- With no crystals, the filled pillars support every ordinary cell in the middle column.
-The pin condition supplies the remaining vertical support contacts. -/
-theorem withSidePillars6_make_of_no_crystal (col : Fin 4 → Role)
-    (good : admissible ((List.finRange 4).map col) = true) (noCrystal : ∀ z, col z ≠ .C) :
-    SpatialMake (withSidePillars6 col) := by
+/-- The two pillars support ordinary and crystal cells horizontally, and each raised pin needs a cell below. -/
+theorem withSidePillars6_grounded (col : Fin 4 → Role)
+    (good : admissible ((List.finRange 4).map col) = true) : G (withSidePillars6 col) := by
   let x := withSidePillars6 col
   let raw := Grid.raw Role.empty x
   have cell (z : Nat) (hz : z < 4) (q : Fin 6) : raw ⟨z,q⟩ = x ⟨z,hz⟩ q := by
@@ -905,55 +903,57 @@ theorem withSidePillars6_make_of_no_crystal (col : Fin 4 → Role)
   have pins := ((admissible_iff_column_rules x).mp rules).1
   have site (z : Nat) (hz : z < 4) (q : Fin 6) (live : raw ⟨z,q⟩ ≠ .empty) :
       (⟨z,q⟩ : Site 6) ∈ occupied raw 4 := (occupied_iff _ _ _).mpr ⟨hz, live⟩
-  apply crystal_free_make_of_grounded x
-  case noCrystal =>
-    intro z q
-    unfold x withSidePillars6
+  apply grounded_of_walks
+  intro ⟨z,q⟩ present
+  change (⟨z,q⟩ : Site 6) ∈ occupied raw 4 at present
+  induction z using Nat.strongRecOn generalizing q with
+  | ind z ih =>
+    by_cases floor : z = 0
+    · exact .seed present (by simp [floor])
+    obtain ⟨hz, live⟩ := (occupied_iff _ _ _).mp present
+    change z < 4 at hz
+    have shift : z - 1 + 1 = z := by omega
+    have lower (stop : raw ⟨z-1,q⟩ ≠ .empty) :
+        Reaches (occupied raw 4) (supportWalk raw) (fun p => p.z == 0) ⟨z,q⟩ := by
+      have below := site (z-1) (by omega) q stop
+      exact .step present (by simp [supportWalk, lowerStep, shift]) (ih (z-1) (by omega) q below)
+    by_cases one : q = 1
+    · subst q
+      by_cases needle : raw ⟨z,1⟩ = .P
+      · have check := (List.all_eq_true.mp pins) _ present
+        change (raw ⟨z,1⟩ != .P || z == 0 || raw ⟨z-1,1⟩ != .empty) = true at check
+        exact lower (by simpa [needle, floor] using check)
+      · have solid : raw ⟨z,1⟩ = .N ∨ raw ⟨z,1⟩ = .C := by
+          cases eq : raw ⟨z,1⟩ with
+          | empty => exact (live eq).elim
+          | N => exact Or.inl rfl
+          | C => exact Or.inr rfl
+          | P => exact (needle eq).elim
+        have wall := atPillar z hz 0 (Or.inl rfl)
+        have foot := atPillar (z-1) (by omega) 0 (Or.inl rfl)
+        have here := site z hz 0 (by rw [wall]; decide)
+        have down := site (z-1) (by omega) 0 (by rw [foot]; decide)
+        have link : ringAdjacent (1 : Fin 6) 0 = true := by decide
+        have horizontal : supportWalk raw ⟨z,1⟩ ⟨z,0⟩ = true := by
+          rcases solid with solid | solid <;> simp [supportWalk, connected, solid, wall, link]
+        exact .step present horizontal
+          (.step here (by simp [supportWalk, lowerStep, shift]) (ih (z-1) (by omega) 0 down))
+    · have side : q = 0 ∨ q = 2 := by
+        by_cases edge : q = 0 ∨ q = 2
+        · exact edge
+        · exact (live (by rw [cell z hz]; simp [x, withSidePillars6, one, edge])).elim
+      exact lower (by rw [atPillar (z-1) (by omega) q side]; decide)
+
+/-- In the crystal-free case the grounded scaffold can be built by stacking ordinary and pin layers. -/
+theorem withSidePillars6_make_of_no_crystal (col : Fin 4 → Role)
+    (good : admissible ((List.finRange 4).map col) = true) (noCrystal : ∀ z, col z ≠ .C) :
+    SpatialMake (withSidePillars6 col) := by
+  apply crystal_free_make_of_grounded _ (withSidePillars6_grounded col good)
+  · intro z q
+    unfold withSidePillars6
     split
     · exact noCrystal z
     · split <;> exact Role.noConfusion
-  case onGround =>
-    apply grounded_of_walks
-    intro ⟨z,q⟩ present
-    change (⟨z,q⟩ : Site 6) ∈ occupied raw 4 at present
-    induction z using Nat.strongRecOn generalizing q with
-    | ind z ih =>
-      by_cases floor : z = 0
-      · exact .seed present (by simp [floor])
-      obtain ⟨hz, live⟩ := (occupied_iff _ _ _).mp present
-      change z < 4 at hz
-      have shift : z - 1 + 1 = z := by omega
-      have lower (stop : raw ⟨z-1,q⟩ ≠ .empty) :
-          Reaches (occupied raw 4) (supportWalk raw) (fun p => p.z == 0) ⟨z,q⟩ := by
-        have below := site (z-1) (by change z - 1 < 4; omega) q stop
-        exact .step present (by simp [supportWalk, lowerStep, shift]) (ih (z-1) (by omega) q below)
-      by_cases one : q = 1
-      · subst q
-        by_cases needle : raw ⟨z,1⟩ = .P
-        · have check := (List.all_eq_true.mp pins) _ present
-          change (raw ⟨z,1⟩ != .P || z == 0 || raw ⟨z-1,1⟩ != .empty) = true at check
-          exact lower (by simpa [needle, floor] using check)
-        · have ordinary : raw ⟨z,1⟩ = .N := by
-            rw [middle z hz] at needle live ⊢
-            cases eq : col ⟨z,hz⟩ with
-            | empty => exact (live eq).elim
-            | N => rfl
-            | C => exact (noCrystal ⟨z,hz⟩ eq).elim
-            | P => exact (needle eq).elim
-          have wall := atPillar z hz 0 (Or.inl rfl)
-          have foot := atPillar (z-1) (by change z - 1 < 4; omega) 0 (Or.inl rfl)
-          have here := site z hz 0 (by rw [wall]; decide)
-          have down := site (z-1) (by change z - 1 < 4; omega) 0 (by rw [foot]; decide)
-          have link : ringAdjacent (1 : Fin 6) 0 = true := by decide
-          have horizontal : supportWalk raw ⟨z,1⟩ ⟨z,0⟩ = true := by
-            simp [supportWalk, connected, ordinary, wall, link]
-          exact .step present horizontal
-            (.step here (by simp [supportWalk, lowerStep, shift]) (ih (z-1) (by omega) 0 down))
-      · have side : q = 0 ∨ q = 2 := by
-          by_cases edge : q = 0 ∨ q = 2
-          · exact edge
-          · exact (live (by rw [cell z hz]; simp [x, withSidePillars6, one, edge])).elim
-        exact lower (by rw [atPillar (z-1) (by change z - 1 < 4; omega) q side]; decide)
   · exact ⟨0, 0, fun h => Role.noConfusion h⟩
 
 /-- The half-cut is just mask and settlement when every crystal lies inside the window. -/
@@ -1567,5 +1567,466 @@ theorem bilateral_failure_shape (x : Skeleton sixFour) (half : StandardHalf6 x)
       exact (admissibleHalf6_iff _).mpr rules)
     exact Or.inr (bilateral_oriented (mirror6 x) (standardHalf6_mirror x half) steady good high
       (by simpa only [mirror6_twice] using low))
+
+/-! ## Support after peeling the left column -/
+
+private theorem peelLeftPass_group_stop (x : Skeleton sixFour) (pass : peelLeftPass x = true)
+    {g : Group 6} (member : g ∈ adhesionGroups (peelLeftRaw x) 4)
+    (middle : g.all (fun p => p.q == 1 && peelLeftRaw x p != .P) = true) :
+    (g.map Site.z).min?.getD 0 = 0 ∨
+      peelLeftRaw x ⟨(g.map Site.z).min?.getD 0 - 1, 1⟩ ≠ .empty := by
+  have checked := List.all_eq_true.mp pass g member
+  change (if g.all (fun p => p.q == 1 && peelLeftRaw x p != .P) then
+    (g.map Site.z).min?.getD 0 == 0 || peelLeftRaw x ⟨(g.map Site.z).min?.getD 0 - 1, 1⟩ != .empty
+    else true) = true at checked
+  simpa [middle, Bool.or_eq_true] using checked
+
+/-- Retain the middle and right columns, and add an ordinary pillar to the right. -/
+def peelLeftPillar6 (x : Skeleton sixFour) : Skeleton sixFour := fun z q =>
+  if q = 1 ∨ q = 2 then x z q else if q = 3 then .N else .empty
+
+/-- Passing the left peel makes the remaining two columns ground-reachable with the right pillar. -/
+theorem peelLeftPass_pillar_grounded (x : Skeleton sixFour) (rules : A x)
+    (pass : peelLeftPass x = true) : G (peelLeftPillar6 x) := by
+  let r := peelLeftRaw x
+  let y := peelLeftPillar6 x
+  let raw := Grid.raw Role.empty y
+  let path (p : Site 6) := Reaches (occupied raw 4) (supportWalk raw) (fun p => p.z == 0) p
+  have roles (p : Site 6) (side : p.q = 1 ∨ p.q = 2) : raw p = Grid.raw .empty x p := by
+    rcases p with ⟨z,q⟩
+    change q = 1 ∨ q = 2 at side
+    by_cases fit : z < 4 <;> simp [raw, y, Grid.raw, fit, peelLeftPillar6, side]
+  have agrees (p : Site 6) (side : p.q = 1 ∨ p.q = 2) : raw p = r p :=
+    (roles p side).trans (peelLeftRaw_keeps p side).symm
+  have pinStop (z : Nat) (q : Fin 6) (fit : z < 4) (pos : 0 < z)
+      (side : q = 1 ∨ q = 2) (pin : raw ⟨z,q⟩ = .P) : raw ⟨z-1,q⟩ ≠ .empty := by
+    have pins := ((admissible_iff_column_rules x).mp rules).1
+    have role := (roles ⟨z,q⟩ side).symm.trans pin
+    have present : (⟨z,q⟩ : Site 6) ∈ occupied (Grid.raw .empty x) 4 :=
+      (occupied_iff _ _ _).mpr ⟨fit, by rw [role]; decide⟩
+    have checked := List.all_eq_true.mp pins _ present
+    change (Grid.raw Role.empty x ⟨z,q⟩ != .P || z == 0 ||
+      Grid.raw Role.empty x ⟨z-1,q⟩ != .empty) = true at checked
+    rw [roles ⟨z-1,q⟩ side]
+    simpa [role, Nat.ne_of_gt pos] using checked
+  have down (z : Nat) (q : Fin 6) (pos : 0 < z) (present : (⟨z,q⟩ : Site 6) ∈ occupied raw 4)
+      (tail : path ⟨z-1,q⟩) : path ⟨z,q⟩ := by
+    have step : z - 1 + 1 = z := by omega
+    exact .step present (by simp [supportWalk, lowerStep, step]) tail
+  have wall (z : Nat) (fit : z < 4) : raw ⟨z,3⟩ = .N := by
+    simpa [raw, y, Grid.raw, fit] using (show peelLeftPillar6 x ⟨z,fit⟩ 3 = .N from rfl)
+  have wallPath (z : Nat) (fit : z < 4) : path ⟨z,3⟩ := by
+    have here : (⟨z,3⟩ : Site 6) ∈ occupied raw 4 := (occupied_iff _ _ _).mpr ⟨fit, by rw [wall z fit]; decide⟩
+    induction z with
+    | zero => exact .seed here rfl
+    | succ z ih =>
+      apply down (z + 1) 3 (by omega) here
+      have below : z < 4 := by omega
+      exact ih below ((occupied_iff _ _ _).mpr ⟨below, by rw [wall z below]; decide⟩)
+  have rightPath (z : Nat) (here : (⟨z,2⟩ : Site 6) ∈ occupied raw 4) : path ⟨z,2⟩ := by
+    induction z using Nat.strongRecOn with
+    | ind z ih =>
+      obtain ⟨fit, live⟩ := (occupied_iff _ _ _).mp here
+      change z < 4 at fit
+      by_cases floor : z = 0
+      · exact .seed here (by simp [floor])
+      by_cases needle : raw ⟨z,2⟩ = .P
+      · exact down z 2 (by omega) here (ih (z-1) (by omega)
+          ((occupied_iff _ _ _).mpr ⟨by change z - 1 < 4; omega, pinStop z 2 fit (by omega) (Or.inr rfl) needle⟩))
+      · have adj : ringAdjacent (2 : Fin 6) 3 = true := by decide
+        have bond : supportWalk raw ⟨z,2⟩ ⟨z,3⟩ = true := by
+          simp [supportWalk, connected, wall z fit, live, needle, adj]
+        exact .step here bond (wallPath z fit)
+  have inPeel (p : Site 6) (mem : p ∈ occupied r 4) : p.q = 1 ∨ p.q = 2 := by
+    rcases p with ⟨z,q⟩
+    obtain ⟨fit, live⟩ := (occupied_iff _ _ _).mp mem
+    change z < 4 at fit
+    change q = 1 ∨ q = 2
+    by_cases side : q = 1 ∨ q = 2
+    · exact side
+    · exact (live (by simp [r, peelLeftRaw, Grid.raw, fit, side])).elim
+  have middlePath (z : Nat) (here : (⟨z,1⟩ : Site 6) ∈ occupied raw 4) : path ⟨z,1⟩ := by
+    induction z using Nat.strongRecOn with
+    | ind z ih =>
+      obtain ⟨fit, live⟩ := (occupied_iff _ _ _).mp here
+      change z < 4 at fit
+      by_cases floor : z = 0
+      · exact .seed here (by simp [floor])
+      by_cases needle : raw ⟨z,1⟩ = .P
+      · exact down z 1 (by omega) here (ih (z-1) (by omega)
+          ((occupied_iff _ _ _).mpr ⟨by change z - 1 < 4; omega, pinStop z 1 fit (by omega) (Or.inl rfl) needle⟩))
+      have fromPeel : (⟨z,1⟩ : Site 6) ∈ occupied r 4 :=
+        (occupied_iff _ _ _).mpr ⟨fit, agrees ⟨z,1⟩ (Or.inl rfl) ▸ live⟩
+      obtain ⟨g, hg, pIn⟩ := adhesionGroups_cover r 4 fromPeel
+      have carry (v : Site 6) (hv : v ∈ g) : v ∈ occupied raw 4 ∧ raw v = r v := by
+        have original := adhesionGroups_occupied r 4 hg hv
+        have same := agrees v (inPeel v original)
+        obtain ⟨bound, cell⟩ := (occupied_iff _ _ _).mp original
+        exact ⟨(occupied_iff _ _ _).mpr ⟨bound, same.symm ▸ cell⟩, same⟩
+      by_cases right : ∃ v ∈ g, v.q = 2
+      · obtain ⟨⟨h,q⟩, vIn, qeq⟩ := right
+        change q = 2 at qeq
+        subst q
+        exact walk_of_group_connection r raw 4 4 _ hg carry pIn vIn
+          (rightPath h (carry _ vIn).1)
+      have only (v : Site 6) (hv : v ∈ g) : v.q = 1 := by
+        have side := inPeel v (adhesionGroups_occupied r 4 hg hv)
+        exact side.resolve_right (fun qeq => right ⟨v,hv,qeq⟩)
+      have nonPin (v : Site 6) (hv : v ∈ g) : r v ≠ .P := by
+        intro role
+        have eq := pin_connectedIn_eq r _ role (adhesionGroups_connectedIn r 4 hg hv pIn)
+        exact needle ((agrees ⟨z,1⟩ (Or.inl rfl)).trans (eq ▸ role))
+      have checked := peelLeftPass_group_stop x pass hg (List.all_eq_true.mpr fun v hv => by
+        exact Bool.and_eq_true_iff.mpr ⟨beq_iff_eq.mpr (only v hv), bne_iff_ne.mpr (nonPin v hv)⟩)
+      have levels : g.map Site.z ≠ [] := by
+        intro nil
+        have : z ∈ g.map Site.z := List.mem_map.mpr ⟨⟨z,1⟩,pIn,rfl⟩
+        simp [nil] at this
+      obtain ⟨⟨h,q⟩,vIn,atMin⟩ := List.mem_map.mp (List.min?_mem (List.min?_eq_some_min levels))
+      have qeq := only ⟨h,q⟩ vIn
+      change q = 1 at qeq
+      subst q
+      change h = _ at atMin
+      have minimum : (g.map Site.z).min? = some h := atMin.symm ▸ List.min?_eq_some_min levels
+      have le : h ≤ z := (List.min?_eq_some_iff.mp minimum).2 z (List.mem_map.mpr ⟨⟨z,1⟩,pIn,rfl⟩)
+      rw [minimum] at checked
+      have bottom : path ⟨h,1⟩ := by
+        rcases checked with onFloor | stop
+        · exact .seed (carry _ vIn).1 (by simpa using onFloor)
+        · change r ⟨h - 1,1⟩ ≠ .empty at stop
+          by_cases zero : h = 0
+          · exact .seed (carry _ vIn).1 (by simp [zero])
+          have lower : (⟨h-1,1⟩ : Site 6) ∈ occupied raw 4 := (occupied_iff _ _ _).mpr
+            ⟨by change h - 1 < 4; omega, (agrees ⟨h-1,1⟩ (Or.inl rfl)).symm ▸ stop⟩
+          exact down h 1 (by omega) (carry _ vIn).1 (ih (h-1) (by omega) lower)
+      exact walk_of_group_connection r raw 4 4 _ hg carry pIn vIn bottom
+  apply grounded_of_walks
+  rintro ⟨z,q⟩ mem
+  by_cases mid : q = 1
+  · subst q; exact middlePath z mem
+  by_cases right : q = 2
+  · subst q; exact rightPath z mem
+  obtain ⟨fit, live⟩ := (occupied_iff _ _ _).mp mem
+  by_cases helper : q = 3
+  · subst q; exact wallPath z fit
+  · exact (live (by simp [Grid.raw, fit, peelLeftPillar6, mid, right, helper])).elim
+
+/-- The support test suffices for stability of the peeled half with the added pillar. -/
+theorem peelLeftPass_pillar_stable (x : Skeleton sixFour) (rules : A x)
+    (pass : peelLeftPass x = true) : Stable (peelLeftPillar6 x) :=
+  grounded_stable _ (peelLeftPass_pillar_grounded x rules pass)
+
+/-- Extend selected packed columns to the height cap with ordinary cells. -/
+private theorem sixFour_extend_ordinary (d : Skeleton sixFour) (cutoff : Nat) (fits : cutoff ≤ 4)
+    (extend : Fin 6 → Bool) (emptyTop : ∀ z q, extend q = true → cutoff ≤ z.val → d z q = .empty)
+    (solid : ∀ z q, extend q = true → z.val < cutoff → d z q ≠ .empty) (made : SpatialMake d) :
+    SpatialMake (fun z q => if extend q && decide (cutoff ≤ z.val) then .N else d z q) := by
+  let t : Skeleton sixFour := fun z q => if extend q && decide (cutoff ≤ z.val) then .N else d z q
+  have delta : AppendableDelta d t := by
+    refine ⟨?_, ?_, ?_⟩
+    · intro q
+      cases h : extend q with
+      | false => exact ⟨4, by decide, fun z => by simp [t,h,z.isLt], fun z _ => z.isLt⟩
+      | true =>
+        refine ⟨cutoff, fits, ?_, ?_⟩
+        · intro z
+          by_cases hz : z.val < cutoff
+          · simp [t, h, hz, Nat.not_le.mpr hz]
+          · simpa [hz] using emptyTop z q h (Nat.le_of_not_gt hz)
+        · intro z hz
+          by_cases low : z.val < cutoff
+          · exact low
+          · simp [t, h, Nat.le_of_not_gt low] at hz
+    · rintro ⟨z,q⟩
+      by_cases hz : z < 4
+      · cases h : extend q with
+        | false =>
+          by_cases live : d ⟨z,hz⟩ q = .empty <;> simp [deltaRaw, Grid.raw, hz, t, h, live]
+        | true =>
+          by_cases below : z < cutoff
+          · simp [deltaRaw, Grid.raw, hz, solid ⟨z,hz⟩ q h below]
+          · simp [deltaRaw, Grid.raw, hz, t, h, Nat.le_of_not_gt below, emptyTop ⟨z,hz⟩ q h (Nat.le_of_not_gt below)]
+      · simp [deltaRaw, Grid.raw, hz]
+    · intro g hg
+      obtain ⟨⟨z,q⟩,mem⟩ := adhesionGroup_has_site _ _ hg
+      obtain ⟨hz, live⟩ := (occupied_iff _ _ _).mp (adhesionGroups_occupied _ _ hg mem)
+      change z < 4 at hz
+      have active : extend q = true := by
+        cases h : extend q with
+        | true => rfl
+        | false =>
+          exfalso
+          apply live
+          by_cases empty : d ⟨z,hz⟩ q = .empty <;> simp [deltaRaw, Grid.raw, hz, t, h, empty]
+      refine ⟨⟨z,q⟩,mem,?_⟩
+      by_cases floor : z = 0
+      · exact Or.inl floor
+      · have bound : z - 1 < 4 := by omega
+        refine Or.inr ?_
+        change Grid.raw .empty t ⟨z - 1,q⟩ ≠ .empty
+        by_cases below : z - 1 < cutoff
+        · simpa [Grid.raw, bound, t, active, Nat.not_le.mpr below] using solid ⟨z-1,bound⟩ q active below
+        · simp [Grid.raw, bound, t, active, Nat.le_of_not_gt below]
+  exact stackAppend_preserves_spatialMake made
+    ((stackAppend_iff_appendable d t (six_four_closure_K d made)).mpr delta)
+
+/-- Build a tight N/C column with full ordinary pillars on both sides. -/
+theorem withSidePillars6_make_of_tight (col : Fin 4 → Role) (height : Nat)
+    (positive : 0 < height) (fits : height ≤ 4)
+    (full : ∀ z, z.val < height → col z = .N ∨ col z = .C)
+    (ends : ∀ z, height ≤ z.val → col z = .empty) : SpatialMake (withSidePillars6 col) := by
+  let pattern (z : Fin 4) : Cell := if col z = .C then .crystal .red else .ordinary .circle .uncolored
+  let source : Shape sixFour := fun z q =>
+    if z.val < height then (if q = 1 then pattern z else .ordinary .circle .uncolored) else .empty
+  have profile (z : Fin 4) (hz : z.val < height) : (pattern z).role = col z := by
+    rcases full z hz with h | h <;> simp [pattern, h, Cell.role]
+  have makeSource : SpatialMake (erase source) := make_erase _
+    (make_tight_column (c := sixFour) pattern 1 height positive fits (fun z hz => by rw [profile z hz]; exact full z hz))
+  let d := sixCutMask (erase source) .front
+  have readD (z : Fin 4) (q : Fin 6) : d z q =
+      if z.val < height then if Side.front.keeps q then (if q = 1 then col z else .N) else .empty else .empty := by
+    by_cases hz : z.val < height
+    · by_cases middle : q = 1
+      · simpa [d, sixCutMask, erase, source, hz, middle] using
+          (congrArg (fun r => if Side.front.keeps q then r else Role.empty) (profile z hz))
+      · simp [d, sixCutMask, erase, source, hz, middle, Cell.role]
+    · simp [d, sixCutMask, erase, source, hz, Cell.role]
+  have steady : Stable d := grounded_stable _ (solid_columns_grounded d (by
+    intro z q raised live
+    rw [readD] at live ⊢
+    by_cases hz : z.val < height
+    · have below : z.val - 1 < height := by omega
+      cases keep : Side.front.keeps q with
+      | false => simp [hz, keep] at live
+      | true =>
+        by_cases middle : q = 1
+        · rcases full ⟨z.val - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) z.isLt⟩ below with role | role <;>
+            simp [below, middle, role]
+        · simp [below, middle]
+    · simp [hz] at live))
+  have keepCrystals (p : Site 6) (crystal : Grid.raw .empty (erase source) p = .C) :
+      Side.front.keeps p.q = true := by
+    rcases p with ⟨z,q⟩
+    by_cases fit : z < 4
+    · by_cases middle : q = 1
+      · subst q; rfl
+      · by_cases hz : z < height <;> simp [Grid.raw, fit, erase, source, middle, hz, Cell.role] at crystal
+    · simp [Grid.raw, fit] at crystal
+  have eqCut : cut spatial (erase source) .front = d :=
+    sixFour_cut_stable_mask (erase source) .front keepCrystals steady
+  have liveD : NonemptyGrid spatial d := ⟨0, 0, by
+    simp [readD, positive, spatial, show Side.front.keeps (0 : Fin 6) = true by decide]⟩
+  have madeD : SpatialMake d := by
+    rw [← eqCut] at liveD ⊢
+    exact .unary (.cut .front) makeSource liveD
+  let extend (q : Fin 6) : Bool := q == 0 || q == 2
+  have window (q : Fin 6) : Side.front.keeps q = true ↔ q = 0 ∨ q = 1 ∨ q = 2 := by
+    revert q; decide +kernel
+  have padded := sixFour_extend_ordinary d height fits extend
+    (fun z q _ hz => by simp [readD, Nat.not_lt.mpr hz]) (by
+      intro z q side hz
+      have endsQ : q = 0 ∨ q = 2 := by simpa [extend, Bool.or_eq_true] using side
+      rcases endsQ with rfl | rfl <;> simp [readD, hz, show Side.front.keeps (0 : Fin 6) = true by decide,
+        show Side.front.keeps (2 : Fin 6) = true by decide]) madeD
+  suffices eq : withSidePillars6 col = (fun z q => if extend q && decide (height ≤ z.val) then .N else d z q) by
+    rw [eq]
+    exact padded
+  funext z q
+  simp only [readD, withSidePillars6]
+  by_cases middle : q = 1
+  · subst q
+    by_cases hz : z.val < height
+    · simp [extend, hz, show Side.front.keeps (1 : Fin 6) = true by decide]
+    · simp [extend, hz, ends z (Nat.le_of_not_gt hz)]
+  · by_cases side : q = 0 ∨ q = 2
+    · rcases side with rfl | rfl <;> by_cases hz : z.val < height <;>
+        simp [extend, hz, Nat.not_le.mpr, Nat.le_of_not_gt, show Side.front.keeps (0 : Fin 6) = true by decide,
+          show Side.front.keeps (2 : Fin 6) = true by decide]
+    · have lack : Side.front.keeps q = false := by
+        cases keep : Side.front.keeps q
+        · rfl
+        · rcases (window q).mp keep with h | h | h
+          · exact (side (Or.inl h)).elim
+          · exact (middle h).elim
+          · exact (side (Or.inr h)).elim
+      simp [extend, Bool.or_eq_true, side, middle, lack]
+
+private theorem sixCases (q : Fin 6) : q = 0 ∨ q = 1 ∨ q = 2 ∨ q = 3 ∨ q = 4 ∨ q = 5 := by
+  revert q
+  decide +kernel
+
+private theorem stable_rotate_six (x : Skeleton sixFour) (k : Nat) (stable : Stable x) :
+    Stable (rotate x k) := by
+  have eq := collapse_rotate (Grid.raw .empty x) (Grid.raw .empty (rotate x k)) 4 k (by
+    intro p
+    simp only [Grid.raw]
+    split
+    · rename_i inside
+      change x ⟨p.z, inside⟩ (unturnCol (turnCol p.q k) k) = _
+      rw [unturn_turn]
+    · rfl)
+  change rotate (spatialF x) k = spatialF (rotate x k) at eq
+  rw [stable] at eq
+  exact eq.symm
+
+/-- A column at one end of the front half, with two ordinary columns on its right. -/
+def withRightPillars6 (col : Fin 4 → Role) : Skeleton sixFour := fun z q =>
+  if q = 0 then col z else if q = 1 ∨ q = 2 then .N else .empty
+
+private def peelLeftAssembly6 (x : Skeleton sixFour) : Skeleton sixFour := fun z q =>
+  if q = 1 ∨ q = 2 then x z q else .N
+
+/-- Two complementary swaps and stable cuts reconstruct the left-peeled half from edge columns. -/
+theorem peelLeftPass_sound_of_edge_columns (x : Skeleton sixFour)
+    (half : StandardHalf6 x) (stable : Stable x) (rules : A x)
+    (build : ∀ q : Fin 6, q.val < 3 → SpatialMake (withRightPillars6 (columnProfile6 x q)))
+    (pass : peelLeftPass x = true) : SpatialMake x := by
+  let a := rotate (mirror6 (withRightPillars6 (columnProfile6 x 1))) 5
+  let b := rotate (withRightPillars6 (columnProfile6 x 2)) 2
+  have aMade : SpatialMake a := rotate_spatialMake6 _ _ (spatialMake_mirror6 _ (build 1 (by decide)))
+  have bMade : SpatialMake b := rotate_spatialMake6 _ _ (build 2 (by decide))
+  have aSide : ∀ z q, Side.front.keeps q = false → rotate a 1 z q = .empty := by
+    intro z q side
+    rcases sixCases q with rfl | rfl | rfl | rfl | rfl | rfl <;> first | contradiction | rfl
+  have bSide : ∀ z q, Side.back.keeps q = false → rotate b 1 z q = .empty := by
+    intro z q side
+    rcases sixCases q with rfl | rfl | rfl | rfl | rfl | rfl <;> first | contradiction | rfl
+  have assembly : SpatialMake (peelLeftAssembly6 x) := by
+    have eq : rotate (mergeHalves (rotate a 1) (rotate b 1)) 5 = peelLeftAssembly6 x := by
+      funext z q
+      rcases sixCases q with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+    exact eq ▸ sixFour_make_merge_at a b 5 aMade bMade aSide bSide
+  have kept : ∀ p, Grid.raw .empty (rotate (peelLeftAssembly6 x) 5) p = .C →
+      Side.front.keeps p.q = true := by
+    rintro ⟨z,q⟩ crystal
+    by_cases fit : z < 4
+    · rw [show Grid.raw .empty (rotate (peelLeftAssembly6 x) 5) ⟨z,q⟩ =
+          rotate (peelLeftAssembly6 x) 5 ⟨z,fit⟩ q by simp [Grid.raw, fit]] at crystal
+      rcases sixCases q with rfl | rfl | rfl | rfl | rfl | rfl <;> first | rfl | exact Role.noConfusion crystal
+    · simp [Grid.raw, fit] at crystal
+  have peeled : SpatialMake (peelLeftPillar6 x) := by
+    have mask : sixCutMask (rotate (peelLeftAssembly6 x) 5) .front = rotate (peelLeftPillar6 x) 5 := by
+      funext z q
+      rcases sixCases q with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+    have steady : Stable (sixCutMask (rotate (peelLeftAssembly6 x) 5) .front) := by
+      rw [mask]
+      exact stable_rotate_six _ _ (peelLeftPass_pillar_stable x rules pass)
+    have live : NonemptyGrid spatial (sixCutMask (rotate (peelLeftAssembly6 x) 5) .front) :=
+      ⟨0,2,fun h => Role.noConfusion h⟩
+    have result := sixFour_make_stable_window (peelLeftAssembly6 x) 1 assembly kept steady live
+    change SpatialMake (rotate (sixCutMask (rotate (peelLeftAssembly6 x) 5) .front) 1) at result
+    rw [mask] at result
+    have eq : rotate (rotate (peelLeftPillar6 x) 5) 1 = peelLeftPillar6 x := by
+      funext z q
+      rcases sixCases q with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+    exact eq ▸ result
+  let other := rotate (mirror6 (withRightPillars6 (columnProfile6 x 0))) 4
+  have otherMade : SpatialMake other := rotate_spatialMake6 _ _ (spatialMake_mirror6 _ (build 0 (by decide)))
+  have peeledSide : ∀ z q, Side.front.keeps q = false → rotate (peelLeftPillar6 x) 5 z q = .empty := by
+    intro z q side
+    rcases sixCases q with rfl | rfl | rfl | rfl | rfl | rfl <;> first | contradiction | rfl
+  have otherSide : ∀ z q, Side.back.keeps q = false → rotate other 5 z q = .empty := by
+    intro z q side
+    rcases sixCases q with rfl | rfl | rfl | rfl | rfl | rfl <;> first | contradiction | rfl
+  let full := rotate (mergeHalves (rotate (peelLeftPillar6 x) 5) (rotate other 5)) 1
+  have fullMade : SpatialMake full :=
+    sixFour_make_merge_at (peelLeftPillar6 x) other 1 peeled otherMade peeledSide otherSide
+  have finalMask : sixCutMask full .front = x := by
+    funext z q
+    by_cases outside : 3 ≤ q.val
+    · have cut : Side.front.keeps q = false := by
+        simp [Side.keeps, sixFour, Nat.not_lt.mpr outside]
+      simp [sixCutMask, cut, half.2 z q outside]
+    · rcases sixCases q with rfl | rfl | rfl | rfl | rfl | rfl <;> first | contradiction | rfl
+  have finalKept : ∀ p, Grid.raw .empty full p = .C → Side.front.keeps p.q = true := by
+    rintro ⟨z,q⟩ crystal
+    by_cases fit : z < 4
+    · rw [show Grid.raw .empty full ⟨z,q⟩ = full ⟨z,fit⟩ q by simp [Grid.raw, fit]] at crystal
+      rcases sixCases q with rfl | rfl | rfl | rfl | rfl | rfl <;> first | rfl | exact Role.noConfusion crystal
+    · simp [Grid.raw, fit] at crystal
+  have equation : cut spatial full .front = x := by
+    rw [sixFour_cut_stable_mask full .front finalKept (by rw [finalMask]; exact stable), finalMask]
+  rw [← equation] at half ⊢
+  exact .unary (.cut .front) fullMade half.1
+
+/-- Moving the column to an edge only needs a stable trim and one ordinary extension. -/
+theorem withRightPillars6_make_of_center (col : Fin 4 → Role)
+    (rules : admissible ((List.finRange 4).map col) = true)
+    (made : SpatialMake (withSidePillars6 col)) : SpatialMake (withRightPillars6 col) := by
+  let solo : Skeleton sixFour := fun z q => if q = 2 then col z else .empty
+  have a : A solo := by
+    intro q
+    by_cases main : q = 2
+    · subst q; exact rules
+    · have blank : admissible ((List.finRange 4).map (fun _ => Role.empty)) = true := by decide
+      simpa [solo, main] using blank
+  have pass : peelLeftPass solo = true := by
+    apply List.all_eq_true.mpr
+    intro g group
+    change (if g.all (fun p => p.q == 1 && peelLeftRaw solo p != .P) then
+      (g.map Site.z).min?.getD 0 == 0 || peelLeftRaw solo ⟨(g.map Site.z).min?.getD 0 - 1, 1⟩ != .empty
+      else true) = true
+    split
+    · rename_i confined
+      obtain ⟨p, mem⟩ := adhesionGroup_has_site _ _ group
+      have one := beq_iff_eq.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp confined p mem)).1
+      rcases p with ⟨z,q⟩
+      change q = 1 at one
+      subst q
+      obtain ⟨fit, live⟩ := (occupied_iff _ _ _).mp (adhesionGroups_occupied _ _ group mem)
+      change z < 4 at fit
+      exact (live (by simp [solo, Grid.raw, fit])).elim
+    · rfl
+  let shifted := rotate (withSidePillars6 col) 5
+  let trimmed := sixCutMask shifted .front
+  have mask : trimmed = rotate (peelLeftPillar6 solo) 4 := by
+    funext z q
+    rcases sixCases q with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+  have steady : Stable trimmed := by
+    rw [mask]
+    exact stable_rotate_six _ _ (peelLeftPass_pillar_stable solo a pass)
+  have crystals : ∀ p, Grid.raw .empty shifted p = .C → Side.front.keeps p.q = true := by
+    rintro ⟨z,q⟩ hit
+    by_cases fit : z < 4
+    · rw [show Grid.raw .empty shifted ⟨z,q⟩ = shifted ⟨z,fit⟩ q by simp [Grid.raw, fit]] at hit
+      rcases sixCases q with rfl | rfl | rfl | rfl | rfl | rfl <;> first | rfl | exact Role.noConfusion hit
+    · simp [Grid.raw, fit] at hit
+  have trimmedMade : SpatialMake trimmed := by
+    have eq : cut spatial shifted .front = trimmed := sixFour_cut_stable_mask _ _ crystals steady
+    rw [← eq]
+    apply MakeWith.unary (.cut .front) (rotate_spatialMake6 _ 5 made)
+    change NonemptyGrid spatial (cut spatial shifted .front)
+    rw [eq]
+    exact ⟨0,1,fun h => Role.noConfusion h⟩
+  let extend (q : Fin 6) : Bool := q == 2
+  have padded := sixFour_extend_ordinary trimmed 0 (by decide) extend (by
+    intro z q side _
+    have eq : q = 2 := beq_iff_eq.mp side
+    subst q; rfl) (fun z _ _ h => (Nat.not_lt_zero z.val h).elim) trimmedMade
+  have eq : withRightPillars6 col = (fun z q => if extend q && decide (0 ≤ z.val) then .N else trimmed z q) := by
+    funext z q
+    rcases sixCases q with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+  rw [eq]
+  exact padded
+
+/-- Either successful peel reconstructs the half once its three supported columns can be made. -/
+theorem peelB_sound_of_side_pillars (x : Skeleton sixFour) (half : StandardHalf6 x)
+    (stable : Stable x) (rules : A x)
+    (build : ∀ q : Fin 6, q.val < 3 → SpatialMake (withSidePillars6 (columnProfile6 x q)))
+    (pass : peelB x = true) : SpatialMake x := by
+  rcases Bool.or_eq_true_iff.mp pass with left | right
+  · exact peelLeftPass_sound_of_edge_columns x half stable rules
+      (fun q inside => withRightPillars6_make_of_center _ (rules q) (build q inside)) left
+  · have good : A (mirror6 x) := (admissibleHalf6_iff _).mp (by
+      rw [admissibleHalf6_mirror]
+      exact (admissibleHalf6_iff _).mpr rules)
+    have fixed : Stable (mirror6 x) := by
+      unfold Stable at *
+      rw [spatialF_mirror, stable]
+    have front (q : Fin 6) (inside : q.val < 3) : (mirrorCol6 q).val < 3 := by
+      rcases sixCases q with rfl | rfl | rfl | rfl | rfl | rfl <;> first | contradiction | decide
+    have reflected := peelLeftPass_sound_of_edge_columns (mirror6 x) (standardHalf6_mirror x half) fixed good
+      (fun q inside => withRightPillars6_make_of_center _ (good q) (build (mirrorCol6 q) (front q inside))) right
+    simpa only [mirror6_twice] using spatialMake_mirror6 _ reflected
 
 end TMAM

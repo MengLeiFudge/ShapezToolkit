@@ -805,3 +805,10 @@ end TMAM
 #print axioms TMAM.peelLeft_group_has_contact
 #print axioms TMAM.peelB_failure_distinct_bottoms
 #print axioms TMAM.bilateral_failure_shape
+#print axioms TMAM.withSidePillars6_grounded
+#print axioms TMAM.peelLeftPass_pillar_grounded
+#print axioms TMAM.peelLeftPass_pillar_stable
+#print axioms TMAM.withSidePillars6_make_of_tight
+#print axioms TMAM.peelLeftPass_sound_of_edge_columns
+#print axioms TMAM.withRightPillars6_make_of_center
+#print axioms TMAM.peelB_sound_of_side_pillars
