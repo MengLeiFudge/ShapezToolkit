@@ -26,6 +26,7 @@
 | [HalfFourFive](TMAM/HalfFourFive.lean) | 理论 II 定理 1.2、2.2。四象限镜像、任意高度的双角拼合、五层以内角构造与两列半形的空间及带标签制造充要条件。 |
 | [PrefixClosure](TMAM/PrefixClosure.lean) | 保晶前缀保持规则 A。任意高度强制保晶前缀闭包及最小性，以及五层以内的零尾针切分充要判据。 |
 | [Solver4](TMAM/Solver4.lean) | 四象限五层以内的可计算逆推、空间及带标签制造性判定，以及五层见证的单针排除。 |
+| [PinBoundFourFive](TMAM/PinBoundFourFive.lean) | 四层、五层尾部顶针紧确界，预抬缩针与触发塔重放，以及 `solveFourFast` 的可靠性和完备性。 |
 | [Audit](TMAM/Audit.lean) | 已有定理的独立公理检查入口 |
 
 L1a 已完成。理论 I 的无晶制造充要条件为 `crystal_free_spatialMake_iff`，适用于任意 $n,H\ge1$ 的无晶图形，右侧要求稳定且非空。`tight_constructible` 独立构造紧实带标签图形，`make_iff_spatialMake` 据此推出任意合法标签目标的可制造性等价。
@@ -51,6 +52,30 @@ L1 已完成，覆盖理论 I 的全部主定理。L1b 以 `spatialMake_implies_
 `columnPrefix_preserves_A` 将规则 A 传给保晶前缀。`zeroPin_iff_splitFeasible_le5` 将五层以内的含晶零针路线归结为两种切向下的稳定半形与可追加差额。`minimalStart_sound` 与 `minimalStart_minimal` 证明定理 3.1 的任意高度闭包。没有目标下挡的差额组必须整体保留。不稳定半形中，缺少直接组外下挡的组只能从截断较低的一列补入支撑，故最低支撑见证属于每个可行扩展。每次增长都提高四列截断高度之和，至多经历 $4H$ 次增长。`zeroPin_iff_minimalStart_le5` 将两条切向的闭包接入五层以内的含晶零针判定。
 
 `solveFour_iff_spatialMake_le5` 证明定理 2.4 的有限判定部分。算法按 `tailDepthBound` 逆推，逐步反查保晶堆叠前缀和实际顶针逆像。`decidableSpatialMake_four_le5` 与 `decidableMake_four_le5` 给出空间与带标签的可计算判定。`witness5l_no_one_pin` 通过来源保序、截高和两切向支撑反证排除单针制造树。
+
+`four_tail_low_support_closed` 给出低带的自足支撑。在经历 $i$ 次尾针后，第 $0$ 层至第 $i+1$ 层的晶体下方同列无空格。若下一针未删除低带晶体，抬升后的既有格原位保留，空格可接收从上方进入的普通格或针。`pin_stage_low_arrivals_stackAppend` 把这些新落点转成逐层堆叠证书。
+
+`four_low_deletion_local` 将低删晶掩码表示为低带内与对列晶体的融合分量，其中有晶体的层只有 $i$ 与 $i+1$。`four_pin_tower_eq_low_collapse` 把对列触发塔的输出化为原重力输入的低带截断再结算。删晶时，`tailForm_pin_preserves_low_crystal_column` 保证未删低晶及其下挡原位抬升，`tailForm_pin_clock_cells_fixed` 保证计数层以下及该层的普通格和针原位抬升，`four_low_deletion_top_ordinary_fixed` 保证低带顶行的普通格由保留晶体托住。`settlement_pin_above_one_gap` 给出单格缺口上方顶针的精确下降距离。
+
+`four_pin_tower_low_appendable` 比较塔替换前后的重力落点。所有低带来源格在两次结算中落点相同，额外格位来自高带的普通格和针。结算的同列保序给出保晶前缀，移动组的下挡给出逐层堆叠条件。塔替换输出中的晶体经各自紧实列接地，其他静止组和下落针经下挡接地。`four_pin_tower_low_stackAppend` 据此将该差额转换成 `StackAppend`。
+
+`four_prelift_first_stage` 从首针前的零针尾部证书提取稳定切分，给出预抬低带的零针制造证书。构造将原地面材料抬高一层，在下方补针，并允许在对列晶体上加设触发塔。`four_first_stage_prelift_crystals` 从保留晶体和删低时隙反推首针前的晶体格位，为保留列和触发塔提供基座。
+
+`appendableDelta_truncate` 保留统一截高下的堆叠证书。被追加的每个无晶粘连组位于同一层，高度截断同时保留该组及其下挡。`appendableDelta_replace_idle_column` 允许两端共用一根替换柱，前提是原列没有待追加格，且原有非空格仍有对应占位。`four_tail_replay_no_delete_step` 与 `four_tail_replay_delete_step` 分别衔接无删低的实际顶针和触发塔删低的实际顶针，并恢复原轨迹后续堆叠的低带。`four_tail_replay_complete_prefix` 为保晶前缀补齐终点上部。
+
+`appendableDelta_prelift` 将原起点缺少的第 1 行无晶格移到预抬图的第 2 行追加。`four_prelift_full_first_stage` 接上这段堆叠并反旋转，得到完整预抬图的零针尾部。若全轨迹无低部删晶，`four_low_source_reduce_without_low_deletion` 省去第 0 针，逐段重放其余操作并恢复终点。
+
+`appendableDelta_withOppositeTower` 在对列低部无空格时保留共用触发塔。`pin_eq_input_below_top` 给出未触顶受控图形的逐格抬升公式。`four_low_source_reduce_second_slot_deletion` 和 `four_low_source_reduce_third_slot_deletion` 分别重放删晶发生于第 1、2 号时隙的轨迹。与全程无低删晶的情形合并后，`four_low_source_reduce_of_clean_first` 统一处理首针无低部删晶的四层、五层低来源尾部。
+
+`four_first_deletion_new_floor` 处理保留删低首针的轨迹。旧地面为空而下一阶段地面非空时，新触地格为无晶格，且该列旧第 1 层也为空。若旧第 1 层是普通格，它会原位抬升至第 2 层。同列保序与保晶前缀排除其下插入地面格。
+
+`four_prelift_tower_deletion` 证明上移低带后，触顶晶塔删除的格位与原删晶掩码逐格对应。`four_prelift_deleting_first` 证明带预置地面的首针结算等于原触发塔结算上移一层。地面及其上一层原位固定，抬升的普通格与保留晶体共享支撑，缺一格下挡的针按原落差下降。`appendableDelta_raiseWithFloor` 平移追加证书，`four_replay_skip_clean_second` 补入随后时隙的落块并省去第 1 号针。
+
+`four_low_source_reduce_pin` 合并两种时序并恢复终点。理论 II 定理 1.3 由 `four_4l_tail_pin_exact` 给出，四层最坏目标恰需一针。定理 2.3 由 `four_5l_tail_pin_exact` 给出，五层最坏目标恰需两针，第 4 层无晶时至多一针。`solveFourFast_iff_spatialMake_4l` 和 `solveFourFast_iff_spatialMake_5l` 将紧确界和晶体高度界接入限针逆推，给出可计算判定。
+
+`four_first_pin_can_delete_prelift_base` 给出一条合法四层两针轨迹。首针删除对列第 1 层晶体并得到 `witness4l`，第二针无低删晶，保留列第 3 层最终有晶。首针后的低带就是 `witness4l`，其零针尾部已被排除。若预抬起点仍复制该对列晶体，`prelift_deleted_crystal_blocks_append` 也直接排除从该起点纯堆叠到首针后低带。该回放需要改变中间对齐目标或保留删晶操作。
+
+`four_low_delete_free_slot_can_receive_high_ordinary` 核验一条两针制造树。首针触顶删除对列的高晶塔，使第 2 层依附晶塔的普通格落到空地面。第二针抬起该普通格并新增底针。省略首针的重放须补入这枚普通格，即使原尾部的堆叠段为空。
 
 ## 合作研究笔记
 
@@ -91,6 +116,7 @@ everain 的 `8q8l` 目标稳定可制造，但每棵合法制造树都有某个�
 | L2a（完成） | 逆堆叠充要条件、四象限尾部标准形、接地前缀和深度界 $b(T)$，例 2.1 与四层、五层见证的制造及零针排除。 |
 | L2b（完成） | 四象限四、五层标准半形充要判据及标签提升。 |
 | L2c（完成） | 任意高度强制保晶前缀闭包及最小性、五层以内有限判定、五层两针见证的单针排除。 |
+| L2d（完成） | 理论 II 定理 1.3、2.3。四层一针、五层两针的紧确尾部界，五层第 4 层无晶时的一针界，以及 `solveFourFast` 在四、五层的判定等价性。 |
 | L2 | 第 II 篇 `4q4l`、`4q5l` 及任意高度 `Solver4`。形式化强制保晶前缀闭包和逆推的可靠性、完备性与终止性。 |
 | L3 | 第 III、IV 篇 `6q4l`、`6q5l`。以三列释放、双向失败域的证书或严格排除、稳定与失稳两类起点及紧确尾针界为接口。 |
 | L4 | 第 V–VII 篇的任意象限与任意高度结果。包括单象限、奇数 $n=2k+1$ 不等分、精确上料商、半切及联合闭包，保留宽图失稳前驱。 |
