@@ -142,11 +142,13 @@ def close_dispatch(pin, closure, *, column_offset=0, tail_edge=False):
     return bp, report
 
 
-def build_dispatch(*, with_s_work=False, tail_edge=False):
+def build_dispatch(*, with_s_work=False, tail_edge=False, node_edge=False):
     filters = ported_pin_filter.build_with_source(ported_pin_source.build())
     scan = ported_pin_filter.link(ported_support_hub.build(sampled=True), filters, source_offset=7)
     dispatch = wire(scan, ported_factory_pin.build(), target_entry=with_s_work, tail_edge=tail_edge)
-    return link_s_scan(dispatch, build_s_work(), feed_pin_target=True) if with_s_work else dispatch
+    if with_s_work:
+        return link_s_scan(dispatch, build_s_work(), feed_pin_target=True, node_edge=node_edge)
+    return dispatch
 
 
 @compute_scope()

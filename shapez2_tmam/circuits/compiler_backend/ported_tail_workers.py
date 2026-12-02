@@ -17,6 +17,7 @@ from .ported_floor_overlay import trim_unused_wires, wire_in_place
 from .ported_floor_wires import orient
 from .ported_pin_enum import _timing as register_timing
 from .ported_layout import Notch, _Netlist
+from .ported_pin_filter import _side_lines
 from .ported_pin_filter import build as build_pin_filter, hub_connections
 from .ported_replay import BatchReplay
 from .ported_s_addition import build as build_addition
@@ -199,7 +200,7 @@ def build_s_work():
     return bp, report
 
 
-def link_s_scan(pin, s_work, *, feed_pin_target=False):
+def link_s_scan(pin, s_work, *, feed_pin_target=False, node_edge=False):
     """将 S 与节点预检接在 Pin 的共享扫描器上，可从同一候选驱动 Pin。"""
     pin = orient(pin)
     parts = {'pin': (*pin, (0, 0)), 's': (*orient(s_work, 2), (40, 3))}
@@ -217,9 +218,21 @@ def link_s_scan(pin, s_work, *, feed_pin_target=False):
         published['s', candidate] = candidate
     nets.update({(None, name): [('pin', name), ('s', name)] for name in _BITS})
     priority = tuple(sorted(nets, key=lambda src: (src[1] != 'armed', src[0] is not None)))
+    if node_edge:
+        # 节点行和 S 步进从相对的板缝接入，各自保留独立通道。
+        rows = tuple(f'node_row{z}' for z in _ROWS)
+        commands = ('s_enable', 's_advance')
+        parts['node'] = (*orient(_side_lines(rows)), (46, 28))
+        parts['step'] = (*orient(_side_lines(commands), 2), (62, 14))
+        for name in rows:
+            nets['node', name] = nets.pop((None, name))
+        for name in commands:
+            nets['step', name] = nets.pop((None, name), [('s', name)])
+        priority = (*(('node', name) for name in rows), *(('step', name) for name in commands),
+                    *(src for src in priority if src[1] not in (*rows, *commands)))
     bp, report = trim_unused_wires(*_wire(parts, nets, published, (-6, -17, 82, 64), LeafFloor,
                                           blank_cost=0.8, route_attempts=96, retries=6, priority=priority))
-    cuts = tuple(f'{part}_{name}' for part, (_, interface, _) in parts.items() for name in interface['feedback_cuts'])
+    cuts = tuple(f'{part}_{name}' for part in ('pin', 's') for name in parts[part][1]['feedback_cuts'])
     clock = register_timing(bp, report | {'observe': {name: report['observe'][name] for name in cuts}})
     ticks = cast(int, clock['phase_ticks'])
     if ticks > 3072:

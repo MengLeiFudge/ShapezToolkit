@@ -49,20 +49,24 @@ def wire_columns(dispatch, enum, rows, *, tail_edge=False):
     return (bp, report), offset
 
 
-def build_pin_dispatch(*, tail_edge=False):
-    dispatch = ported_factory_pin_schedule.build_dispatch(with_s_work=True, tail_edge=tail_edge)
+def build_pin_dispatch(*, tail_edge=False, node_edge=False):
+    dispatch = ported_factory_pin_schedule.build_dispatch(with_s_work=True, tail_edge=tail_edge, node_edge=node_edge)
     return wire_columns(dispatch, ported_pin_enum.build(synchronous=True), ported_factory_rows.build(),
                         tail_edge=tail_edge)
 
 
 @compute_scope()
-def build_pin_search(*, tail_edge=False):
+def build_pin_search(*, tail_edge=False, node_edge=False):
     """导出接收当前节点和搜索命令的 Pin/S 运算区。"""
-    pin, offset = build_pin_dispatch(tail_edge=tail_edge)
+    tail_edge = tail_edge or node_edge
+    pin, offset = build_pin_dispatch(tail_edge=tail_edge, node_edge=node_edge)
     closure = ported_factory_closure.build()
     bp, report = ported_factory_pin_schedule.close_dispatch(pin, closure, column_offset=offset, tail_edge=tail_edge)
-    name = 'factory-pin-search-tail-edge' if tail_edge else 'factory-pin-search-wired'
-    report.update(component=name, support_scan_copies=1)
+    if node_edge:
+        report['component'] = 'factory-pin-search-node-edge'
+    else:
+        report['component'] = 'factory-pin-search-tail-edge' if tail_edge else 'factory-pin-search-wired'
+    report['support_scan_copies'] = 1
     return bp, report
 
 
@@ -70,9 +74,10 @@ def main():
     parser = argparse.ArgumentParser(description='导出已接四列枚举的有线 Pin 搜索区')
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--tail-edge', action='store_true', help='从西侧引出尾控命令与 Pin 回报')
+    parser.add_argument('--node-edge', action='store_true', help='从独立板缝接入节点五行和 S 步进')
     args = parser.parse_args()
     try:
-        _write_blueprint(*build_pin_search(tail_edge=args.tail_edge), args.output)
+        _write_blueprint(*build_pin_search(tail_edge=args.tail_edge, node_edge=args.node_edge), args.output)
     except (OSError, ValueError) as error:
         parser.error(str(error))
 
