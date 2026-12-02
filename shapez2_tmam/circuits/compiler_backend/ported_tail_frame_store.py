@@ -98,10 +98,16 @@ def _field(depth, compare):
     return model
 
 
-def _field_board(depth, compare, *, terminal=False):
+def _field_board(depth, compare, *, terminal=False, split_edges=False, rotation=0):
     ins = _BUS | {'incoming': (10, 1) if depth else Notch(8, 2, 1, 'N')}
     outs: dict[str, tuple[int, int] | Notch] = {f'forward_{name}': site for name, site in _BUS.items()}
     outs['selected'] = Notch(9, 2, 1, 'N') if depth == _LAST_DEPTH else (11, 1)
+    if split_edges:
+        # 蛇形布板的回程行旋转 180°，读写仍朝物理上的相反两边。
+        if depth == 0 and rotation:
+            ins['incoming'] = Notch(8, 17, 1, 'S')
+        if depth == _LAST_DEPTH and not rotation:
+            outs['selected'] = Notch(9, 17, 1, 'S')
     if depth:
         ins['earlier'] = (11, 1)
     if depth != _LAST_DEPTH:
@@ -117,11 +123,13 @@ def _slot(field, depth):
     return f'{field}_{depth}'
 
 
-def _components(*, synchronous=False):
+def _components(*, synchronous=False, split_edges=False):
     clock = _synchronous_overlap if synchronous else _overlap_controls
     kinds = ((False, False), (True, False), (True, True))
-    boards = {(d, compare, end): _field_board(d, compare, terminal=end and d == _LAST_DEPTH)
-              for compare, end in kinds for d in _DEPTHS}
+    rotations = (0, 2) if split_edges else (0,)
+    boards = {(d, compare, end, rotation): _field_board(d, compare, terminal=end and d == _LAST_DEPTH,
+                                                       split_edges=split_edges, rotation=rotation)
+              for compare, end in kinds for d in _DEPTHS for rotation in rotations}
     last = {fields[-1] for fields in CURSORS.values()}
     rows = (TARGET_ROWS, PUSHED_ROWS, CURSORS['s_match'] + CURSORS['slots_match'][:2],
             CURSORS['slots_match'][2:] + CURSORS['cap_match'])
@@ -148,10 +156,11 @@ def _components(*, synchronous=False):
                      if d != _LAST_DEPTH or name != 'read_depth'})
         bp, report = _place(_valid_slot(d), inputs=ins, outputs=outs, control=True, separate=False, aligned=True)
         parts[f'valid{d}'] = bp, report, (-2 + d, 0)
-    for fields, x0, y, rotation in zip(rows, (0, 0, 0, -2), (0, 1, 3, 4), (0, 2, 0, 2), strict=True):
+    heights = (0, 2, 4, 6) if split_edges else (0, 1, 3, 4)
+    for fields, x0, y, rotation in zip(rows, (0, 0, 0, -2), heights, (0, 2, 0, 2), strict=True):
         names = tuple((field, d) for field in fields for d in _DEPTHS)
         for x, (field, d) in enumerate(names):
-            board = boards[d, field not in TARGET_ROWS + PUSHED_ROWS, field in last]
+            board = boards[d, field not in TARGET_ROWS + PUSHED_ROWS, field in last, rotation if split_edges else 0]
             parts[_slot(field, d)] = *orient(board, rotation), (x0 + (x if not rotation else len(names) - x - 1), y)
     return parts, rows
 
@@ -222,15 +231,16 @@ def _hide_observed_ports(bp, report, names):
         part.remove(wiring.entries[pad][1])
 
 
-def build(*, synchronous=False):
+def build(*, synchronous=False, split_edges=False):
     """导出两槽读写、有效位和游标直接比对的蓝图。"""
-    parts, cols = _components(synchronous=synchronous)
+    parts, cols = _components(synchronous=synchronous, split_edges=split_edges)
     nets, published = _connections(cols)
     _qualify_public(parts, nets)
     fold = _slot(PUSHED_ROWS[-1], _LAST_DEPTH)
     first = (*((fold, f'forward_{name}') for name in _BUS),
              ('write', 'write'), ('write', 'read'), (f'valid{_LAST_DEPTH}', 'frame_valid'))
-    bp, report = wire_in_place(parts, nets, published, (-5, 0, 13, 6), blank_cost=1, route_attempts=96,
+    bounds = (-6, -1, 15, 9) if split_edges else (-5, 0, 13, 6)
+    bp, report = wire_in_place(parts, nets, published, bounds, blank_cost=1, route_attempts=96,
                                route_first=first, check_single_input=True)
     for z in _ROWS:
         for field in ('target', 'pushed'):

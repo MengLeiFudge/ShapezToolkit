@@ -149,11 +149,12 @@ def _faces(name, nets, inputs, outputs):
     return faces | {field: side for (owner, field), side in _FACES.items() if owner == name}
 
 
-def _wire(parts, nets, published, bounds, floor_factory, *, blank_cost, route_attempts, retries, priority=()):
+def _wire(parts, nets, published, bounds, floor_factory, *, blank_cost, route_attempts, retries, priority=(),
+          check_single_input=True):
     for attempt in range(retries):
         try:
             return wire_in_place(deepcopy(parts), nets, published, bounds, blank_cost=blank_cost, route_attempts=route_attempts,
-                                 route_first=priority, check_single_input=True, floor_factory=floor_factory)
+                                 route_first=priority, check_single_input=check_single_input, floor_factory=floor_factory)
         except ValueError as error:
             key, mark, _ = str(error).partition(' 至 ')
             if not mark or attempt + 1 == retries:

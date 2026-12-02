@@ -8,6 +8,7 @@ from ...synthesis import tail_search as tail
 from ..circuit import Circuit, Literal
 from ..corner_program import CornerProgram
 from . import _write_blueprint
+from ._leaf_layout import _wire
 from .ported_auto_scan import _BITS
 from .ported_closure_logic import _choose, _eq, _gate, _lt, _model
 from .ported_direct_root import _inputs
@@ -15,6 +16,7 @@ from .ported_floor_overlay import trim_unused_wires, wire_in_place
 from .ported_floor_wires import orient
 from .ported_layout import Notch, _Netlist
 from .ported_pin_enum import _NONE, _ONE, _ZERO, _choice, _overlap_controls, _place, _synchronous_overlap, _timing
+from .ported_pin_filter import _omit_ports
 from .ported_s_counter import _bank
 from .ported_tail_frame_store import _qualify_public
 
@@ -75,16 +77,18 @@ def _stack():
     return _model(('phase', 's_ready', 's_exhausted', 's_match', 'resuming'), jump)
 
 
-def _pin_offer():
+def _pin_offer(*, skip_start=False):
+    kind = 'skip_start' if skip_start else 'pin_kind'
+
     def classify(c, p):
         n = CornerProgram(c)
-        member = _is(c, p['pin_kind'], 2)
+        member = p[kind] if skip_start else _is(c, p[kind], 2)
         matched = n.and_(p['slots_match'], p['cap_match'])
         resume = _choose(c, matched, Literal(tail.PIN_RESUME), Literal(tail.PIN_SKIP))
         save = _choose(c, member, Literal(tail.SAVE_MEMBER), Literal(tail.SAVE_LEAF))
         found = _choose(c, p['resuming'], resume, save)
         return {'offer': _choose(c, p['pin_exhausted'], Literal(tail.S_SKIP), _gate(c, 'If', found, p['pin_proof']))}
-    return _model(('resuming', 'pin_kind', 'pin_proof', 'pin_exhausted', 'slots_match', 'cap_match'), classify)
+    return _model(('resuming', kind, 'pin_proof', 'pin_exhausted', 'slots_match', 'cap_match'), classify)
 
 
 def _pin():
@@ -115,18 +119,21 @@ def _frames():
     return _model(('phase', 'depth', 'frame_valid', 'leaf_ready'), jump)
 
 
-def _faults():
+def _faults(*, skip_start=False):
+    kind = 'skip_start' if skip_start else 'pin_kind'
+
     def check(c, p):
         n = CornerProgram(c)
         phase = p['phase']
         running = n.and_(_lt(c, _ZERO, phase), _lt(c, phase, Literal(tail.SOLVED)))
+        member = p[kind] if skip_start else _is(c, p[kind], 2)
         lost = n.and_(p['resuming'], n.or_(p['s_exhausted'], p['pin_exhausted'],
-                                         n.and_(p['pin_proof'], n.not_(_is(c, p['pin_kind'], 2)))))
+                                         n.and_(p['pin_proof'], n.not_(member))))
         invalid = n.or_(p['support_fault'], p['pin_fault'], n.and_(p['s_ready'], p['s_exhausted']),
                         n.and_(p['pin_proof'], p['pin_exhausted']), lost)
         return {'fault': n.or_(p['invalid_state'], n.and_(running, invalid))}
     return _model(('phase', 'resuming', 'support_fault', 's_ready', 's_exhausted', 'pin_proof',
-                   'pin_exhausted', 'pin_fault', 'pin_kind', 'invalid_state'), check)
+                   'pin_exhausted', 'pin_fault', kind, 'invalid_state'), check)
 
 
 def _limits():
@@ -302,8 +309,9 @@ def _forward(model, names):
     return model
 
 
-def _components(*, synchronous=False):
+def _components(*, synchronous=False, split_edges=False):
     clock = _synchronous_overlap if synchronous else _overlap_controls
+    kind = 'skip_start' if split_edges else 'pin_kind'
     specs = (
         ('phases', _model((*_BITS, 'enable'), clock), (0, 7), 2),
         ('phase', _forward(_phase_register(), _BANK_CLOCKS), (2, 7), 1),
@@ -311,8 +319,8 @@ def _components(*, synchronous=False):
         ('resume', _forward(_resume_register(), _BANK_CLOCKS), (4, 7), 1),
         ('next', _next(), (6, 2), 2),
         ('entry', _entry(), (0, 0), 1), ('stack', _stack(), (1, 0), 2), ('pin', _pin(), (3, 0), 1),
-        ('offer', _pin_offer(), (4, 0), 2),
-        ('faults', _faults(), (6, 0), 2), ('frames', _frames(), (8, 0), 2),
+        ('offer', _pin_offer(skip_start=split_edges), (4, 0), 2),
+        ('faults', _faults(skip_start=split_edges), (6, 0), 2), ('frames', _frames(), (8, 0), 2),
         ('limits', _limits(), (6, 1), 2),
         ('actions', _actions(), (9, 3), 1), ('depth_update', _depth_update(), (4, 3), 2),
         ('budget', _budget(), (0, 2), 2), ('calls', _start_flags(), (0, 5), 2),
@@ -349,13 +357,13 @@ def _components(*, synchronous=False):
             'entry': ('preflight_ready', 'preflight_ok'),
             'stack': ('s_ready', 's_exhausted', 's_match'),
             'pin': ('pin_proof',),
-            'offer': ('pin_proof', 'pin_exhausted', 'pin_kind', 'slots_match', 'cap_match'),
-            'faults': ('pin_proof', 'pin_exhausted', 'pin_kind', 's_ready', 's_exhausted'),
+            'offer': ('pin_proof', 'pin_exhausted', kind, 'slots_match', 'cap_match'),
+            'faults': ('pin_proof', 'pin_exhausted', kind, 's_ready', 's_exhausted'),
         }
         if name in top_inputs:
             inputs: dict[str, tuple[int, int] | Notch] = {
                 key: (8+i%4, i//4) for i, key in enumerate(model.inputs)}
-            pin_layers = {'pin_proof': 0, 'pin_exhausted': 1, 'pin_kind': 2}
+            pin_layers = {'pin_proof': 0, 'pin_exhausted': 1, kind: 2}
             inputs.update({key: Notch(8+i%4+20*(i//4), 2, pin_layers.get(key, 0), 'N')
                            for i, key in enumerate(top_inputs[name])})
             if name == 'pin':
@@ -387,12 +395,18 @@ def _components(*, synchronous=False):
             profile['inputs'] = {'phase': Notch(8, 2, 0, 'N'), 'leaf_ready': Notch(28, 2, 0, 'N'),
                                  'frame_valid': Notch(28, 17, 0, 'S'), 'depth': (8, 0)}
         split_clock = synchronous and name == 'phases'
+        if split_edges and name == 'write':
+            pos = (8, 9)
         parts[name] = (*_place(model, width=width, control=not split_clock, separate=split_clock, **profile), pos)
     names = ('root', 'child')
     ins: dict[str, tuple[int, int] | Notch] = dict(zip(_ROW_CONTROLS, ((8, 0), (9, 0), (10, 0), (11, 0),
                (8, 1), (9, 1), (10, 1)), strict=True))
     ins.update({name: Notch(8+i, 2, 0, 'N') for i, name in enumerate(names)})
     ins['parent'] = Notch(9, 17, 1, 'S')
+    if split_edges:
+        # 旋转后子行与当前行同朝东，父行回到存储一侧。
+        ins['child'] = Notch(10, 17, 2, 'S')
+        ins['parent'] = Notch(11, 2, 1, 'N')
     outs = {'node': Notch(8, 17, 1, 'S')}
     forwards = {f'forward_{name}': site for name, site in ins.items() if name in _ROW_CONTROLS}
     rows = tuple(_place(_node_row(forward=forward), width=1, inputs=ins,
@@ -402,11 +416,12 @@ def _components(*, synchronous=False):
     first = _place(_node_row(forward=True), width=1, inputs=first_ins, outputs=outs | forwards,
                    control=True, separate=False, stride=2, front=3)
     for z in _ROWS:
-        parts[f'row{z}'] = (*orient(first if z == 0 else rows[z == 4]), (5+z, 7))
+        position = (13, 8 - z) if split_edges else (5 + z, 7)
+        parts[f'row{z}'] = (*orient(first if z == 0 else rows[z == 4], 3 if split_edges else 0), position)
     return parts
 
 
-def _connections(parts):
+def _connections(parts, *, split_edges=False):
     nets = {}
     published = {}
 
@@ -420,7 +435,8 @@ def _connections(parts):
                 if name in report['inputs'] and (part not in ('row1', 'row2', 'row3', 'row4')
                                                  or name not in _ROW_CONTROLS)]
 
-    for name in ('enable', *_BITS, 's_ready', 's_exhausted', 'pin_proof', 'pin_exhausted', 'pin_kind'):
+    kind = 'skip_start' if split_edges else 'pin_kind'
+    for name in ('enable', *_BITS, 's_ready', 's_exhausted', 'pin_proof', 'pin_exhausted', kind):
         connect((None, name), receivers(name))
     for name in ('phase', 'depth', 'resuming', 'take_parent', 'take_child', 'clear_resume', 'can_pin', 'nested',
                  'next', 'next_depth', 'read_parent', 'solved', 'save', 'offer', 'bad_bounds', 'invalid_state'):
@@ -443,13 +459,21 @@ def _connections(parts):
     return nets, published
 
 
-def build(*, synchronous=False):
+def build(*, synchronous=False, split_edges=False):
     """生成尾部调度、帧地址与当前节点的有线控制。"""
-    parts = _components(synchronous=synchronous)
-    nets, published = _connections(parts)
+    parts = _components(synchronous=synchronous, split_edges=split_edges)
+    nets, published = _connections(parts, split_edges=split_edges)
+    if split_edges:
+        flags, ports, _ = parts['flags']
+        _omit_ports(flags, ports['outputs'], ('down', 'restore', 'resumed'))
     _qualify_public(parts, nets)
-    bp, report = wire_in_place(parts, nets, published, (-7, -3, 13, 11), blank_cost=1, route_attempts=96,
-                               check_single_input=True)
+    if split_edges:
+        first = (('budget', 'nested'), ('actions', 'take_child'), ('actions', 'take_parent'))
+        bp, report = _wire(parts, nets, published, (-7, -3, 17, 13), None,
+                           blank_cost=1, route_attempts=72, retries=8, priority=first)
+    else:
+        bp, report = wire_in_place(parts, nets, published, (-7, -3, 13, 11), blank_cost=1, route_attempts=96,
+                                   check_single_input=True)
     for part, names in (('entry', ('preflight_ready', 'preflight_ok')), ('stack', ('s_match',)),
                         ('offer', ('slots_match', 'cap_match')), ('frames', ('frame_valid', 'leaf_ready')),
                         ('budget', ('budget', 'node_eligible')), ('faults', ('pin_fault', 'support_fault')),
