@@ -914,3 +914,10 @@ end TMAM
 #print axioms TMAM.spatialMake_avoids_failedStripWindow_of_reverse
 #print axioms TMAM.strip_four_make_iff_of_window_exclusion
 #print axioms TMAM.strip_four_make_iff_labeled_of_window_exclusion
+#print axioms TMAM.four_pin_K_of_height
+#print axioms TMAM.four_cut_K_of_high_rank
+#print axioms TMAM.four_layer_closure_K_of_cut
+#print axioms TMAM.strip_low_band_fixed_of_wall
+#print axioms TMAM.failedStripWindow_cut_keeps_low_band
+#print axioms TMAM.failedStripWindow_cut_keeps_left_foot
+#print axioms TMAM.failedStripWindow_cut_keeps_inner_floor

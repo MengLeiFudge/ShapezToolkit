@@ -292,12 +292,12 @@ private theorem low_band_fixed_of_left_fixed (k start : Nat) (raw : Raw (stripCo
   simp only [Grid.raw, fitZero, dite_true]
   exact blank
 
-private theorem lower_origin_below_fixed (raw : Raw (stripConfig k).n Role) (z : Fin 4) (q : StripCol k)
-    (above : (⟨z.val+1,q⟩ : Site (stripConfig k).n) ∈ fixed k raw)
+private theorem lower_origin_below_self (raw : Raw (stripConfig k).n Role) (z : Fin 4) (q : StripCol k)
+    (above : (⟨z.val+1,q⟩,⟨z.val+1,q⟩) ∈ settlement raw 4 [])
     (live : settled k raw z q ≠ .empty) : (⟨z.val,q⟩,⟨z.val,q⟩) ∈ settlement raw 4 [] := by
   obtain ⟨s,pair⟩ := originAt raw z q live
   have lower := settlement_nonascending raw 4 [] pair
-  have upper := settlement_reflects_column_order raw 4 [] pair (fixed_pair raw above) rfl (by simp)
+  have upper := settlement_reflects_column_order raw 4 [] pair above rfl (by simp)
   exact selfOrigin raw z q s pair (by change z.val ≤ s.z at lower; change s.z < z.val+1 at upper; omega)
 
 /-- A left crystal in row one or two excludes falls throughout the low band. -/
@@ -318,15 +318,190 @@ theorem strip_low_band_fixed_of_left_crystal (k start : Nat) (raw : Raw (stripCo
   subst s
   have upper : (⟨2,q⟩ : Site (stripConfig k).n) ∈ fixed k raw :=
     List.mem_flatten.mpr (settlement_crystal_group_fixed raw 4 pair role)
-  have one := lower_origin_below_fixed raw 1 q upper leftLow
-  obtain ⟨s,pair⟩ := originAt raw 0 q leftFloor
-  have before : s.z < 1 := settlement_reflects_column_order raw 4 [] pair one rfl (by change 0 < 1; decide)
-  have zero := selfOrigin raw 0 q s pair (by change s.z = 0; omega)
+  have one := lower_origin_below_self raw 1 q (fixed_pair raw upper) leftLow
+  have zero := lower_origin_below_self raw 0 q one leftFloor
   obtain ⟨g,hg,hp⟩ := adhesionGroups_cover raw 4 (settlement_preserves_occupied_source raw 4 zero)
   have root : (⟨0,q⟩ : Site (stripConfig k).n) ∈ fixed k raw :=
     List.mem_flatten.mpr ⟨g,stationaryGroups_ground _ hg (List.any_eq_true.mpr ⟨_,hp,rfl⟩),hp⟩
   exact low_band_fixed_of_left_fixed k start raw
     (stationary_cell_above raw 4 0 q root (settlement_preserves_occupied_source raw 4 one)) ground low wall i
+
+local macro "physics%" name:ident : term =>
+  return Lean.mkIdent (Lean.Name.str (Lean.Name.num `_private.TMAM.Physics 0 |>.str "TMAM") name.getId.toString)
+
+private theorem settlement_group_of_rowOne_origin (raw : Raw (stripConfig k).n Role) (q : StripCol k)
+    (own : (⟨1,q⟩,⟨1,q⟩) ∈ settlement raw 4 []) :
+    ∃ g : Group (stripConfig k).n, (⟨1,q⟩ : Site (stripConfig k).n) ∈ g ∧
+      (∀ a ∈ g, (a,a) ∈ settlement raw 4 []) ∧
+      (∀ a ∈ g, ∀ b ∈ g, ConnectedIn g (connected raw) a b) ∧
+      (∃ a ∈ g, a.z ≠ 1 ∨ ∃ s, (⟨0,a.q⟩,s) ∈ settlement raw 4 []) := by
+  let p : Site (stripConfig k).n := ⟨1,q⟩
+  let groups := adhesionGroups raw 4
+  let stopped := stationaryGroups groups
+  by_cases steady : p ∈ stopped.flatten
+  · obtain ⟨g,hg,pg⟩ := List.mem_flatten.mp steady
+    have all := stationaryGroups_subset groups hg
+    refine ⟨g,pg,fun a ha => settlement_keeps_fixed raw 4 [] hg ha,?_,?_⟩
+    · intro a ha b hb
+      have path := adhesionGroups_connectedIn raw 4 all ha hb
+      have bring (u : Site (stripConfig k).n) (route : ConnectedIn (occupied raw 4) (connected raw) u b) :
+          ConnectedIn g (connected raw) u b := by
+        induction route with
+        | seed live done => exact .seed (of_decide_eq_true done ▸ hb) done
+        | step live edge tail ih => exact .step (adhesionGroups_closed raw 4 all hb (.step live edge tail)) edge ih
+      exact bring a path
+    · rcases stationaryGroups_supported groups hg with ground | ⟨h,hh,_,support⟩
+      · obtain ⟨a,ha,here⟩ := List.any_eq_true.mp ground
+        exact ⟨a,ha,Or.inl (by have eq := beq_iff_eq.mp here; omega)⟩
+      · obtain ⟨a,ha,contact⟩ := List.any_eq_true.mp support
+        obtain ⟨b,hb,bond⟩ := List.any_eq_true.mp contact
+        have col := beq_iff_eq.mp (Bool.and_eq_true_iff.mp bond).1
+        have level := beq_iff_eq.mp (Bool.and_eq_true_iff.mp bond).2
+        refine ⟨a,ha,?_⟩
+        by_cases one : a.z = 1
+        · have zero : b.z = 0 := by omega
+          have loc : b = ⟨0,a.q⟩ := by cases b; rw [Site.mk.injEq]; exact ⟨zero,col.symm⟩
+          exact Or.inr ⟨b,loc ▸ settlement_keeps_fixed raw 4 [] hh hb⟩
+        · exact Or.inl one
+  · let f := stopped.flatten
+    let blocks := (physics% movingLayers) raw 4 f
+    let placed := blocks.foldl ((physics% land) f) []
+    have expansion : settlement raw 4 [] = f.map (fun a => (a,a)) ++ placed := by
+      simp only [settlement, removeBroken, List.filter_nil, List.any_nil, Bool.false_eq_true, ite_false]
+      rfl
+    have pPlaced : (p,p) ∈ placed := by
+      rcases List.mem_append.mp (expansion ▸ own) with old | added
+      · obtain ⟨a,ha,eq⟩ := List.mem_map.mp old
+        have same : a = p := congrArg Prod.fst eq
+        exact (steady (same ▸ ha)).elim
+      · exact added
+    rcases lands_support f blocks [] pPlaced (by change 0 < 1; decide) with empty | ⟨g,hg,pg,landed,a,ha,b,col,level,under⟩
+    · exact (List.not_mem_nil empty).elim
+    obtain ⟨z,_,member⟩ := movingLayers_member raw 4 f hg
+    have layer : z = 1 := (member p pg).1.symm
+    have rows (u : Site (stripConfig k).n) (hu : u ∈ g) : u.z = 1 := (member u hu).1.trans layer
+    refine ⟨g,pg,?_,fun u hu v hv => movingLayers_path raw 4 f hg hu hv, a,ha,Or.inr ?_⟩
+    · intro u hu
+      have here := landed u hu
+      have ownSite : (⟨1,u.q⟩ : Site (stripConfig k).n) = u := by
+        cases u; rw [Site.mk.injEq]; exact ⟨(rows _ hu).symm,rfl⟩
+      have full : (⟨1,u.q⟩,u) ∈ settlement raw 4 [] := expansion.symm ▸ List.mem_append_right _ here
+      rwa [ownSite] at full
+    · have level' : b.z + 1 = 1 := level
+      have zero : b.z = 0 := by omega
+      have loc : b = ⟨0,a.q⟩ := by cases b; rw [Site.mk.injEq]; exact ⟨zero,col.symm⟩
+      rcases under with old | ⟨s,now⟩
+      · exact ⟨b,loc ▸ fixed_pair raw old⟩
+      · exact ⟨s,loc ▸ (expansion.symm ▸ List.mem_append_right _ now)⟩
+
+private theorem inner_step (k start : Nat) (i j : Fin k)
+    (near : ringAdjacent (atTurn k start (stripInner k i)) (atTurn k start (stripInner k j)) = true) :
+    i.val + 1 = j.val ∨ j.val + 1 = i.val := by
+  rw [rotate_adjacency (c := stripConfig k)] at near
+  have hi := i.isLt
+  have hj := j.isLt
+  rcases Bool.or_eq_true_iff.mp near with f | b
+  · have eq := beq_iff_eq.mp f
+    change (i.val + 1 + 1) % (2*(k+2)) = j.val+1 at eq
+    rw [Nat.mod_eq_of_lt (by omega)] at eq
+    exact Or.inl (by omega)
+  · have eq := beq_iff_eq.mp b
+    change (j.val + 1 + 1) % (2*(k+2)) = i.val+1 at eq
+    rw [Nat.mod_eq_of_lt (by omega)] at eq
+    exact Or.inr (by omega)
+
+private theorem last_inner_adjacent (k start : Nat) (positive : 0 < k) :
+    ringAdjacent (atTurn k start (stripInner k ⟨k-1,by omega⟩)) (atTurn k start (stripRight k)) = true := by
+  rw [rotate_adjacency (c := stripConfig k)]
+  apply Bool.or_eq_true_iff.mpr
+  left
+  apply beq_iff_eq.mpr
+  change (k - 1 + 1 + 1) % (2 * (k + 2)) = k + 1
+  rw [Nat.mod_eq_of_lt (by omega)]
+  omega
+
+/-- A non-pin wall forces every low-band site, including its left endpoint, to be its own source. -/
+theorem strip_low_band_fixed_of_wall (k start : Nat) (positive : 0 < k) (raw : Raw (stripConfig k).n Role)
+    (full : ∀ z, settled k raw z (atTurn k start (stripRight k)) ≠ .empty)
+    (notPin : settled k raw 2 (atTurn k start (stripRight k)) ≠ .P)
+    (wall : settled k raw 1 (atTurn k start (stripRight k)) = .P)
+    (ground : ∀ i, settled k raw 0 (atTurn k start (stripInner k i)) = .empty)
+    (low : ∀ i, settled k raw 1 (atTurn k start (stripInner k i)) = .N)
+    (top : ∀ i, settled k raw 3 (atTurn k start (stripInner k i)) ≠ .empty)
+    (q : StripCol k) (inside : q.val < k+1) :
+    let p : Site (stripConfig k).n := ⟨1,atTurn k start q⟩
+    (p,p) ∈ settlement raw 4 [] := by
+  let col (j : Fin k) := atTurn k start (stripInner k j)
+  let last : Fin k := ⟨k-1,by omega⟩
+  let p : Site (stripConfig k).n := ⟨1,col last⟩
+  have read := strip_wall_forces_low_origin raw _ _ (last_inner_adjacent k start positive) full notPin (low last) (top last)
+  obtain ⟨d,pair⟩ := settlement_noncrystal_origin raw 4 [] (p := p)
+    ((occupied_iff _ _ _).mpr ⟨by change 1 < 4; decide,by change raw p = .N at read; rw [read]; decide⟩)
+    (by change raw p = .N at read; rw [read]; decide) (by simp)
+  have le := settlement_nonascending raw 4 [] pair
+  have eq := settlement_column raw 4 [] pair
+  have nonzero : d.z ≠ 0 := by
+    intro h
+    have addr : d = ⟨0,col last⟩ := by cases d; rw [Site.mk.injEq]; exact ⟨h,eq⟩
+    subst d
+    have reads := readOrigin raw 0 _ pair
+    exact Role.noConfusion ((ground last).symm.trans (reads.trans read))
+  have one : d.z = 1 := by have bound : d.z ≤ 1 := le; omega
+  have address : d = p := by
+    cases d
+    change Site.mk _ _ = Site.mk 1 _
+    rw [Site.mk.injEq]
+    exact ⟨one,eq⟩
+  subst d
+  obtain ⟨g,pg,all,paths,a,ha,anchor⟩ := settlement_group_of_rowOne_origin raw (col last) pair
+  change ((⟨1,atTurn k start q⟩ : Site (stripConfig k).n),⟨1,atTurn k start q⟩) ∈ settlement raw 4 []
+  by_cases here : (⟨1,atTurn k start q⟩ : Site (stripConfig k).n) ∈ g
+  · exact all _ here
+  let rightOf (u : Site (stripConfig k).n) : Prop := ∃ j : Fin k, q.val < j.val+1 ∧ u = ⟨1,col j⟩
+  have suffix : rightOf p := ⟨last, by
+    apply Nat.lt_of_le_of_ne (by change q.val ≤ k-1+1; omega)
+    intro same
+    have addr : q = stripInner k last := Fin.ext same
+    exact here (addr.symm ▸ pg),rfl⟩
+  have closed {u v : Site (stripConfig k).n} (after : rightOf u) (hu : u ∈ g) (hv : v ∈ g)
+      (edge : connected raw u v = true) : rightOf v := by
+    obtain ⟨j,after,rfl⟩ := after
+    obtain ⟨z,w⟩ := v
+    have cell : raw ⟨1,col j⟩ = .N := (readOrigin raw 1 _ (all _ hu)).symm.trans (low j)
+    have sides : raw ⟨z,w⟩ ≠ .empty ∧ raw ⟨z,w⟩ ≠ .P ∧ 1 = z ∧ ringAdjacent (col j) w = true := by
+      simpa [connected, cell, Bool.and_eq_true, and_assoc] using edge
+    obtain ⟨_,nonPin,rfl,near⟩ := sides
+    rcases inner_neighbor k start j w near with left | atWall | ⟨u,same⟩
+    · subst w
+      by_cases atLeft : q.val = 0
+      · exact (here ((Fin.ext atLeft : q = 0).symm ▸ hv)).elim
+      rw [rotate_adjacency (c := stripConfig k)] at near
+      have hj := j.isLt
+      rcases Bool.or_eq_true_iff.mp near with f | b
+      · have eq := beq_iff_eq.mp f
+        change (j.val+1+1) % (2*(k+2)) = 0 at eq
+        rw [Nat.mod_eq_of_lt (by omega)] at eq
+        omega
+      · have eq := beq_iff_eq.mp b
+        change 1 % (2*(k+2)) = j.val+1 at eq
+        rw [Nat.mod_eq_of_lt (by omega)] at eq
+        omega
+    · subst w
+      exact (nonPin ((readOrigin raw 1 _ (all _ hv)).symm.trans wall)).elim
+    · subst w
+      have close := inner_step k start j u near
+      have diff : u.val+1 ≠ q.val := fun same => here ((Fin.ext same : stripInner k u = q) ▸ hv)
+      exact ⟨u, by rcases close with h | h <;> omega, rfl⟩
+  have stay {u v : Site (stripConfig k).n} (path : ConnectedIn g (connected raw) u v)
+      (mem : u ∈ g) (after : rightOf u) : rightOf v := by
+    induction path with
+    | seed _ done => exact of_decide_eq_true done ▸ after
+    | step _ edge tail ih => exact ih (reaches_domain tail) (closed after mem (reaches_domain tail) edge)
+  obtain ⟨j,_,rfl⟩ := stay (paths _ pg _ ha) pg suffix
+  rcases anchor with other | ⟨s,stop⟩
+  · exact (other rfl).elim
+  · have rawLive := ((occupied_iff _ _ _).mp (settlement_preserves_occupied_source raw 4 stop)).2
+    exact (rawLive ((readOrigin raw 0 _ stop).symm.trans (ground j))).elim
 
 /-- A failed strip window cannot occur immediately after a pin. -/
 theorem failedStripWindow_no_pin (x : Skeleton (stripConfig k)) (good : A x) (start : Nat) :
@@ -338,16 +513,7 @@ theorem failedStripWindow_no_pin (x : Skeleton (stripConfig k)) (good : A x) (st
   · let i : Fin k := ⟨k - 1,by have := half.positive; omega⟩
     let q := atTurn k start (stripInner k i)
     let r := atTurn k start (stripRight k)
-    have edge : ringAdjacent q r = true := by
-      change ringAdjacent (atTurn k start (stripInner k i)) (atTurn k start (stripRight k)) = true
-      rw [rotate_adjacency (c := stripConfig k)]
-      apply Bool.or_eq_true_iff.mpr
-      left
-      apply beq_iff_eq.mpr
-      change (k - 1 + 1 + 1) % (2 * (k + 2)) = k + 1
-      have := half.positive
-      rw [Nat.mod_eq_of_lt (by omega)]
-      omega
+    have edge : ringAdjacent q r = true := last_inner_adjacent k start half.positive
     have low : pin spatial x 1 q = .N := (window 1 _ (inner_fits i)).trans (half.innerLow i)
     have top : pin spatial x 3 q ≠ .empty := by
       rw [show pin spatial x 3 q = target 3 (stripInner k i) from window 3 _ (inner_fits i)]
@@ -438,6 +604,200 @@ theorem failedStripWindow_cut_keeps_low_band_of_left_crystal (x target : Skeleto
     (fun j => (reads 1 _ (inner_fits j)).trans (half.innerLow j))
     ((reads 1 _ (Nat.le_refl _)).trans half.rightLow) i
   exact fixed_pair raw fixedLow
+
+/-- Every low ordinary cell of a failed strip is preserved by the cut that exposes it. -/
+theorem failedStripWindow_cut_keeps_low_band (x : Skeleton (stripConfig k)) (side : Side) (start : Nat)
+    (failed : FailedStripWindow k (cut spatial x side) start) :
+    ∀ i : Fin k, cut spatial x side 1 (atTurn k start (stripInner k i)) =
+      x 1 (atTurn k start (stripInner k i)) := by
+  obtain ⟨target,half,obstruction,values⟩ := failed
+  rcases wall_or_left_crystal target half obstruction with left | left | wall
+  · exact failedStripWindow_cut_keeps_low_band_of_left_crystal x target side start half (Or.inl left) values
+  · exact failedStripWindow_cut_keeps_low_band_of_left_crystal x target side start half (Or.inr left) values
+  intro i
+  let q := atTurn k start (stripInner k i)
+  have role : cut spatial x side 1 q = .N := (values 1 _ (inner_fits i)).trans (half.innerLow i)
+  apply cut_read_self x side 1 q (by rw [role]; decide)
+  intro raw eq
+  have reads (z : Fin 4) (col : StripCol k) (inside : col.val ≤ k+1) :
+      settled k raw z (atTurn k start col) = target z col := eq ▸ values z col inside
+  have rightFits : (stripRight k).val ≤ k+1 := Nat.le_refl _
+  have full (z : Fin 4) : settled k raw z (atTurn k start (stripRight k)) ≠ .empty :=
+    fun blank => half.rightFull z ((reads z _ rightFits).symm.trans blank)
+  have high (j : Fin k) : settled k raw 3 (atTurn k start (stripInner k j)) ≠ .empty := by
+    rw [reads 3 _ (inner_fits j)]
+    rcases half.innerTop j with e | e <;> rw [e] <;> decide
+  exact strip_low_band_fixed_of_wall k start half.positive raw full
+    (fun pin => wall ((reads 2 _ rightFits).symm.trans pin)) ((reads 1 _ rightFits).trans half.rightLow)
+    (fun j => (reads 0 _ (inner_fits j)).trans (half.innerGround j))
+    (fun j => (reads 1 _ (inner_fits j)).trans (half.innerLow j)) high (stripInner k i)
+    (by change i.val+1 < k+1; have h := i.isLt; omega)
+
+private theorem left_low_source (k start : Nat) (raw : Raw (stripConfig k).n Role)
+    (target : Skeleton (stripConfig k)) (half : StripHalf k target)
+    (obstruction : ¬ (StripBranches k target ∨ StripTopHelper k target))
+    (reads : ∀ z (q : StripCol k), q.val ≤ k+1 → settled k raw z (atTurn k start q) = target z q) :
+    let p : Site (stripConfig k).n := ⟨1,atTurn k start 0⟩
+    (p,p) ∈ settlement raw 4 [] := by
+  let l := atTurn k start 0
+  have crystalSelf (z : Fin 4) (c : settled k raw z l = .C) :
+      (⟨z.val,l⟩,⟨z.val,l⟩) ∈ settlement raw 4 [] := by
+    obtain ⟨a,pair⟩ := originAt raw z l (by rw [c]; decide)
+    have eq := settlement_crystal_fixed raw 4 [] pair ((readOrigin raw z l pair).symm.trans c)
+    subst a
+    exact pair
+  rcases wall_or_left_crystal target half obstruction with left | left | wall
+  · exact crystalSelf 1 ((reads 1 0 (by simp)).trans left)
+  · apply lower_origin_below_self raw 1 l (crystalSelf 2 ((reads 2 0 (by simp)).trans left))
+    change settled k raw 1 (atTurn k start 0) ≠ .empty
+    rw [reads 1 0 (by simp)]
+    rcases half.leftLow with h | h <;> rw [h] <;> decide
+  · have rightFits : (stripRight k).val ≤ k+1 := Nat.le_refl _
+    have full (z : Fin 4) : settled k raw z (atTurn k start (stripRight k)) ≠ .empty :=
+      fun blank => half.rightFull z ((reads z _ rightFits).symm.trans blank)
+    have top (i : Fin k) : settled k raw 3 (atTurn k start (stripInner k i)) ≠ .empty := by
+      rw [reads 3 _ (inner_fits i)]
+      rcases half.innerTop i with h | h <;> rw [h] <;> decide
+    exact strip_low_band_fixed_of_wall k start half.positive raw full
+      (fun pin => wall ((reads 2 _ rightFits).symm.trans pin)) ((reads 1 _ rightFits).trans half.rightLow)
+      (fun i => (reads 0 _ (inner_fits i)).trans (half.innerGround i))
+      (fun i => (reads 1 _ (inner_fits i)).trans (half.innerLow i)) top 0 (by simp)
+
+/-- The left foot and the low cell above it were already present before the cut. -/
+theorem failedStripWindow_cut_keeps_left_foot (x : Skeleton (stripConfig k)) (side : Side) (start : Nat)
+    (failed : FailedStripWindow k (cut spatial x side) start) :
+    (∀ z : Fin 4, z.val ≤ 1 → cut spatial x side z (atTurn k start 0) = x z (atTurn k start 0)) := by
+  obtain ⟨target,half,obstruction,values⟩ := failed
+  let l := atTurn k start 0
+  have foot : cut spatial x side 0 l ≠ .empty := fun blank => half.leftGround ((values 0 0 (by simp)).symm.trans blank)
+  have low : cut spatial x side 1 l ≠ .empty := by
+    change cut spatial x side 1 (atTurn k start 0) ≠ .empty
+    rw [values 1 0 (by simp)]
+    rcases half.leftLow with h | h <;> rw [h] <;> decide
+  have own (raw : Raw (stripConfig k).n Role) (eq : cut spatial x side = settled k raw) :
+      (⟨1,l⟩,⟨1,l⟩) ∈ settlement raw 4 [] :=
+    left_low_source k start raw target half obstruction (fun z q fits => eq ▸ values z q fits)
+  intro z small
+  have rows : z = 0 ∨ z = 1 := by
+    by_cases zero : z.val = 0
+    · exact Or.inl (Fin.ext zero)
+    · exact Or.inr (Fin.ext (by change z.val = 1; omega))
+  rcases rows with rfl | rfl
+  · exact cut_read_self x side 0 l foot (fun raw eq => lower_origin_below_self raw 0 l (own raw eq) (eq ▸ foot))
+  · exact cut_read_self x side 1 l low own
+
+private theorem fused_step_shape (raw : Raw (stripConfig k).n Role) {a b : Site (stripConfig k).n}
+    (edge : fused raw a b = true) :
+    (a.q = b.q ∧ (a.z+1 = b.z ∨ b.z+1 = a.z)) ∨ (a.z = b.z ∧ ringAdjacent a.q b.q = true) := by
+  have bond := fused_connected raw a b edge
+  dsimp only [connected] at bond
+  rcases Bool.or_eq_true_iff.mp bond with vertical | horizontal
+  · have parts := Bool.and_eq_true_iff.mp vertical
+    exact Or.inl ⟨beq_iff_eq.mp (Bool.and_eq_true_iff.mp parts.1).2,
+      (Bool.or_eq_true_iff.mp parts.2).imp beq_iff_eq.mp beq_iff_eq.mp⟩
+  · have parts := Bool.and_eq_true_iff.mp horizontal
+    exact Or.inr ⟨beq_iff_eq.mp (Bool.and_eq_true_iff.mp parts.1).2,parts.2⟩
+
+/-- An empty interior floor in a failed strip was empty before the cut.
+Neither settlement nor deleting an intact fusion group can clear it. -/
+theorem failedStripWindow_cut_keeps_inner_floor (x : Skeleton (stripConfig k))
+    (side : Side) (start : Nat) (failed : FailedStripWindow k (cut spatial x side) start) (i : Fin k) :
+    x 0 (atTurn k start (stripInner k i)) = .empty := by
+  let q := atTurn k start (stripInner k i)
+  let orig := Grid.raw Role.empty x
+  let mask : Raw (stripConfig k).n Role := fun p => if side.keeps p.q then orig p else .empty
+  let groups := fusionGroups orig 4
+  let broken := groups.filter fun g => g.any fun p => mask p == .empty
+  let raw := removeBroken mask groups
+  let floorBand (p : Site (stripConfig k).n) := ∃ j : Fin k, p = ⟨0,atTurn k start (stripInner k j)⟩
+  have eq : cut spatial x side = settled k raw := collapse_spatial_prepared (stripConfig k) mask 4 groups
+  have lowKept := failedStripWindow_cut_keeps_low_band x side start failed
+  have leftKept := failedStripWindow_cut_keeps_left_foot x side start failed 0 (by decide)
+  obtain ⟨target,half,_,values⟩ := failed
+  have wallFull (z : Fin 4) : cut spatial x side z (atTurn k start (stripRight k)) ≠ .empty :=
+    fun blank => half.rightFull z ((values z _ (Nat.le_refl _)).symm.trans blank)
+  have wallKept := strip_cut_keeps_full_column x side (atTurn k start (stripRight k)) wallFull 0
+  have keep (j : Fin k) : side.keeps (atTurn k start (stripInner k j)) = true := by
+    cases off : side.keeps (atTurn k start (stripInner k j))
+    · have gone := cut_spatial_confined x side 1 _ off
+      exact Role.noConfusion ((half.innerLow j).symm.trans ((values 1 _ (inner_fits j)).symm.trans gone))
+    · rfl
+  have clear : raw ⟨0,q⟩ = .empty := by
+    by_cases live : raw ⟨0,q⟩ = .empty
+    · exact live
+    have occ : (⟨0,q⟩ : Site (stripConfig k).n) ∈ occupied raw 4 :=
+      (occupied_iff _ _ _).mpr ⟨by change 0 < 4; decide,live⟩
+    obtain ⟨g,hg,hp⟩ := adhesionGroups_cover raw 4 occ
+    have stationary := stationaryGroups_ground _ hg (List.any_eq_true.mpr ⟨_,hp,rfl⟩)
+    have atGround := readOrigin raw 0 q (settlement_keeps_fixed raw 4 [] stationary hp)
+    exact (live (atGround.symm.trans ((eq ▸ values 0 _ (inner_fits i)).trans (half.innerGround i)))).elim
+  have cannotDelete (g : Group (stripConfig k).n) (hg : g ∈ broken) (seed : (⟨0,q⟩ : Site (stripConfig k).n) ∈ g) : False := by
+    have fusedGroup : g ∈ groups := (List.mem_filter.mp hg).1
+    have deleted {p : Site (stripConfig k).n} (pIn : p ∈ g) : raw p = .empty := by
+      change (if broken.any (·.contains p) then .empty else mask p) = .empty
+      rw [ite_eq_left (List.any_eq_true.mpr ⟨g,hg,by simpa using pIn⟩)]
+    have noCrystal (z : Fin 4) (u : StripCol k) (present : x z u = .C)
+        (retained : cut spatial x side z u = x z u) (hit : (⟨z.val,u⟩ : Site (stripConfig k).n) ∈ g) : False := by
+      have role : settled k raw z u = .C := (eq ▸ retained).trans present
+      obtain ⟨s,pair⟩ := originAt raw z u (by rw [role]; decide)
+      have reads := (readOrigin raw z u pair).symm.trans role
+      have same := settlement_crystal_fixed raw 4 [] pair reads
+      subst s
+      exact Role.noConfusion (reads.symm.trans (deleted hit))
+    let domain := (sites (stripConfig k).n 4).filter fun p => orig p == .C
+    have closed {a b : Site (stripConfig k).n} (ha : a ∈ g) (band : floorBand a)
+        (inside : b ∈ domain) (edge : fused orig a b = true) : b ∈ g ∧ floorBand b := by
+      have height : b.z < 4 := by
+        obtain ⟨z,hz,row⟩ := List.mem_flatMap.mp (List.mem_filter.mp inside).1
+        obtain ⟨u,_,loc⟩ := List.mem_map.mp row
+        cases loc
+        exact List.mem_range.mp hz
+      have hb := fusionGroups_closed_at_edge orig 4 fusedGroup ha height (fused_symmetric orig a b ▸ edge)
+      refine ⟨hb,?_⟩
+      obtain ⟨j,rfl⟩ := band
+      have crystal : orig b = .C := fusionGroups_sites_crystal orig 4 fusedGroup hb
+      obtain ⟨z,u⟩ := b
+      rcases fused_step_shape orig edge with ⟨col,up | down⟩ | ⟨same,near⟩
+      · change 0+1 = z at up
+        change atTurn k start (stripInner k j) = u at col
+        subst z; subst u
+        have role : x 1 (atTurn k start (stripInner k j)) = .N :=
+          (lowKept j).symm.trans ((values 1 _ (inner_fits j)).trans (half.innerLow j))
+        exact Role.noConfusion (role.symm.trans crystal)
+      · change z+1 = 0 at down; omega
+      · change 0 = z at same; subst z
+        rcases inner_neighbor k start j u near with left | wall | ⟨m,addr⟩
+        · subst u; exact (noCrystal 0 _ crystal leftKept hb).elim
+        · subst u; exact (noCrystal 0 _ crystal wallKept hb).elim
+        · exact ⟨m,congrArg (Site.mk 0) addr⟩
+    obtain ⟨endpoint,hEndpoint,blank⟩ := List.any_eq_true.mp (List.mem_filter.mp hg).2
+    obtain ⟨s,_,shape⟩ := components_seed domain (fused orig) fusedGroup
+    have src : (⟨0,q⟩ : Site (stripConfig k).n) ∈ g := seed
+    have pPath : ConnectedIn domain (fused orig) ⟨0,q⟩ s :=
+      (reach_iff _ _ _ _).mp (by rw [shape] at src; exact src)
+    have ePath : ConnectedIn domain (fused orig) endpoint s :=
+      (reach_iff _ _ _ _).mp (by have here := hEndpoint; rw [shape] at here; exact here)
+    have path := connectedIn_trans pPath (connectedIn_symm (fun a b e => fused_symmetric orig a b ▸ e) ePath)
+    have stay {a b : Site (stripConfig k).n} (walk : ConnectedIn domain (fused orig) a b)
+        (ha : a ∈ g) (inBand : floorBand a) : floorBand b := by
+      induction walk with
+      | seed _ same => exact of_decide_eq_true same ▸ inBand
+      | step _ edge tail ih =>
+        obtain ⟨here,now⟩ := closed ha inBand (reaches_domain tail) edge
+        exact ih here now
+    obtain ⟨j,rfl⟩ := stay path seed ⟨i,rfl⟩
+    have maskValue : mask ⟨0,atTurn k start (stripInner k j)⟩ = orig ⟨0,atTurn k start (stripInner k j)⟩ := by
+      simp only [mask, keep j, ite_true]
+    exact Role.noConfusion ((fusionGroups_sites_crystal orig 4 fusedGroup hEndpoint).symm.trans
+      (maskValue.symm.trans (beq_iff_eq.mp blank)))
+  change orig ⟨0,q⟩ = .empty
+  have spec : raw ⟨0,q⟩ = if broken.any (·.contains ⟨0,q⟩) then .empty else mask ⟨0,q⟩ := rfl
+  cases hit : broken.any (·.contains ⟨0,q⟩)
+  · rw [spec,hit] at clear
+    have on : side.keeps q = true := keep i
+    simpa only [Bool.false_eq_true, ite_false, mask, on, ite_true] using clear
+  · obtain ⟨g,hg,hp⟩ := List.any_eq_true.mp hit
+    exact (cannotDelete g hg (by simpa using hp)).elim
 
 private theorem unturn_as_turn (k turns : Nat) (q : StripCol k) :
     unturnCol (c := stripConfig k) q turns = atTurn k ((stripConfig k).n - turns % (stripConfig k).n) q := by
