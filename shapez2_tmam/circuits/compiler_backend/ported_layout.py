@@ -395,7 +395,7 @@ class _RoutingBoard(_Board):
         return self._tracks.get(net, set())
 
 
-def _edge(board, kind, notch, net, ground):
+def _edge(board, kind, notch, net, ground, *, shared_pad=False):
     x, y, z = notch.x, notch.y, notch.level
     rotation = notch.rotation(kind == _RX)
     inward = rotation if kind == _RX else (rotation + 2) % 4
@@ -404,7 +404,8 @@ def _edge(board, kind, notch, net, ground):
         raise ValueError(f"坐标未对准平台凹口 {notch}")
     site = x - board.origin_x, y - board.origin_y, z
     pad = site[0] + dx, site[1] + dy, z
-    if site in board.occupied or pad in board.pad_sites:
+    if site in board.occupied or (pad in board.pad_sites and
+                                  (not shared_pad or set(board.traces.get(pad, {})) != {net})):
         raise ValueError(f"端口重复占用凹口 {notch}")
     entry = {"T": kind + "InternalVariant", "X": x, "Y": y, "L": z, "R": rotation}
     board.entries.append(entry)
@@ -847,7 +848,7 @@ def _crossings(board, wiring):
 
 
 def _layout(model, units, foundation, rotation, stride, lanes, input_ports, output_ports, *, front=2, blocked=(),
-            align_columns=False, route_budget=None, placement_order=None):
+            align_columns=False, route_budget=None, placement_order=None, rectangle=None):
     board = _RoutingBoard(foundation=foundation)
     parallel = len(model.lane_nets) > len(model.outputs)
     large = len(model.gates) >= 42 and len(input_ports) >= 3 and len(foundation_tiles(foundation)) >= 2
@@ -856,8 +857,15 @@ def _layout(model, units, foundation, rotation, stride, lanes, input_ports, outp
         board.route_budget = 480 if large else 220
     if route_budget is not None:
         board.route_budget = route_budget
-    ground = platform_ground(foundation, rotation)
-    board.ground = platform_interior(foundation, rotation)
+    if rectangle is None:
+        ground = platform_ground(foundation, rotation)
+        board.ground = platform_interior(foundation, rotation)
+    else:
+        # 临时端点只用于校验元件内部，拼贴时由相邻建筑接替。
+        width, height = rectangle
+        board.ground = frozenset((x, y) for x in range(width) for y in range(height))
+        boundary = (*input_ports.values(), *output_ports.values())
+        ground = board.ground | {(p.x, p.y) for p in boundary}
     left, right = min(x for x, _ in ground), max(x for x, _ in ground)
     top = min(y for _, y in board.ground)
     board.origin_x, board.origin_y = left + 1, top
@@ -972,6 +980,7 @@ def _layout(model, units, foundation, rotation, stride, lanes, input_ports, outp
     wiring = _verify(island, model, coordinates, inputs, outputs)
     return {"V": 1137, "BP": island}, {
         "methods": model.methods,
+        **({"coordinates": coordinates} if rectangle is not None else {}),
         "foundation": foundation,
         "rotation": rotation,
         "island_tiles": len(foundation_tiles(foundation, rotation)),

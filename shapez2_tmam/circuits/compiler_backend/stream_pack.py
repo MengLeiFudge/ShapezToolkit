@@ -1,0 +1,316 @@
+"""Compile reusable building-grid cells and tile them inside native large platforms."""
+
+from collections import defaultdict
+from dataclasses import dataclass
+from itertools import product
+
+from ...mari.blueprint import DIRECTIONS
+from ...mari.ports import PORTS
+from ..circuit import Circuit, Gate, Ref, constant
+from ..foundations import FOUNDATION_CHUNKS, platform_ground, platform_interior
+from ._snapshot_router import _join
+from .ported_layout import Notch, _Netlist, _RoutingBoard, _edge, _layout, _open_notches
+from .stream_verify import verify
+
+_FOUNDATIONS = ('Foundation_3x3', 'Foundation_2x4', 'Foundation_2x3', 'Foundation_2x2')
+
+
+@dataclass(frozen=True)
+class Cell:
+    """An already routed rectangle. Its boundary pads are ordinary wire ends."""
+
+    circuit: Circuit
+    size: tuple[int, int]
+    entries: tuple[dict, ...]
+    nodes: dict[int, tuple[int, int, int]]
+    inputs: dict[str, Ref]
+    outputs: dict[str, Ref]
+    pads: dict[str, tuple[int, int, int, int]]
+
+
+@dataclass(frozen=True)
+class Instance:
+    name: str
+    cell: Cell
+    inputs: dict[str, str]
+
+
+@dataclass(frozen=True)
+class Assembly:
+    document: dict
+    report: dict
+    circuit: Circuit
+    inputs: dict[str, Ref]
+    outputs: dict[str, Ref]
+
+    def verify(self, document, report):
+        """以同一来源网表核对内存蓝图或重新解码的导出件。"""
+        return verify(self.circuit, document, report, inputs=self.inputs, outputs=self.outputs)
+
+
+def _model(circuit, inputs, outputs):
+    model = object.__new__(_Netlist)
+    model.nets = circuit.channel_map()
+    external = {ref.node for ref in inputs.values()}
+    retained = circuit.retained_nodes
+    live = range(len(circuit.gates)) if retained is None else sorted(retained)
+    model.gates = {n: circuit.gates[n] for n in live if n not in external}
+    model.inputs = {name: model.nets[ref] for name, ref in inputs.items()}
+    model.outputs = {name: model.nets[ref] for name, ref in outputs.items()}
+    model.methods = dict.fromkeys(outputs, '建筑网格元件')
+    model.writers, model.readers = defaultdict(set), defaultdict(list)
+    for n, gate in model.gates.items():
+        for p in range(len(PORTS[gate.kind][0])):
+            model.writers[model.nets[Ref(n, p)]].add(n)
+        for arg in gate.inputs:
+            if isinstance(arg, Ref):
+                model.readers[model.nets[arg]].append(n)
+    model.live = set(model.readers) | set(model.outputs.values())
+    model.lane_nets = tuple(model.outputs.values())
+    return model
+
+
+def compile_cell(circuit, inputs, outputs, *, size, facing=None):
+    """Route one functional netlist in a building rectangle without a foundation.
+
+    Inputs face west and outputs east. Port positions may be fixed as (row, level)
+    to align an exported bus with the next template. Instances reuse these bytes.
+    """
+    if not outputs or len(set(inputs.values())) != len(inputs) or set(inputs) & set(outputs):
+        raise ValueError('元件需要唯一的公开端口及至少一个输出')
+    w, h = size
+    if w < 5 or h < 3:
+        raise ValueError('元件矩形小于端口和门的可用范围')
+    facing = {} if facing is None else facing
+    if facing.keys() - (inputs.keys() | outputs.keys()):
+        raise ValueError('未知的元件边界端口')
+    model = _model(circuit, inputs, outputs)
+    if any(gate.kind.startswith('ControlledSignal') for gate in model.gates.values()):
+        raise ValueError('网格元件只接受本地器件')
+
+    def ports(names, x, side):
+        positions = dict((name, facing[name]) for name in names if name in facing)
+        if len(set(positions.values())) != len(positions) or any(not (0 <= y < h and 0 <= z < 3)
+                                                               for y, z in positions.values()):
+            raise ValueError('元件边缘端口冲突或越界')
+        free = (p for p in product(range(1, h - 1), range(3)) if p not in positions.values())
+        for name in names:
+            if name not in positions:
+                p = next(free, None)
+                if p is None:
+                    raise ValueError(f'元件 {side} 边容量不足')
+                positions[name] = p
+        return {name: Notch(x, *positions[name], side) for name in names}
+
+    iports, oports = ports(inputs, -1, 'W'), ports(outputs, w, 'E')
+    lanes = tuple((p.y, p.level) for p in oports.values())
+    bp, report = _layout(model, model.units(), _FOUNDATIONS[0], 0, 2, lanes, iports, oports,
+                         front=2, route_budget=240, rectangle=size)
+    pins = {(-1, p.y, p.level) for p in iports.values()} | {(w, p.y, p.level) for p in oports.values()}
+    entries = bp['BP']['Entries'][0]['B']['Entries']
+    return Cell(circuit, size, tuple(e for e in entries if (e['X'], e['Y'], e['L']) not in pins),
+                report['coordinates'], dict(inputs), dict(outputs),
+                {name: (0, p.y, p.level, 2) for name, p in iports.items()} |
+                {name: (w - 1, p.y, p.level, 0) for name, p in oports.items()})
+
+
+def _place_instances(rows, board, row_pitch):
+    page, y = 0, 1
+    for row in rows:
+        height = max(i.cell.size[1] for i in row)
+        if sum(i.cell.size[0] + 1 for i in row) + 2 >= board.width or height + 2 > board.height:
+            raise ValueError('元件行超出大平台的建筑网格')
+        if y + height >= board.height:
+            page, y = page + 1, 1
+        x = 1
+        for instance in row:
+            yield instance, page, x, y
+            x += instance.cell.size[0] + 1
+        y += max(height + 2, row_pitch)
+
+
+def _expand(placements, inputs, outputs):
+    """Compose copies of the logical templates, retaining their exact gate identities."""
+    circuit = Circuit()
+    external = {name: circuit.add('ConstantSignal', config=constant(i)) for i, name in enumerate(inputs)}
+    values = external.copy()
+    copies = []
+    for instance, page, x, y in placements:
+        cell = instance.cell
+        if instance.inputs.keys() != cell.inputs.keys():
+            raise ValueError(f'{instance.name} 的元件输入不齐')
+        mapping = {ref.node: instance.inputs[name] for name, ref in cell.inputs.items()}
+        for n in cell.nodes:
+            mapping[n] = Ref(len(circuit.gates))
+            circuit.gates.append(cell.circuit.gates[n])
+        for name, ref in cell.outputs.items():
+            out = f'{instance.name}.{name}'
+            if out in values:
+                raise ValueError(f'信号名重复 {out}')
+            own = mapping[ref.node]
+            values[out] = own if isinstance(own, str) else Ref(own.node, ref.port)
+        copies.append((cell, mapping, page, x, y))
+    def resolve(name):
+        seen = set()
+        while name not in seen:
+            seen.add(name)
+            value = values.get(name)
+            if isinstance(value, Ref):
+                return value
+            if value is None:
+                raise ValueError(f'信号 {name} 没有来源')
+            name = value
+        raise ValueError(f'信号 {name} 在没有驱动的转接口中循环')
+
+    locations = {}
+    for cell, mapping, page, x, y in copies:
+        def translate(ref):
+            local = mapping[ref.node]
+            if isinstance(local, str):
+                return resolve(local)
+            return Ref(local.node, ref.port)
+        for n, (dx, dy, dz) in cell.nodes.items():
+            gate = cell.circuit.gates[n]
+            dest = translate(Ref(n)).node
+            circuit.gates[dest] = Gate(gate.kind, tuple(translate(r) if isinstance(r, Ref) else r for r in gate.inputs),
+                                       gate.config)
+            locations[dest] = page, dx + x, dy + y, dz
+        circuit.aliases.extend(tuple(map(translate, group)) for group in cell.circuit.aliases)
+    return circuit, external, {name: resolve(net) for name, net in outputs.items()}, locations
+
+
+def _pin_report(notch, receive):
+    return dict(X=notch.x, Y=notch.y, L=notch.level, R=notch.rotation(receive))
+
+
+def assemble(rows, *, inputs, outputs, foundation='Foundation_3x3', row_pitch=0):
+    """Tile rows on consecutive adjacent large platforms and verify native drivers.
+
+    Instance signals are named ``instance.output``. Between cells only their exposed
+    pads participate in routing. There are no automatically inserted relay platforms.
+    """
+    def new_board():
+        result = _RoutingBoard(foundation=foundation)
+        result.ground = platform_interior(foundation)
+        result.route_budget = 1200
+        return result
+
+    if foundation not in _FOUNDATIONS:
+        raise ValueError(f'网格拼贴只支持大平台：{foundation}')
+    if not rows or any(not row for row in rows):
+        raise ValueError('至少需要一行元件，元件行不能为空')
+    if len(set(inputs)) != len(inputs):
+        raise ValueError('公开输入名重复')
+    boards = [new_board()]
+    positions = list(_place_instances(rows, boards[0], row_pitch))
+    total = 1 + positions[-1][1]
+    boards.extend(new_board() for _ in range(total - 1))
+    circuit, external, exports, locations = _expand(positions, inputs, outputs)
+    ground = platform_ground(foundation)
+    notches = [list(_open_notches(ground, board.ground)) for board in boards]
+    drivers = {}
+    demand = defaultdict(set)
+    pins = defaultdict(lambda: defaultdict(set))
+    interfaces = {'inputs': {}, 'outputs': {}}
+    for instance, page, x, y in positions:
+        cell, board = instance.cell, boards[page]
+        board.entries.extend(dict(e, X=e['X'] + x + board.origin_x, Y=e['Y'] + y + board.origin_y)
+                             for e in cell.entries)
+        w, h = cell.size
+        board.occupied.update(product(range(x, x + w), range(y, y + h), range(3)))
+        for name, (dx, dy, z, side) in cell.pads.items():
+            vx, vy = DIRECTIONS[side]
+            net = instance.inputs.get(name, f'{instance.name}.{name}')
+            site = x + dx + vx, y + dy + vy, z
+            pins[page][net].add(site)
+            if name in cell.inputs:
+                demand[net].add(page)
+            else:
+                drivers[net] = page
+    channels = {name: i for i, name in enumerate(sorted(set(drivers) | set(demand)))}
+    for instance, page, x, y in positions:
+        board = boards[page]
+        for name, (dx, dy, z, side) in instance.cell.pads.items():
+            net = instance.inputs.get(name, f'{instance.name}.{name}')
+            if not demand[net] and net not in outputs.values():
+                continue
+            vx, vy = DIRECTIONS[side]
+            site = x + dx + vx, y + dy + vy, z
+            if site in board.occupied or board.traces.get(site, {}).keys() - {channels[net]}:
+                raise ValueError(f'元件 {instance.name}.{name} 的拼贴边拥挤：{site}')
+            board.pad(site, channels[net], (side + 2) % 4, name in instance.cell.inputs)
+
+    def inward(page, notch):
+        board = boards[page]
+        dx, dy = DIRECTIONS['ESWN'.index(notch.side)]
+        return notch.x - dx - board.origin_x, notch.y - dy - board.origin_y, notch.level
+
+    def free(page, notch, net):
+        board = boards[page]
+        pad = inward(page, notch)
+        return pad not in board.occupied and set(board.traces.get(pad, {})) <= {channels[net]}
+
+    def edge(page, net, notch, receive):
+        kind = 'WireTransmitterReceiver' if receive else 'WireTransmitterSender'
+        notches[page].remove(notch)
+        pins[page][net].add(_edge(boards[page], kind, notch, channels[net], ground, shared_pad=True))
+
+    def distance(page, net, notch):
+        px, py, pz = inward(page, notch)
+        return min(abs(px - x) + abs(py - y) + 4 * abs(pz - z) for x, y, z in pins[page][net])
+
+    # 每条外口用最近的开放凹口，优先选与元件线位匹配的建筑层。
+    def public(page, net, name, receive):
+        options = [p for p in notches[page] if free(page, p, net) and not (p.side == 'W' and page > 0)
+                   and not (p.side == 'E' and page + 1 < total)]
+        if not options:
+            raise ValueError(f'大平台 {page + 1} 无公开凹口 {name}')
+        option = min(options, key=lambda p: distance(page, net, p))
+        edge(page, net, option, receive)
+        interfaces['inputs' if receive else 'outputs'][name] = page, _pin_report(option, receive)
+
+    for net in inputs:
+        if not demand[net]:
+            raise ValueError(f'公开输入没有消费者 {net}')
+        drivers[net] = min(demand[net])
+        public(drivers[net], net, net, True)
+    for net, consumers in demand.items():
+        if not consumers:
+            continue
+        origin = drivers[net]
+        for target in sorted(consumers - {origin}):
+            if abs(origin - target) != 1:
+                raise ValueError(f'{net} 跨越非相邻大平台，请重划元件边界')
+            out_side, in_side = ('E', 'W') if origin < target else ('W', 'E')
+            incoming = {(p.y, p.level): p for p in notches[target] if p.side == in_side and free(target, p, net)}
+            options = ((p, incoming[p.y, p.level]) for p in notches[origin]
+                       if p.side == out_side and free(origin, p, net) and (p.y, p.level) in incoming)
+            match = min(options, key=lambda pair: distance(origin, net, pair[0]) + distance(target, net, pair[1]),
+                        default=None)
+            if match is None:
+                raise ValueError(f'大平台 {origin + 1}→{target + 1} 板缝容量不足：{net}')
+            edge(origin, net, match[0], False)
+            edge(target, net, match[1], True)
+    for name, net in outputs.items():
+        public(drivers[net], net, name, False)
+    entries = []
+    for page, board in enumerate(boards):
+        nets = pins[page]
+        for name in sorted(nets, key=lambda n: (-len(nets[n]), n)):
+            points = sorted(nets[name])
+            if len(points) < 2:
+                continue
+            root = {points[0]}
+            for point in points[1:]:
+                paths = board.tracks(channels[name]) - (board.pad_sites - root)
+                if not _join(board, channels[name], point, paths | root, direct=True, protect_pads=True):
+                    raise ValueError(f'大平台 {page + 1} 的拼贴边无法接通 {name} @ {point}')
+                root.add(point)
+        platform, = board.finish()['Entries']
+        entries.append(dict(platform, X=page * FOUNDATION_CHUNKS[foundation][0], Y=0, Z=0))
+    nodes = {n: (page, x + boards[page].origin_x, y + boards[page].origin_y, z)
+             for n, (page, x, y, z) in locations.items()}
+    document = {'V': 1137, 'BP': {'$type': 'Island', 'BinaryVersion': 1137, 'Entries': entries}}
+    report = dict(interfaces, nodes=nodes, cells={instance.name: (page, x, y, *instance.cell.size)
+                                                  for instance, page, x, y in positions})
+    return Assembly(document, report, circuit, external, exports)
