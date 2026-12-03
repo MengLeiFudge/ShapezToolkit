@@ -3,6 +3,7 @@
 from ...synthesis.physics import EMPTY, PIN, Rules, Shape
 from ..circuit import Circuit, constant
 from .ported_direct_root import _inputs
+from .stream_bus import BusStencil
 from .stream_pack import compile_cell
 
 
@@ -46,6 +47,14 @@ def place_hybrid_corner(stencil, circuit, inputs):
     return output
 
 
+def hybrid_corner_cell():
+    circuit = Circuit()
+    inputs = _inputs(circuit, PORTS)
+    stencil = BusStencil((7, 6))
+    value = place_hybrid_corner(stencil, circuit, inputs)
+    return stencil.finish(circuit, inputs, {'hybrid_corner': value})
+
+
 def verify_hybrid_corner():
     """Check the algebra on every one-layer material pattern and legal prefix subset."""
     from itertools import product
@@ -76,7 +85,7 @@ def verify_hybrid_corner():
     return {'checked_target_prefix_pairs': count, 'differences': 0}
 
 
-def hybrid_merge_cell():
+def hybrid_merge_cell(*, compact=False):
     """将当前 q0 差分并回累积单层，再转到下一象限的坐标系。"""
     circuit = Circuit()
     inputs = _inputs(circuit, ('previous', 'corner'))
@@ -87,4 +96,6 @@ def hybrid_merge_cell():
     right = circuit.add('LogicGateIf', corner, circuit.add('LogicGateNot', previous))
     circuit.aliases.append((stacked, left, right))
     advanced = circuit.add('VirtualRotator', stacked)
-    return compile_cell(circuit, inputs, {'next_row': advanced}, size=(11, 9))
+    # 紧排版的角输入与差分切片的右边凹口在同层同行相向。
+    facing = {'corner': (3, 1, 'W'), 'next_row': (1, 2, 'N')} if compact else None
+    return compile_cell(circuit, inputs, {'next_row': advanced}, size=(5, 5) if compact else (11, 9), facing=facing)
