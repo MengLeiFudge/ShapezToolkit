@@ -72,3 +72,11 @@ import TMAM.GeneralClosure
 import TMAM.GeneralFiveCutStable
 import TMAM.GeneralFiveCutClose
 import TMAM.GeneralTenSixWitness
+import TMAM.GeneralTenSixFamily
+import TMAM.GeneralTenSixMake
+import TMAM.GeneralTenSixFront
+import TMAM.GeneralTenSixClose
+import TMAM.GeneralZeroPin
+import TMAM.GeneralFeedDecomp
+import TMAM.ForcedWordBounds
+import TMAM.FourAlternatingBound
