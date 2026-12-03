@@ -44,15 +44,18 @@ def _capture():
     return model
 
 
-def _bank_model(count, forward):
+def _bank_model(count, forward, *, separate_commit=None):
     c = Circuit()
     fields = tuple(f'f{i}' for i in range(count))
-    p = _inputs(c, (*_BUS, *fields, *(f'{bank}_{name}' for name in fields for bank in ('a', 'b'))))
+    qualified = ('field_copy', 'field_push')
+    separate = qualified if separate_commit is not None else ()
+    p = _inputs(c, (*_BUS, *separate, *fields, *(f'{bank}_{name}' for name in fields for bank in ('a', 'b'))))
     out, links = {}, {}
-    for name in fields:
+    for index, name in enumerate(fields):
         a, b = f'a_{name}', f'b_{name}'
+        copy, push = qualified if index == separate_commit else ('copy', 'push')
         out[f'frozen_{name}'] = _choice(c, ((p[a], p['a_keep']), (p[b], p['a_load'])))
-        out[f'pending_{name}'] = _choice(c, ((p[b], p['b_keep']), (p[a], p['copy']), (p[name], p['push'])))
+        out[f'pending_{name}'] = _choice(c, ((p[b], p['b_keep']), (p[a], p[copy]), (p[name], p[push])))
         links.update({a: f'frozen_{name}', b: f'pending_{name}'})
     out.update({f'out_{name}': out[f'frozen_{name}'] for name in fields})
     model = _Netlist.from_circuit(c, p, out, feedback=links)

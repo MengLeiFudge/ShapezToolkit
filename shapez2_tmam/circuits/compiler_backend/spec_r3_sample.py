@@ -41,19 +41,27 @@ def _column_start_cell():
     return stencil.finish(circuit, inputs, {'previous_out': value})
 
 
-def sample_layout():
-    """提供列词回授与三路成组采样的可拼贴位置。"""
-    bank = snapshot_register_cell(3)
+def sample_layout(*, keep_first_word=False):
+    """提供列词回授与成组采样，材料词半形额外保留每对的首列词。"""
+    fields = (*_FIELDS, 'first_word') if keep_first_word else _FIELDS
+    bank = (snapshot_register_cell(len(fields), east_inputs=(1, 2, 3), separate_commit=2)
+            if keep_first_word else snapshot_register_cell(len(fields)))
     inputs = (*_CONTROL, 'new_column', 'material', 'column_a', 'half_a')
-    outputs = {name: f'bank.out_f{i}' for i, name in enumerate(_FIELDS)}
+    extra = {'f3': 'first_word'} if keep_first_word else {}
+    if keep_first_word:
+        inputs += ('first_word',)
+        inputs += ('field_copy', 'field_push')
+        extra |= {name: name for name in ('field_copy', 'field_push')}
+    outputs = {name: f'bank.out_f{i}' for i, name in enumerate(fields)}
     placements = (
         (Instance('bank', bank, {name: name for name in _CONTROL}
-                  | {'f0': 'append.word', 'f1': 'column_a', 'f2': 'half_a'}), 0, 12, 6),
-        (Instance('marker', marker_cell(), {'key': 'material'}), 0, 24, 12),
+                  | {'f0': 'append.word', 'f1': 'column_a', 'f2': 'half_a'} | extra), 0, 12, 6),
+        (Instance('marker', marker_cell(), {'key': 'material'}), 0,
+         *((26, 18) if keep_first_word else (24, 12))),
         (Instance('start', _column_start_cell(), {'previous': 'bank.out_f0', 'new_column': 'new_column'}), 0, 4, 23),
         (Instance('append', append_marker_cell(), {'previous': 'start.previous_out', 'marker': 'marker.value',
                                       'new_column': 'new_column'}),
-         0, 24, 23),
+         0, 24, 28 if keep_first_word else 23),
     )
     return placements, inputs, outputs
 
