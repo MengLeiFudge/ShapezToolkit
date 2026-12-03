@@ -30,3 +30,5 @@ import TMAM.SixFourShift
 import TMAM.SixFourOneSlot
 import TMAM.SixFiveWitness
 import TMAM.SixFiveSkeleton
+import TMAM.SixFiveCorners
+import TMAM.SixFiveClosure

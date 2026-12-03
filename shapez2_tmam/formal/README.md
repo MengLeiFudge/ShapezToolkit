@@ -48,6 +48,8 @@ $env:PYTHONUTF8 = '1'
 | [SixFourOneSlot](TMAM/SixFourOneSlot.lean) | 在第二针无低删晶时构造预抬升根并重放尾部，完成 `6q4l` 的紧确一针界、空间与标签求解等价及判定器。 |
 | [SixFiveWitness](TMAM/SixFiveWitness.lean) | `6q5l` 水平镜像、晶脊供体和越界见证。$H_3$ 可制造且稳定，但超出 $\mathcal K$。同向交换得到的 $V_3$ 可制造且失稳。 |
 | [SixFiveSkeleton](TMAM/SixFiveSkeleton.lean) | 稳定合法半形超出 $\mathcal K$ 时的骨架分类。中列和对侧列的合法填法独立计数，取积与镜像得到 192 种。 |
+| [SixFiveCorners](TMAM/SixFiveCorners.lean) | 中列和对侧列的角部供体。切割释放证书分别核验融合分量、断晶后粘连分量和落点，拼出定理 3.1 的全部 192 种半形。 |
+| [SixFiveClosure](TMAM/SixFiveClosure.lean) | 排除六列环两层区域的无针支撑环，证明顶针输出属于 $\mathcal K$，并证明同向晶脊拼合可制造且失稳。该拼合结算后非空，属于 $\mathcal K$，晶体仅留在地面。 |
 | [Audit](TMAM/Audit.lean) | 已有定理的独立公理检查入口 |
 
 L1a 已完成。理论 I 的无晶制造充要条件为 `crystal_free_spatialMake_iff`，适用于任意 $n,H\ge1$ 的无晶图形，右侧要求稳定且非空。`tight_constructible` 独立构造紧实带标签图形，`make_iff_spatialMake` 据此推出任意合法标签目标的可制造性等价。
@@ -143,6 +145,6 @@ everain 的 `8q8l` 目标稳定可制造，但每棵合法制造树都有某个�
 | L2e-2b（完成） | [02-14](../docs/proofs/02-four-quadrants.md#s02-14) 的半形判定在稳定的保晶尾部扩展下不变。`zeroPin_iff_minimalStart_arb` 给出任意高度的零尾针最小前缀充要条件。`solveFourArb_iff_spatialMake` 验证枚举前缀与有界前驱逆推的可靠性和完备性，并给出空间与标签制造性的 `Decidable`。 |
 | L2（完成） | 理论 II 的四、五层紧确尾针界，以及任意正高度四象限的半形判据、强制保晶前缀与制造性判定。推论 3.3 形式化为 $\mathcal{C}(4,H) = \mathcal{R}(4,H)$ 对应的求解等价。 |
 | L3a（完成） | [理论 III](../docs/theory/zh/03-six-quadrants-4l.md) 的三列半形判据与 §4 的任意跨度条带结果均已形式化。[FourLayerClosure](TMAM/FourLayerClosure.lean) 证明任意宽度的四层支撑闭包。[SixFourOneSlot](TMAM/SixFourOneSlot.lean) 合并首针干净、第二针干净及双低删晶三类归约，给出定理 3.1 的紧确一针界与定理 3.2 的求解等价。`solveSixFour` 的空间与标签判定均不依赖半形目录。 |
-| L3b（进行中） | [理论 IV](../docs/theory/zh/04-six-quadrants-5l.md) §2 的 $H_3$、$V_3$ 见证与 §3 的骨架分类、稳定性、非 $\mathcal K$ 及 192 种精确计数已形式化。三列脚手架拼装已接通，整族制造定理还需中列和对侧列的供体证书。 |
+| L3b（进行中） | [理论 IV](../docs/theory/zh/04-six-quadrants-5l.md) 的越界见证与定理 3.1 已形式化。全部 192 种骨架均有空间和标签制造证书。[04-21](../docs/proofs/04-stacking.md#s04-21) 已证明两层无针环排除、顶针输出属于 $\mathcal K$，以及同向晶脊拼合可制造、失稳、一次结算后非空且属于 $\mathcal K$。全堆叠约化和失稳必要性仍待证明。 |
 | L3 | 第 III、IV 篇 `6q4l`、`6q5l`。以三列释放、稳定与失稳两类起点及紧确尾针界为接口。 |
 | L4 | 第 V–VII 篇的任意象限与任意高度结果。包括单象限、奇数 $n=2k+1$ 不等分、精确上料商、半切及联合闭包，保留宽图失稳前驱。 |

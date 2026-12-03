@@ -1011,3 +1011,14 @@ end TMAM
 #print axioms TMAM.sixFive_half_not_K_iff
 #print axioms TMAM.nonKSkeletonLeft65_spatialMake_of_corners
 #print axioms TMAM.stable_rotate65
+#print axioms TMAM.nonKSkeletonLeft65_spatialMake
+#print axioms TMAM.nonKSkeletonHalf65_spatialMake
+#print axioms TMAM.nonKSkeletonHalf65_make
+#print axioms TMAM.sixFive_half_not_K_make_iff
+#print axioms TMAM.six_two_layer_no_needle_free_cycle
+#print axioms TMAM.sixFive_pin_K_of_A
+#print axioms TMAM.sameSpineV3_spatialMake
+#print axioms TMAM.sameSpineV3_not_stable
+#print axioms TMAM.sameSpineV3_collapse_K
+#print axioms TMAM.sameSpineV3_collapse_ground_crystals
+#print axioms TMAM.sixFiveStableInv_of_K
