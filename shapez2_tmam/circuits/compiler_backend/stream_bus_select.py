@@ -1,4 +1,4 @@
-"""用三层共键总线实现六槽选择。"""
+"""用三层共键总线实现五槽或六槽选择。"""
 
 from ..circuit import Circuit, constant
 from .ported_direct_root import _inputs
@@ -6,20 +6,22 @@ from .stream_bus import BusStencil
 
 
 def slot_select_cell(keys=range(6), *, north=False):
-    """比较六个互异整数键，发布匹配的数据值。"""
+    """比较五个或六个互异整数键，发布匹配的数据值。"""
     keys = tuple(keys)
-    if len(keys) != 6 or any(type(key) is not int for key in keys) or len(set(keys)) != 6:
-        raise ValueError('六槽选择需要六个不同的整数键')
+    if len(keys) not in (5, 6) or any(type(key) is not int for key in keys) or len(set(keys)) != len(keys):
+        raise ValueError('槽选择需要五个或六个不同的整数键')
     circuit = Circuit()
-    inputs = _inputs(circuit, ('address', *(f'slot{i}' for i in range(6))))
+    inputs = _inputs(circuit, ('address', *(f'slot{i}' for i in range(len(keys)))))
     stencil = BusStencil((5, 8))
     slots = []
     address = inputs['address']
     for z in range(3):
-        stencil.trace(address, (0, 0, z), (0, 4, z))
+        stencil.trace(address, (0, 0, z), (0, 4 if len(keys) > 2 * z + 1 else 2, z))
         stencil.trace('value', (4, 0 if north and z == 0 else 3, z), (4, 7, z))
         for j in range(2):
             i, y = 2*z + j, 2 + 2*j
+            if i >= len(keys):
+                break
             index = circuit.add('ConstantSignal', config=constant(keys[i]))
             equal = circuit.add('LogicGateCompare', index, address, config='AQ==')
             value = circuit.add('LogicGateIf', inputs[f'slot{i}'], equal)

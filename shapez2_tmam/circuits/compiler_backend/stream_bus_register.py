@@ -55,8 +55,8 @@ def _field(stencil, name, x, z):
 
 def snapshot_register_cell(fields=15):
     """按生产锁存模型编译满三层的字段阵，默认保留全部 15 个叶端字段。"""
-    if fields != 1 and fields not in range(3, 28, 3):
-        raise ValueError('锁存阵需要一个字段，或按三层整组排列的 3 至 27 个字段')
+    if fields != 1 and fields not in range(3, 28):
+        raise ValueError('锁存阵需要一个字段，或三至二十七个字段')
     model = _bank_model(fields, False)
     source = circuit_from_model(model)
     edge = _PITCH * ((fields + 2) // 3)

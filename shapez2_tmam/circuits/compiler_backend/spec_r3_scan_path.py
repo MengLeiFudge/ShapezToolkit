@@ -15,6 +15,7 @@ from .ported_pin_enum import _timing
 from .spec_r3_hybrid import hybrid_merge_cell
 from .spec_r3_rom import source_layout
 from .spec_r3_sample import sample_layout
+from .spec_r3_scan_inputs import INPUTS as ORDER_INPUTS, order_tiles
 from .spec_r3_scan_schedule import schedule_tiles
 from .stream_bus import BusStencil
 from .stream_bus_register import snapshot_register_cell
@@ -91,7 +92,7 @@ def _field_select():
     return compile_cell(circuit, inputs, {'value': value}, size=(7, 7))
 
 
-def build(*, with_hybrid_merge=False):
+def build(*, with_hybrid_merge=False, with_order_bank=False):
     """让列词与另一列采样从寄存板回接组合核。"""
     sample, sample_inputs, sample_outputs = sample_layout()
     sample = tuple((instance, page, 19 if instance.name == 'start' else x, y) for instance, page, x, y in sample)
@@ -100,9 +101,8 @@ def build(*, with_hybrid_merge=False):
     to_sample.update(a_keep='phase_a.keep', a_load='phase_a.load', b_keep='phase_b.keep',
                      copy='commit.copy', push='commit.push')
     phase_pins = {name: name for name in _PHASE_INPUTS}
-    clock = ((Instance('phase_a', _phase_slice('a'), phase_pins), 0, 34, 2),
-             (Instance('phase_b', _phase_slice('b'), phase_pins), 0, 48, 2),
-             (Instance('commit', _commit_slice(), {'load': 'phase_b.load', 'run': 'run', 'step': 'step'}), 0, 62, 2))
+    phases = (Instance('phase_a', _phase_slice('a'), phase_pins), Instance('phase_b', _phase_slice('b'), phase_pins))
+    commit = Instance('commit', _commit_slice(), {'load': 'phase_b.load', 'run': 'run', 'step': 'step'})
     to_source = ({name: sample_outputs[name] for name in ('column_word', 'other_column_a')}
                  | {'word': sample_outputs['column_word']})
     counter = snapshot_register_cell(1)
@@ -124,42 +124,81 @@ def build(*, with_hybrid_merge=False):
                | sample_outputs | {'scan_step': address})
     read_lanes = _NORTHBOUND | {'hybrid_corner': (0, 1)}
     read_inputs = {'remaining': (2, 0), 'row': (2, 1)}
+    read_sources = {name: name for name in read_inputs}
+    if with_order_bank:
+        inputs = (*(name for name in inputs if name not in ('row', 'half')), *ORDER_INPUTS)
+        read_sources['row'] = 'order_rotate_opposite.value'
     bus = Instance('read_rows', _seam_bus(read_lanes | read_inputs, southbound=read_inputs, eastbound={'color': 0, 'top': 0}),
-                   {name: source_outputs[name] for name in read_lanes} | {name: name for name in read_inputs})
+                   {name: source_outputs[name] for name in read_lanes} | read_sources)
     guard_lanes = _GUARD_WORDS | {'hybrid_target': (0, 1), 'rank_color': (0, 2), 'hybrid_prefix': (3, 1)}
-    words = Instance('guard_words', _seam_bus(guard_lanes, southbound=guard_lanes, height=8), {name: name for name in guard_lanes})
+    guard_sources = {name: name for name in guard_lanes}
+    if with_order_bank:
+        guard_lanes['half'] = (0, 0)
+        guard_sources['half'] = 'order_half.value'
+        guard_sources.update({name: f'order_words.{name}_out' for name in ('word1', 'word2', 'word3')})
+    words = Instance('guard_words', _seam_bus(guard_lanes, southbound=guard_lanes, height=8), guard_sources)
     outputs.update({name: f'read_rows.{name}_out' for name in read_lanes})
     to_source.update({name: f'guard_words.{name}_out' for name in guard_lanes})
     to_source.update({name: f'read_rows.{name}_out' for name in read_inputs})
-    positions = (*clock, *schedule, *selects, *_bind(sample, to_sample, 0), (bus, 0, 63, 30), (words, 0, 45, 25),
+    positions = ((commit, 0, 62, 2), *schedule, *selects, *_bind(sample, to_sample, 0),
+                 (bus, 0, 63, 30), (words, 0, 45, 25),
                  *_bind(source, to_source, 1))
+    if not with_order_bank:
+        positions = ((phases[0], 0, 34, 2), (phases[1], 0, 48, 2), *positions)
     if with_hybrid_merge:
         merge = Instance('hybrid_merge', hybrid_merge_cell(),
                          {'previous': 'hybrid_previous', 'corner': outputs.pop('hybrid_corner')})
         inputs += ('hybrid_previous',)
         outputs['hybrid_next_row'] = 'hybrid_merge.next_row'
         positions = ((merge, 0, 61, 14), *positions)
+    order_word_lanes = {'word1': (2, 0), 'word2': (3, 1), 'word3': (3, 2)}
+    if with_order_bank:
+        # 在上板就地译码八相控制，板缝只转发寄存器装载和保持线。
+        word_bus = Instance('order_words', _seam_bus(order_word_lanes, southbound=order_word_lanes),
+                            {name: name for name in order_word_lanes})
+        positions = (*order_tiles(address), (word_bus, 0, 45, 30), (phases[0], 0, 16, 19), (phases[1], 0, 2, 1),
+                     *((tile, page + 1, x, y) for tile, page, x, y in positions))
+        # 列词和第一列判定走回授，测试从对应寄存器的观测点读取。
+        del outputs['column_word'], outputs['other_column_a']
     defer = {net for instance, _, _, _ in positions for net in instance.inputs.values()} | set(outputs.values())
     defer -= {*_PHASE_INPUTS, *to_sample.values(), *updates, *_GUARD_WORDS, 'phase_b.load', 'scan_next.value',
               'rank_color', 'hybrid_target', 'column_word.lower3', 'column_word.upper2',
               *(f'read_rows.{name}_out' for name in read_lanes)}
+    if with_order_bank:
+        defer -= {*ORDER_INPUTS, 'order_layer.value', 'order_rotate_opposite.value', 'order_half.value', address}
+    public_sides = (dict.fromkeys((*ORDER_INPUTS, *_PHASE_INPUTS), 'W')
+                    | dict.fromkeys(('half0', 'half1', 'capture_order'), 'E')
+                    | dict.fromkeys(('word2', 'word3'), 'N') if with_order_bank else (
+        dict.fromkeys(('hybrid_prefix', 'hybrid_target', 'rank_color', 'row', 'remaining', *_GUARD_WORDS), 'N')
+        | {'word2': 'E', 'word3': 'E'}
+    ))
     assembly = assemble_placed(positions, inputs=inputs, outputs=outputs, foundation=foundation, backfill=True,
-                               defer=defer, seam_axis='Y', public_levels={'rotated': 2, 'remainder': 2, 'rank_color': 2, 'word2': 0, 'word3': 2},
-                               public_sides=(dict.fromkeys(('hybrid_prefix', 'hybrid_target', 'rank_color',
-                                                            'row', 'remaining', *_GUARD_WORDS), 'N') | {'word2': 'E', 'word3': 'E'}),
+                               defer=defer, seam_axis='Y',
+                               route_first=('guard_words.word0_out', 'last.value', 'order_opposite.value',
+                                            'order_rows.value', 'order_rotate_odd.value', 'commit.push', 'commit.copy',
+                                            *_PHASE_INPUTS, 'phase_a.load', 'phase_a.keep', 'phase_b.keep',
+                                            'order_half.value', 'order_rotate_opposite.value', 'order_words.word1_out',
+                                            'order_words.word2_out', 'order_words.word3_out') if with_order_bank else (),
+                               public_levels={'rotated': 2, 'remainder': 2, 'rank_color': 2, 'word2': 0, 'word3': 2}
+                               | ({'half1': 2, 'word1': 1, 'word2': 1} if with_order_bank else {}),
+                               public_sides=public_sides,
                                seam_lanes={'channel.material': (50, 1), 'channel.remainder': (49, 0),
                                            'channel.top': (51, 0), 'channel.rotated': (49, 1),
                                            'channel.color': (51, 1),
                                            'read_rows.remaining_out': (48, 0), 'read_rows.row_out': (48, 1)}
+                               | ({'order_half.value': (28, 0), 'order_rotate_opposite.value': (48, 1),
+                                   'phase_a.load': (28, 1), 'phase_a.keep': (29, 2), 'phase_b.load': (48, 2), 'phase_b.keep': (49, 2)}
+                                  | {f'order_words.{name}_out': (28 + x, level)
+                                     for name, (x, level) in order_word_lanes.items()} if with_order_bank else {})
                                | {f'guard_words.{name}_out': (28 + x, z) for name, (x, z) in guard_lanes.items()})
     aliases = assembly.circuit.aliases
     aliases[-2:] = [aliases[-2] + aliases[-1]]
     return assembly
 
 
-def export(output: Path, *, with_hybrid_merge=False):
+def export(output: Path, *, with_hybrid_merge=False, with_order_bank=False):
     start = perf_counter()
-    assembly = build(with_hybrid_merge=with_hybrid_merge)
+    assembly = build(with_hybrid_merge=with_hybrid_merge, with_order_bank=with_order_bank)
     report = assembly.report | {'component': 'tmam-4q5l-r3-scan-path', 'components': {'sample': [0], 'source': [1]},
                                 'corridor_boards': [], 'channels': {'receivers': {}, 'transmitters': {}},
                                 'global_radio_endpoints': 0}
@@ -184,6 +223,18 @@ def export(output: Path, *, with_hybrid_merge=False):
             'hybrid_previous': '首步发空信号，后续回传上一步 hybrid_next_row',
             'hybrid_next_row': '并入当前 q0 后顺时针转一角，同时旋转目标和前缀，共走四步恢复原朝向',
         }
+    if with_order_bank:
+        report['components'] = {'order': [0], 'sample': [1], 'source': [2]}
+        report['component'] += '-order'
+        protocol = report['scan_protocol']
+        del protocol['row'], protocol['half']
+        protocol.update(
+            column_word='列词回授可从 bank.a_f0 观测',
+            other_column_a='第一列判定在 bank.a_f1，扫描第二列时保持',
+            capture_order='在八相周期内保持 1，将五个原层和两份标准半形同时装入 B 组',
+            original_rows='row0..4 是底到顶的原色固定层；空层发空信号',
+            standard_halves='half0/half1 为两份已转到 q0/q1 的标准半形；扫描中由内部步数切换',
+        )
     encoded = encode_document(assembly.document)
     sheet = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
     build_seconds = perf_counter() - start
@@ -205,10 +256,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--with-hybrid-merge', action='store_true', help='同板接入四角循环使用的单行合并器')
+    parser.add_argument('--with-order-bank', action='store_true', help='加入由扫描游标读取的五行与双半形寄存板')
     args = parser.parse_args()
     if args.output.suffix != '.spz2bp':
         parser.error('输出须使用 .spz2bp 后缀')
-    result = export(args.output, with_hybrid_merge=args.with_hybrid_merge)
+    result = export(args.output, with_hybrid_merge=args.with_hybrid_merge, with_order_bank=args.with_order_bank)
     print(json.dumps({key: result[key] for key in ('compact_pass', 'violations', 'equivalence')}, ensure_ascii=False))
 
 

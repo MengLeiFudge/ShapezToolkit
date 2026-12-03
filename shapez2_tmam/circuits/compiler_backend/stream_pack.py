@@ -248,16 +248,18 @@ def assemble(rows, *, inputs, outputs, foundation='Foundation_3x3', row_pitch=0,
 
 
 def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', backfill=False, public_levels=None,
-                    defer=(), seam_lanes=None, seam_axis='X', public_sides=None):
+                    defer=(), seam_lanes=None, seam_axis='X', public_sides=None, route_first=()):
     """按 (元件, 平台序号, x, y) 固定位置拼贴，使相向端口共用同格短接。
 
     backfill 允许拼贴边走线借用元件矩形中的空格。public_levels 固定公开凹口的建筑层。
-    defer 中的新信号排在既定主干之后布线。seam_lanes 固定板缝沿边坐标和建筑层。
+    route_first 按给定顺序为紧邻凹口的主干预留接线空间，defer 中的信号最后连接。
+    seam_lanes 固定板缝沿边坐标和建筑层。
     """
     positions = tuple(positions)
     public_levels = {} if public_levels is None else public_levels
     public_sides = {} if public_sides is None else public_sides
     deferred = set(defer)
+    first = {name: i for i, name in enumerate(route_first)}
     seam_lanes = {} if seam_lanes is None else seam_lanes
     if seam_axis not in ('X', 'Y'):
         raise ValueError('拼贴板缝轴须为 X 或 Y')
@@ -386,7 +388,7 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
     entries = []
     for page, board in enumerate(boards):
         nets = pins[page]
-        for name in sorted(nets, key=lambda n: (n in deferred, -len(nets[n]), n)):
+        for name in sorted(nets, key=lambda n: (first.get(n, len(first)), n in deferred, -len(nets[n]), n)):
             points = sorted(nets[name])
             if len(points) < 2:
                 continue
