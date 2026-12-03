@@ -240,12 +240,12 @@ def _pin_report(notch, receive):
     return dict(X=notch.x, Y=notch.y, L=notch.level, R=notch.rotation(receive))
 
 
-def _packing_board(foundation):
+def _packing_board(foundation, route_budget=1200):
     if foundation not in _FOUNDATIONS:
         raise ValueError(f'网格拼贴只支持大平台：{foundation}')
     board = _RoutingBoard(foundation=foundation)
     board.ground = platform_interior(foundation)
-    board.route_budget = 1200
+    board.route_budget = route_budget
     return board
 
 
@@ -264,13 +264,14 @@ def assemble(rows, *, inputs, outputs, foundation='Foundation_3x3', row_pitch=0,
 
 
 def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', backfill=False, public_levels=None,
-                    defer=(), seam_lanes=None, seam_axis='X', grid=None, public_sides=None, route_first=()):
+                    defer=(), seam_lanes=None, seam_axis='X', grid=None, public_sides=None, route_first=(),
+                    route_budget=1200):
     """按 (元件, 平台序号, x, y) 拼贴，使相向元件端口共用同格短接。
 
     grid 按平台序号给出 (gx, gy)，单位为整块平台。省略时沿 seam_axis 排成单行。
     seam_lanes 以信号名或 (信号名, 发送平台, 接收平台) 固定沿边坐标和建筑层。
     backfill 允许借用元件矩形空格，public_levels 固定公开凹口的建筑层。
-    route_first 先接指定主干，defer 中的信号最后连接。
+    route_first 优先接指定信号，也可用 (信号名, 平台序号) 只调整其中一板。defer 延后普通信号。
     """
     positions = tuple(positions)
     public_levels = {} if public_levels is None else public_levels
@@ -299,7 +300,7 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
                   if (x + dx, y + dy) in page_at} for x, y in grid]
     if len(set(inputs)) != len(inputs):
         raise ValueError('公开输入名重复')
-    boards = [_packing_board(foundation) for _ in range(total)]
+    boards = [_packing_board(foundation, route_budget) for _ in range(total)]
     circuit, external, exports, locations = _expand(positions, inputs, outputs)
     ground = platform_ground(foundation)
     notches = [list(_open_notches(ground, board.ground)) for board in boards]
@@ -414,7 +415,11 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
     width, height = FOUNDATION_CHUNKS[foundation]
     for page, board in enumerate(boards):
         nets = pins[page]
-        for name in sorted(nets, key=lambda n: (first.get(n, len(first)), n in deferred, -len(nets[n]), n)):
+        def priority(net):
+            order = first.get((net, page), first.get(net, len(first)))
+            return order, net in deferred, -len(nets[net]), net
+
+        for name in sorted(nets, key=priority):
             points = sorted(nets[name])
             if len(points) < 2:
                 continue

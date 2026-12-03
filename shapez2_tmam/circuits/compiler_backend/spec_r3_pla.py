@@ -112,14 +112,17 @@ def guard_cell(*, key_x=None):
     return stencil.finish(circuit, inputs, {'allowed': allowed})
 
 
-def pair_cell(*, north_inputs=False, with_hybrid=False):
-    """Build both pair keys from four q0 material words without settling their layers."""
+def pair_cell(*, north_inputs=False, with_hybrid=False, east_word3=False, north_comb=False):
+    """将四列材料词组成两对。北缘梳状布局把第二列入口抬到 L1。"""
+    if north_comb and (not north_inputs or with_hybrid):
+        raise ValueError('北缘梳状入口需要独立的北向配对切片')
     circuit = Circuit()
     names = tuple(f'word{q}' for q in range(4))
     ports = (*names, *HYBRID_PORTS) if with_hybrid else names
     inputs = {name: circuit.add('ConstantSignal', config=constant(None)) for name in ports}
     outputs = {}
-    stencil = BusStencil((7, 6))
+    height = 4 if north_comb else 6
+    stencil = BusStencil((7, height))
     for q, level, name in ((0, 0, 'left'), (2, 2, 'right')):
         first, second = (inputs[names[i]] for i in (q, q + 1))
         if north_inputs:
@@ -129,8 +132,18 @@ def pair_cell(*, north_inputs=False, with_hybrid=False):
             stencil.pad(names[q], first.node, (0, 4, level), 2)
             stencil.trace(first.node, (0, 4, level), (2, 4, level), (2, 3, level), (4, 3, level))
         stencil.board.wire((4, 3, level), first.node, 0)
-        stencil.pad(names[q + 1], second.node, (1, 0, level), 3)
-        stencil.trace(second.node, (1, 0, level), (1, 1, level), (2, 1, level))
+        if north_comb and q == 0:
+            stencil.via(2, 0, 0, 0)
+            stencil.board.wire((1, 0, 0), second.node, 0)
+            stencil.board.wire((1, 0, 1), second.node, 0)
+            stencil.pad(names[q + 1], second.node, (1, 0, 1), 3)
+            stencil.trace(second.node, (1, 0, 0), (1, 1, 0), (2, 1, 0))
+        elif east_word3 and q == 2:
+            stencil.pad(names[q + 1], second.node, (6, 0, level), 0)
+            stencil.trace(second.node, (6, 0, level), (1, 0, level), (1, 1, level), (2, 1, level))
+        else:
+            stencil.pad(names[q + 1], second.node, (1, 0, level), 3)
+            stencil.trace(second.node, (1, 0, level), (1, 1, level), (2, 1, level))
         stencil.board.wire((2, 1, level), second.node, 0)
         clockwise = circuit.add('VirtualRotator', second)
         stencil.gate(circuit, clockwise.node, (3, 1, level))
@@ -141,9 +154,9 @@ def pair_cell(*, north_inputs=False, with_hybrid=False):
         stencil.board.wire((5, 2, level), opposite.node, 1)
         result = outputs[name] = circuit.add('VirtualStacker', first, opposite)
         stencil.gate(circuit, result.node, (5, 3, level))
-        stencil.trace(result.node, (6, 3, level), (6, 5, level))
+        stencil.trace(result.node, (6, 3, level), (6, height - 1, level))
         stencil.board.wire((6, 3, level), result.node, 2)
-        stencil.pad(name, result.node, (6, 5, level), 1)
+        stencil.pad(name, result.node, (6, height - 1, level), 1)
     if with_hybrid:
         outputs['hybrid_corner'] = place_hybrid_corner(stencil, circuit, inputs)
     return stencil.finish(circuit, inputs, outputs)

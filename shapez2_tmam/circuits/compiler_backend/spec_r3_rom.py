@@ -66,9 +66,10 @@ def _key_cell() -> Cell:
     return compile_cell(circuit, ports, {'key': key}, size=_KEY_SIZE, facing=facing)
 
 
-def source_layout(*, with_guard=False, with_channel=False, with_hybrid=False, with_column=False, east_height=False):
-    with_hybrid |= with_column
-    with_channel |= with_hybrid
+def source_layout(*, with_guard=False, with_channel=False, with_hybrid=False, with_column=False, east_height=False,
+                  separate_hybrid=False, separate_half=False):
+    with_hybrid = (with_hybrid or with_column) and not separate_hybrid
+    with_channel |= with_hybrid or with_column
     key = _key_cell()
     rows = tuple(source_records())
     split = lookup_capacity(_MAIN_SIZE)
@@ -101,12 +102,15 @@ def source_layout(*, with_guard=False, with_channel=False, with_hybrid=False, wi
     if with_column:
         positions = tuple((tile, page, x + 20, y) for tile, page, x, y in positions)
         positions = (*((tile, 0, x, y) for tile, x, y in column_tiles(shared=True)), *positions)
-        result = Instance('half_result', half_result_cell(), {
-            'half': 'half', 'column_a': 'column_match.value', 'other_column_a': 'other_column_a',
-        })
-        positions = ((result, 0, 16, 25), *positions)
-        inputs += ('column_word', 'half', 'other_column_a')
-        outputs.update(column_a='column_match.value', half_a='half_result.half_a')
+        inputs += ('column_word',)
+        outputs['column_a'] = 'column_match.value'
+        if not separate_half:
+            result = Instance('half_result', half_result_cell(), {
+                'half': 'half', 'column_a': 'column_match.value', 'other_column_a': 'other_column_a',
+            })
+            positions = ((result, 0, 16, 25), *positions)
+            inputs += ('half', 'other_column_a')
+            outputs['half_a'] = 'half_result.half_a'
         foundation = 'Foundation_2x4'
     return positions, inputs, outputs, foundation
 
