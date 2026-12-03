@@ -15,7 +15,7 @@ from .construct import Constructor
 from .physics import EMPTY, PIN
 from .prefix_closure import minimal_start
 from .solver4 import Solver4
-from .specialized4 import RULES, Plan, Section, column_words, shape_from_columns, solve
+from .specialized4 import RULES, Plan, Section, _halves, _hybrid, column_words, shape_from_columns, solve
 from .specialized4_patterns import canonical, mine
 from .support import in_support_class
 
@@ -229,6 +229,69 @@ def residual_sample(number):
     raise RuntimeError(f'零尾针残余抽样只取得 {len(found)} / {number} 个轨道')
 
 
+def replay_native(target, plan):
+    """用 Python 物理核对 Rust 证书中的每次交换、堆叠和顶针。"""
+    current = shape_from_columns(tuple(plan['start']), 5)
+    assert current is not None
+    halves = _halves(current, plan['cut'])
+    assert halves is not None
+    assert Plan(*halves, plan['cut'], (Section(),)).replay() == current
+    for lower, raised in plan['steps']:
+        source = shape_from_columns(tuple(lower), 5)
+        assert source is not None
+        assert _hybrid(current, source).apply(current) == source
+        current = RULES.pin(source)
+        assert current == shape_from_columns(tuple(raised), 5) and current is not None
+    assert _hybrid(current, target).apply(current) == target
+
+
+def tail_differential(engine, number):
+    """对照尾针最短深度，并用 Python 原位 Stack/Pin 重放 Rust 导出的路径。"""
+    targets = {shape for _, shape in residual_sample(number)}
+    # 达到预期静止格后，其同层邻格还可能在下一轮被支撑。
+    linked = shape_from_columns((5, 64, 214, 80), 5)
+    assert linked is not None
+    targets.add(linked)
+    for name, key in WITNESSES.items():
+        if name in ('labeled', 'unconfirmed_color'):
+            continue
+        shape = RULES.parse(key)
+        targets.update(RULES.rotate(shape, turn) for turn in range(4))
+        if key.count(':') < 4:
+            continue
+        cells = RULES.cells(shape)
+        for z in (0, 3, 4):
+            for q in range(4):
+                for material in (None, 'Cu', 'cr', PIN):
+                    variant = cells.copy()
+                    if material is None:
+                        variant.pop((z, q), None)
+                    else:
+                        variant[z, q] = material
+                    candidate = RULES.fold(variant)
+                    if candidate is not None:
+                        targets.add(candidate)
+    parts = {EMPTY: 0, 'Cu': 1, PIN: 2, 'cr': 3}
+    shapes = sorted(targets, key=lambda shape: shape.to_key())
+    query = ''.join(' '.join(str(sum(parts[row[q]] << (2 * z) for z, row in enumerate(shape.layers)))
+                            for q in range(4)) + '\n' for shape in shapes)
+    results = subprocess.run([engine, 'tail-check', '5'], input=query, text=True, check=True,
+                             capture_output=True, timeout=45).stdout.splitlines()
+    counts = Counter()
+    for target, text in zip(shapes, results, strict=True):
+        actual = json.loads(text)
+        result = solve(target)
+        expect = result.plan.level if result.plan else result.status
+        if actual['level'] == 'rejected' and expect == 'unsolvable':
+            actual['level'] = expect
+        if actual['level'] != expect:
+            raise AssertionError((target.to_key(), expect, actual))
+        if (plan := actual['plan']) is not None:
+            replay_native(target, plan)
+        counts[expect] += 1
+    return {'cases': len(shapes), 'mismatches': 0, 'classes': dict(counts)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--rust', type=Path, help='零尾针普查可执行文件，启用差分检查')
@@ -237,6 +300,7 @@ def main():
     parser.add_argument('--limit', type=int, help='专用求解器外层候选预算')
     parser.add_argument('--patterns', action='store_true', help='从已知尾针证书提取局部来源词并验证四个方向')
     parser.add_argument('--residual-samples', type=int, default=0, help='与 Solver4 比较的五层零尾针残余样本数')
+    parser.add_argument('--tails', type=int, default=0, help='原生尾针差分及物理复演，附加指定数量五层残余')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     targets = ((name, RULES.parse(WITNESSES[name])) for name in args.names)
@@ -245,6 +309,8 @@ def main():
         data['residual_sample'] = replay_witnesses(residual_sample(args.residual_samples), args.limit)
     if args.rust is not None:
         data['differential'] = differential(str(args.rust.resolve()), args.samples_per_height)
+        if args.tails > 0:
+            data['tail_differential'] = tail_differential(str(args.rust.resolve()), args.tails)
     if args.patterns:
         data['patterns'] = pattern_transfer(args.limit)
     args.output.parent.mkdir(parents=True, exist_ok=True)

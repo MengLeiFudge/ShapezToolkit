@@ -81,7 +81,9 @@ if result.recipe is not None:
 
 四象限五层的 [AC/BC 原型](specialized4.py) 可用 `solve(target)` 直接取得两个 `swapOnly` 半形及操作段。每段包含可选结晶和逐层 `hybrid` 上料，相邻段之间执行一次顶针。`result.plan.replay()` 用 `Rules(4, 5)` 返回复演结果。外层候选预算 `limit` 耗尽时返回 `pending`。
 
-用 `python -m shapez2_tmam.synthesis.specialized4_audit --output .codex/tmp/tmam-4q5l-spec/audit.json` 核对代表订单。附加 `--patterns` 可提取局部顶针来源词。零依赖 [Rust 普查工具](_specialized_zero_scan.rs) 按最小列的秩切分 `C4` 旋转轨道，统计列 A 剪枝后的原样交换与零尾针闭包。可用 `--rust` 指定该工具并执行 Python 差分。零尾针残余仍包含需要尾针的图形和不可制作图形。
+用 `python -m shapez2_tmam.synthesis.specialized4_audit --output .codex/tmp/tmam-4q5l-spec/audit.json` 核对代表订单。零依赖 [Rust 普查工具](_specialized_zero_scan.rs) 按最小列的秩切分 `C4` 旋转轨道。`tail-eligible 5 <start> <end>` 用必要条件筛出需要检查尾针的残余，并复演每份可制作证书。给审计工具加 `--rust <可执行文件> --tails 512` 可比较 Python 与 Rust 的尾针分类，并用 Python 复演 Rust 的正例。各重作业使用仓库重任务队列。
+
+[尾针汇总模块](specialized4_catalog.py) 核对各分片的秩区间，合并分类和尝试分布，并从所有成功证书中提取局部来源表。`--filter-output` 导出的列来源对可作为 `tail-eligible` 的最后一个参数，用于重扫压缩表。
 
 `pin_families`、`cut_families`是独立的惰性物理逆像接口。候选能产生目标，不等于候选本身可制作；使用者须给实际族成员补制造证明。
 

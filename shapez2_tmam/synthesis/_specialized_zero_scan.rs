@@ -1,4 +1,4 @@
-//! 四象限五层以内的“零针前缀”专项普查（独立标准库实现，便于与合成器证书交叉核对）。
+//! 四象限五层结构普查。尾针分类只扫描通过必要来源条件的零针残余。
 //!
 //! 用法：`_specialized_zero_scan <HEIGHT> <START> <END>` 或 `check <HEIGHT>`。
 //! `START..END` 按最小列的秩划分，END 为 0 时包含剩余列。
@@ -11,6 +11,10 @@ use std::process;
 
 #[path = "../circuits/compiler_backend/_native_parallel.rs"]
 mod native_parallel;
+
+mod _specialized_pin_image;
+mod _specialized_pin_physics;
+mod _specialized_tail;
 
 const EMPTY: u8 = 0;
 const NORMAL: u8 = 1;
@@ -118,8 +122,8 @@ fn stable_half(left: u32, right: u32, height: usize) -> bool {
     true
 }
 
-/// 与原版 K 判据同向：同层非针互达，向上通行，只有晶晶接触允许向下。
-fn in_support_class(columns: &[u32; 4], height: usize) -> bool {
+/// 同层非针互达，向上通行，只有晶晶接触允许向下。
+fn support_class(columns: &[u32; 4], height: usize, grounded: bool, optional_top: bool) -> bool {
     let mask = (1u32 << height) - 1;
     let mut occupied = 0;
     let mut pins = 0;
@@ -139,7 +143,16 @@ fn in_support_class(columns: &[u32; 4], height: usize) -> bool {
         crystals |= low & high;
         ground |= 1 << (q * height);
     }
-    let mut reached = (occupied & ground) | pins;
+    if pins & !ground & !(occupied << 1) != 0 {
+        return false;
+    }
+    let mut reached = (occupied & ground) | if grounded { 0 } else { pins };
+    let top = ground << (height - 1);
+    let required = if optional_top {
+        occupied & !(top & !(pins | crystals))
+    } else {
+        occupied
+    };
     let solid = occupied & !pins;
     let all = (1 << (4 * height)) - 1;
     loop {
@@ -150,7 +163,7 @@ fn in_support_class(columns: &[u32; 4], height: usize) -> bool {
             | ((right | left) & solid)
             | ((reached << 1) & occupied & !ground)
             | (((reached & crystals & !ground) >> 1) & crystals);
-        if new == occupied {
+        if new & required == required {
             return true;
         }
         if new == reached {
@@ -288,7 +301,12 @@ fn crystal_witnesses(left: &[u8], right: &[u8]) -> [(i32, i32); MAX_HEIGHT] {
 }
 
 /// `prefix_closure.minimal_start` 的四象限、五层以内、切向 0/1 分支。
-fn minimal_start(columns: &[u32; 4], height: usize, start: usize) -> Option<[u32; 4]> {
+fn minimal_start(
+    columns: &[u32; 4],
+    height: usize,
+    start: usize,
+    optional_top: bool,
+) -> Option<[u32; 4]> {
     let layers = height;
     let mut heights = [0usize; 4];
     for q in 0..4 {
@@ -356,17 +374,19 @@ fn minimal_start(columns: &[u32; 4], height: usize, start: usize) -> Option<[u32
                 );
             }
         }
-        let delta: [u8; 4] = std::array::from_fn(|q| if heights[q] <= z { row[q] } else { 0 });
-        heights = std::array::from_fn(|q| {
-            advance_stack_height(
-                heights[q],
-                z + 1,
-                delta[q],
-                delta[(q + 3) % 4],
-                delta[(q + 1) % 4],
-                delta[(q + 2) % 4],
-            )
-        });
+        if !(optional_top && z == height - 1) {
+            let delta: [u8; 4] = std::array::from_fn(|q| if heights[q] <= z { row[q] } else { 0 });
+            heights = std::array::from_fn(|q| {
+                advance_stack_height(
+                    heights[q],
+                    z + 1,
+                    delta[q],
+                    delta[(q + 3) % 4],
+                    delta[(q + 1) % 4],
+                    delta[(q + 2) % 4],
+                )
+            });
+        }
         for (q, r) in plain_pairs() {
             if plain_support_missing(heights[q], z + 1, row[q], row[r])
                 || plain_support_missing(heights[r], z + 1, row[r], row[q])
@@ -451,11 +471,11 @@ fn classify(
             return Kind::I0;
         }
     }
-    if !in_support_class(tuple, height) {
+    if !support_class(tuple, height, false, false) {
         return Kind::Rejected;
     }
     for start in 0..2 {
-        if let Some(prefix) = minimal_start(tuple, height, start) {
+        if let Some(prefix) = minimal_start(tuple, height, start, false) {
             let paired = (0..2).all(|side| {
                 let q = (start + side * 2) % 4;
                 let r = (q + 1) % 4;
@@ -483,6 +503,7 @@ struct Counters {
     residual: u64,
     bad_prefix: u64,
     samples: Vec<String>,
+    tails: _specialized_tail::Census,
 }
 
 impl Counters {
@@ -494,6 +515,7 @@ impl Counters {
         self.rejected_k += other.rejected_k;
         self.residual += other.residual;
         self.bad_prefix += other.bad_prefix;
+        self.tails.merge(other.tails);
         for name in other.samples {
             if self.samples.len() < 4 && !self.samples.contains(&name) {
                 self.samples.push(name);
@@ -509,16 +531,32 @@ fn count_range(
     stable: &[bool],
     rank_of: &[u16],
     height: usize,
+    tail: Option<&_specialized_tail::Tables>,
+    eligible_only: bool,
 ) -> Counters {
     let total = columns.len();
+    let prune = tail.filter(|_| eligible_only);
+    let candidates: Vec<_> = columns
+        .iter()
+        .copied()
+        .filter(|&word| prune.is_none_or(|table| table.possible_column(word)))
+        .collect();
     let mut out = Counters::default();
+    let mut memo = _specialized_tail::Memo::default();
     for k in first..last {
         let least = columns[k];
-        for &c1 in &columns[k..] {
-            for &c2 in &columns[k..] {
-                for &c3 in &columns[k..] {
+        if prune.is_some_and(|table| !table.possible_column(least)) {
+            continue;
+        }
+        let suffix = &candidates[candidates.partition_point(|&word| word < least)..];
+        for &c1 in suffix {
+            for &c2 in suffix {
+                for &c3 in suffix {
                     let tuple = [least, c1, c2, c3];
-                    if tuple == [0; 4] || !canonical(&tuple) {
+                    if tuple == [0; 4]
+                        || !canonical(&tuple)
+                        || prune.is_some_and(|table| !table.possible_height(tuple))
+                    {
                         continue;
                     }
                     out.orbits += 1;
@@ -530,6 +568,9 @@ fn count_range(
                         Kind::BadPrefix => out.bad_prefix += 1,
                         Kind::Residual => {
                             out.residual += 1;
+                            if let Some(table) = tail {
+                                out.tails.record(tuple, table, &mut memo);
+                            }
                             if out.samples.len() < 4 {
                                 let text = sample(&tuple, height);
                                 if !out.samples.contains(&text) {
@@ -547,7 +588,7 @@ fn count_range(
 
 fn usage() -> ! {
     eprintln!(
-        "用法：_specialized_zero_scan <HEIGHT 2..5> <START> <END> | check <HEIGHT> | count-i0 <HEIGHT>"
+        "用法：_specialized_zero_scan [tail|tail-eligible] <HEIGHT> <START> <END> [列来源表]\n         或 check <HEIGHT> | tail-check 5 | double-check 5 <列来源表> | count-i0 <HEIGHT>"
     );
     process::exit(2)
 }
@@ -574,13 +615,35 @@ fn count_i0(stable: &[bool], n: usize) -> (u64, u64) {
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let Some(first) = args.first() else { usage() };
-    let stdin = first == "check";
+    let eligible_only = first == "tail-eligible";
+    let double = first == "double-check";
+    let tails = double || eligible_only || matches!(first.as_str(), "tail" | "tail-check");
+    let stdin = double || matches!(first.as_str(), "check" | "tail-check");
     let formula = first == "count-i0";
     let height: usize = args
-        .get(usize::from(stdin || formula))
+        .get(usize::from(stdin || formula || tails))
         .and_then(|s| s.parse().ok())
         .filter(|h| (2..=MAX_HEIGHT).contains(h))
         .unwrap_or_else(|| usage());
+    if tails && height != MAX_HEIGHT {
+        usage();
+    }
+    let restriction = if eligible_only {
+        args.get(4)
+    } else if double {
+        Some(args.get(2).unwrap_or_else(|| usage()))
+    } else {
+        None
+    };
+    let tail = tails.then(|| {
+        let table = _specialized_tail::Tables::new(stdin);
+        if let Some(path) = restriction {
+            let pairs = std::fs::read_to_string(path).expect("读取列来源表失败");
+            table.restrict(&pairs)
+        } else {
+            table
+        }
+    });
 
     let mut columns: Vec<u32> = (0u32..(1u32 << (2 * height)))
         .filter(|&value| admissible(value, height))
@@ -607,6 +670,7 @@ fn main() {
         return;
     }
     if stdin {
+        let mut memo = _specialized_tail::Memo::default();
         for line in io::stdin().lock().lines() {
             let line = line.expect("读取差分输入失败");
             let values: Vec<u32> = line
@@ -627,10 +691,34 @@ fn main() {
                     Kind::I0 => "I0",
                     Kind::I1 => "I1",
                     Kind::BadPrefix => "bad_prefix",
+                    Kind::Residual if tails => {
+                        let (plan, work) = _specialized_tail::classify(
+                            tuple,
+                            tail.as_ref().unwrap(),
+                            &mut memo,
+                            if double { 2 } else { 1 },
+                        );
+                        let level = if let Some(plan) = plan {
+                            if plan.second.is_some() { "I4" } else { "I3" }
+                        } else {
+                            "unsolvable"
+                        };
+                        let plan =
+                            plan.map_or_else(|| "null".to_owned(), _specialized_tail::Plan::json);
+                        println!(
+                            r#"{{"level":"{level}","attempts":{},"width":{},"plan":{plan}}}"#,
+                            work.attempts, work.width
+                        );
+                        continue;
+                    }
                     Kind::Residual => "residual",
                 }
             };
-            println!("{result}");
+            if tails {
+                println!(r#"{{"level":"{result}","plan":null}}"#);
+            } else {
+                println!("{result}");
+            }
         }
         return;
     }
@@ -639,8 +727,8 @@ fn main() {
             .and_then(|s| s.parse::<usize>().ok())
             .unwrap_or_else(|| usage())
     };
-    let start = parse(1);
-    let end = match parse(2) {
+    let start = parse(1 + usize::from(tails));
+    let end = match parse(2 + usize::from(tails)) {
         0 => total,
         value => value,
     };
@@ -656,6 +744,8 @@ fn main() {
             &stable,
             &rank_of,
             height,
+            tail.as_ref(),
+            eligible_only,
         )
     });
     let workers = parts.len();
@@ -689,4 +779,9 @@ fn main() {
         merged.bad_prefix,
         samples
     );
+    if tails {
+        let restricted = restriction.is_some();
+        println!(r#"{{"line":"mode","eligible_only":{eligible_only},"restricted":{restricted}}}"#);
+        merged.tails.print();
+    }
 }
