@@ -25,6 +25,23 @@ This package develops a complete **theory-first** pipeline for Shapez 2 True Mak
 
 > **Verification principle**: Theory is the core. Code (Python, Rust, Lean 4) exists to ensure the theory is airtight — we use whichever tool is fastest and most effective for each claim (Python/Rust for finite enumerations and counterexample search; Lean 4 for tricky symbolic theorems and subtle boundary conditions).
 
+## Engineering Balance: Online Rules vs. Partial Tables
+
+A TMAM can be built in many ways — from tabulating every shape (exponential footprint, unbuildable in-game) to zero-table pure online enumeration (compact ROM, but severe worst-case latency). Our goal is a **simple, in-game reproducible circuit** that sits at the **Pareto sweet spot between platform footprint and worst-case solving speed**:
+
+- **Keep structural logic online**: half-shape checks, minimal prefix closure, and physical replay are lightweight and stay as combinational/sequential logic.
+- **Tabulate only the high-branching local bottleneck**: e.g. per-column pin-preimage sources (`word → (keep, extra)`), compressed to the exact witness set needed. For arbitrary height (`4qHl`), the same principle generalizes from a fixed-height column ROM to a constant-size per-layer transition table plus algebraic pruning ($p_{\min}(T) \le H - 2$).
+
+For example, in `4q5l`, adding just **171 extra single-column ROM rows** (+684 compute entities, +1–2 platforms) cuts worst-case `I4` attempts by **128×** and slowest unsolvable rejection by **2.7×**:
+
+| Scheme | Gates | Source ROM Rows | Total Entities | Est. `3×3` Platforms (60%–75% 3D) | `I3 / I4` Max Attempts | Slowest Reject |
+|---|---:|---:|---:|---:|---:|---:|
+| R2 Baseline (no time-multiplexing) | 22,202 | 229 | 32,757 | 55–82 | 2,122 / 8,727 | 194,811 |
+| R3 Single-lane + Generic Mask Table | 5,805 | 58 | 8,167 | 17–29 | 4,240 / 22,762 | 55,858 |
+| **R3 Single-lane + Exact Column-Word Table (Recommended)** | **6,147** | **229** | **8,851** | **18–31** | **2,122 / 177** | **20,517** |
+| R3 Dual-lane + Exact Column-Word Table | 7,111 | 229 | 10,217 | 21–35 | 2,122 / 177 | 20,517 |
+| R3 Quad-lane + Exact Column-Word Table | 8,829 | 229 | 12,575 | 25–42 | 2,122 / 177 | 20,517 |
+
 ## Directory Layout
 
 ### Core Four-Stage Directories
