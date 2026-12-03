@@ -1,7 +1,23 @@
 import TMAM.ColorLift
 import TMAM.Erasure
+import TMAM.FourFiveSpecReplay00
+import TMAM.FourFiveSpecReplay01
+import TMAM.FourFiveSpecReplay02
+import TMAM.FourFiveSpecReplay03
+import TMAM.FourFiveSpecReplay04
+import TMAM.FourFiveSpecReplay05
+import TMAM.FourFiveSpecReplay06
+import TMAM.FourFiveSpecReplay07
+import TMAM.FourFiveSpecReplay07Last
+import TMAM.FourFiveSpecReplay08
+import TMAM.FourFiveSpecReplay08Last
+import TMAM.FourFiveSpecReplay09
+import TMAM.FourFiveSpecReplay09Last
+import TMAM.FourFiveSpecReplay10
+import TMAM.FourFiveSpecReplay10Last
+import TMAM.FourFiveSpecReplay11
+import TMAM.FourFiveSpecReplay11Last
 import TMAM.FourFiveSpecSources
-import TMAM.FourFiveSpecReplay
 import TMAM.HalfFourFive
 import TMAM.PinBoundFourFive
 import TMAM.PrefixClosure
@@ -11,6 +27,7 @@ import TMAM.Solver4
 
 半形、零针闭包和尾针上界沿用原有模型。有限 ROM 的展开与表项合法性
 见 `FourFiveSpecTables`。`guarded_iff` 给出将压缩入口与物理搜索对接所需的条件。
+`replayCases_checked` 汇总各批的内核复演，逐步物理等式由 `replayCertificate_iff` 给出。
 -/
 
 namespace TMAM
@@ -246,6 +263,45 @@ theorem guarded_iff (target : FiveGrid) (guard : Bool)
     · rintro (zero | two)
       · exact Or.inl zero
       · exact Or.inr (Or.inr two)
+
+/-! ## 双针证书物理复演 -/
+
+set_option maxHeartbeats 0 in
+set_option maxRecDepth 32768 in
+theorem replayCases_count : replayBatches.map List.length = List.replicate 12 24 ∧
+    replayBatches.flatten.length = 288 ∧
+    (replayBatches.flatten.map ReplayCase.target).Nodup := by
+  decide +kernel
+
+private theorem replayBatch_join {batch : List ReplayCase}
+    (first : (batch.take 12).all ReplayCase.check = true)
+    (last : (batch.drop 12).all ReplayCase.check = true) :
+    batch.all ReplayCase.check = true := by
+  rw [← List.take_append_drop 12 batch, List.all_append, first, last]
+  rfl
+
+/-- 每份归档证书均通过交换、三段 Stack 追加与两次 Pin 的物理等式检查。 -/
+theorem replayCases_checked {c : ReplayCase} (mem : c ∈ replayBatches.flatten) :
+    c.check = true := by
+  obtain ⟨batch, batchMem, caseMem⟩ := List.mem_flatten.mp mem
+  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp batchMem
+  have bounded : i < 12 := hi
+  have cases : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨
+      i = 6 ∨ i = 7 ∨ i = 8 ∨ i = 9 ∨ i = 10 ∨ i = 11 := by omega
+  apply List.all_eq_true.mp _ c caseMem
+  rcases cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact replayBatch00_checked
+  · exact replayBatch01_checked
+  · exact replayBatch02_checked
+  · exact replayBatch03_checked
+  · exact replayBatch04_checked
+  · exact replayBatch05_checked
+  · exact replayBatch06_checked
+  · exact replayBatch_join replayBatch07_first_checked replayBatch07_last_checked
+  · exact replayBatch_join replayBatch08_first_checked replayBatch08_last_checked
+  · exact replayBatch_join replayBatch09_first_checked replayBatch09_last_checked
+  · exact replayBatch_join replayBatch10_first_checked replayBatch10_last_checked
+  · exact replayBatch_join replayBatch11_first_checked replayBatch11_last_checked
 
 end FourFiveSpec
 end TMAM
