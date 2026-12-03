@@ -6,7 +6,7 @@ from .stream_bus import BusStencil
 from .stream_pack import Cell
 
 
-def half_channel_cell() -> Cell:
+def half_channel_cell(*, check_half=True) -> Cell:
     """Expose one layer peel, one quadrant step and standard-half stability.
 
     The caller feeds the next remainder and rotated row back on successive
@@ -14,7 +14,8 @@ def half_channel_cell() -> Cell:
     separate predicate. Unstack preserves the layer numbers of the remainder.
     """
     circuit = Circuit()
-    inputs = _inputs(circuit, ('remaining', 'row', 'half'))
+    names = ('remaining', 'row', 'half') if check_half else ('remaining', 'row')
+    inputs = _inputs(circuit, names)
     stencil = BusStencil((10, 6))
     board = stencil.board
     east, south, west, north = range(4)
@@ -60,16 +61,62 @@ def half_channel_cell() -> Cell:
     exit_port('material', material, (5, 3, 1), north, (4, 0, 1), north, (5, 4, 1), (4, 4, 1))
     exit_port('color', color, (6, 2, 1), west, (5, 0, 1), north, (6, 0, 1))
 
-    half = entry('half', 2)
-    cut = gate('VirtualHalfCutter', (2, 2, 2), half)
-    stencil.trace(half, (2, 1, 2), (1, 1, 2), (1, 4, 2), (2, 4, 2))
-    board.wire((2, 4, 2), half, east)
-    board.wire((2, 3, 2), cut, north)
-    stencil.trace(cut, (2, 3, 2), (4, 3, 2), (4, 4, 2))
-    board.wire((4, 4, 2), cut, west)
-    stable = gate('LogicGateCompare', (3, 4, 2), cut, half, config='AQ==')
-    exit_port('stable', stable, (3, 5, 2), north, (5, 0, 2), north, (5, 5, 2))
-    return stencil.finish(circuit, inputs, {
-        'remainder': peeled, 'top': top, 'height_seed': filled, 'rotated': rotated,
-        'material': material, 'color': color, 'stable': stable,
-    })
+    outputs = {'remainder': peeled, 'top': top, 'height_seed': filled, 'rotated': rotated,
+               'material': material, 'color': color}
+    if check_half:
+        half = entry('half', 2)
+        cut = gate('VirtualHalfCutter', (2, 2, 2), half)
+        stencil.trace(half, (2, 1, 2), (1, 1, 2), (1, 4, 2), (2, 4, 2))
+        board.wire((2, 4, 2), half, east)
+        board.wire((2, 3, 2), cut, north)
+        stencil.trace(cut, (2, 3, 2), (4, 3, 2), (4, 4, 2))
+        board.wire((4, 4, 2), cut, west)
+        stable = gate('LogicGateCompare', (3, 4, 2), cut, half, config='AQ==')
+        exit_port('stable', stable, (3, 5, 2), north, (5, 0, 2), north, (5, 5, 2))
+        outputs['stable'] = stable
+    return stencil.finish(circuit, inputs, outputs)
+
+
+def half_result_cell() -> Cell:
+    """Combine both column verdicts with native stability of a standard half."""
+    circuit = Circuit()
+    inputs = _inputs(circuit, ('half', 'column_a', 'other_column_a'))
+    half, own, other = inputs.values()
+    stencil = BusStencil((4, 8))
+    board = stencil.board
+    east, south, west, north = range(4)
+
+    def gate(kind, site, rotation, *args, config=None):
+        ref = circuit.add(kind, *args, config=config)
+        stencil.gate(circuit, ref.node, site, rotation)
+        return ref
+
+    stencil.pad('half', half, (1, 0, 0), north)
+    stencil.trace(half, (1, 0, 0), (1, 1, 0))
+    board.wire((1, 1, 0), half, south)
+    cutter = gate('VirtualHalfCutter', (1, 2, 0), 1, half)
+    stencil.trace(half, (1, 1, 0), (0, 1, 0), (0, 4, 0))
+    board.wire((0, 4, 0), half, east)
+    board.wire((1, 3, 0), cutter, north)
+    stencil.trace(cutter, (1, 3, 0), (2, 3, 0), (2, 4, 0))
+    board.wire((2, 4, 0), cutter, west)
+    stable = gate('LogicGateCompare', (1, 4, 0), 1, cutter, half, config='AQ==')
+    stencil.via(1, 6, 0, south)
+    board.wire((1, 5, 0), stable, north)
+    board.wire((1, 5, 0), stable, south)
+    board.wire((1, 5, 1), stable, south)
+    board.wire((1, 5, 1), stable, east)
+
+    stencil.pad('column_a', own, (3, 5, 1), east)
+    board.wire((3, 5, 1), own, west)
+    checked = gate('LogicGateAnd', (2, 5, 1), 1, own, stable)
+    board.wire((2, 6, 1), checked, north)
+    stencil.trace(checked, (2, 6, 1), (2, 7, 1), (0, 7, 1), (0, 3, 1), (2, 3, 1))
+    board.wire((2, 3, 1), checked, north)
+    stencil.pad('other_column_a', other, (2, 0, 1), north)
+    stencil.trace(other, (2, 0, 1), (2, 1, 1))
+    board.wire((2, 1, 1), other, south)
+    accepted = gate('LogicGateAnd', (2, 2, 1), 0, other, checked)
+    stencil.pad('half_a', accepted, (3, 2, 1), east)
+    board.wire((3, 2, 1), accepted, west)
+    return stencil.finish(circuit, inputs, {'half_a': accepted})
