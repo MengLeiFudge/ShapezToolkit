@@ -4,9 +4,10 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from itertools import product
 
-from ...mari.blueprint import DIRECTIONS
+from ...mari.blueprint import DIRECTIONS, _kind
 from ...mari.ports import PORTS
 from ..circuit import Circuit, Gate, Ref, constant
+from ..compact_audit import _footprint
 from ..foundations import FOUNDATION_CHUNKS, platform_ground, platform_interior
 from ._snapshot_router import _join
 from .ported_layout import Notch, _Netlist, _RoutingBoard, _edge, _layout, _open_notches
@@ -246,8 +247,11 @@ def assemble(rows, *, inputs, outputs, foundation='Foundation_3x3', row_pitch=0,
     return assemble_placed(positions, inputs=inputs, outputs=outputs, foundation=foundation)
 
 
-def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3'):
-    """按 (元件, 平台序号, x, y) 固定位置拼贴，使相向端口共用同格短接。"""
+def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', backfill=False):
+    """按 (元件, 平台序号, x, y) 固定位置拼贴，使相向端口共用同格短接。
+
+    backfill 允许拼贴边走线借用元件矩形中原生建筑未占用的格位。
+    """
     positions = tuple(positions)
     pages = {page for _, page, _, _ in positions}
     total = len(pages)
@@ -263,15 +267,25 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3'):
     demand = defaultdict(set)
     pins = defaultdict(lambda: defaultdict(set))
     interfaces = {'inputs': {}, 'outputs': {}}
+    rectangles = [set() if backfill else board.occupied for board in boards]
     for instance, page, x, y in positions:
         cell, board = instance.cell, boards[page]
         w, h = cell.size
         if min(x, y) < 1 or x + w >= board.width or y + h >= board.height:
             raise ValueError(f'元件 {instance.name} 越出平台内部接线区')
         footprint = set(product(range(x, x + w), range(y, y + h), range(3)))
-        if not board.occupied.isdisjoint(footprint):
+        if not rectangles[page].isdisjoint(footprint):
             raise ValueError(f'元件 {instance.name} 的拼贴矩形重叠')
-        board.occupied.update(footprint)
+        rectangles[page].update(footprint)
+        if backfill:
+            for entry in cell.entries:
+                occupied = _footprint(entry, _kind(entry))
+                if occupied is None:
+                    raise ValueError(f'元件 {instance.name} 含未知占格的建筑')
+                translated = {(x + dx, y + dy, z) for dx, dy, z in occupied}
+                if not translated <= footprint or not board.occupied.isdisjoint(translated):
+                    raise ValueError(f'元件 {instance.name} 的建筑越界或重叠')
+                board.occupied.update(translated)
         board.entries.extend(dict(e, X=e['X'] + x + board.origin_x, Y=e['Y'] + y + board.origin_y)
                              for e in cell.entries)
         for name, (dx, dy, z, side) in cell.pads.items():

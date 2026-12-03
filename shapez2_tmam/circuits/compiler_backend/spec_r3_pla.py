@@ -40,7 +40,7 @@ def pair_key(first, second):
                        for shift in range(0, 10, 2)))
 
 
-def guard_cell():
+def guard_cell(*, key_x=None):
     """Compare opposite-quadrant pairs on L0/L2 and join the four products on L1."""
     groups = tuple(tuple(_expand(terms) for terms in pair) for pair in _word_pairs())
     end = 2 * max(len(words) for pair in groups for words in pair) + 1
@@ -91,9 +91,11 @@ def guard_cell():
         stencil.trace(high.node, (x + 4, end + 1, 1), (x + 3, end + 1, 1), (x + 3, end + 2, 1))
         board.wire((x + 3, end + 2, 1), high.node, 2)
         products.append(gate('LogicGateIf', x + 2, end + 2, 1, 1, low, high))
+    if key_x is None:
+        key_x = stencil.size[0] - 1
     for level, (name, incoming) in zip((0, 2), inputs.items(), strict=True):
         stencil.trace(incoming.node, (0, 0, level), (stencil.size[0] - 1, 0, level))
-        stencil.pad(name, incoming.node, (stencil.size[0] - 1, 0, level), 3)
+        stencil.pad(name, incoming.node, (key_x, 0, level), 3)
     circuit.aliases.append(tuple(products))
     result = products[0]
     x = stencil.size[0] - 1
@@ -109,7 +111,7 @@ def guard_cell():
     return stencil.finish(circuit, inputs, {'allowed': allowed})
 
 
-def pair_cell():
+def pair_cell(*, north_inputs=False):
     """Build both pair keys from four q0 material words without settling their layers."""
     circuit = Circuit()
     names = tuple(f'word{q}' for q in range(4))
@@ -118,8 +120,12 @@ def pair_cell():
     stencil = BusStencil((7, 6))
     for q, level, name in ((0, 0, 'left'), (2, 2, 'right')):
         first, second = (inputs[names[i]] for i in (q, q + 1))
-        stencil.pad(names[q], first.node, (0, 4, level), 2)
-        stencil.trace(first.node, (0, 4, level), (2, 4, level), (2, 3, level), (4, 3, level))
+        if north_inputs:
+            stencil.pad(names[q], first.node, (0, 0, level), 3)
+            stencil.trace(first.node, (0, 0, level), (0, 3, level), (4, 3, level))
+        else:
+            stencil.pad(names[q], first.node, (0, 4, level), 2)
+            stencil.trace(first.node, (0, 4, level), (2, 4, level), (2, 3, level), (4, 3, level))
         stencil.board.wire((4, 3, level), first.node, 0)
         stencil.pad(names[q + 1], second.node, (1, 0, level), 3)
         stencil.trace(second.node, (1, 0, level), (1, 1, level), (2, 1, level))
