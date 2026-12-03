@@ -1,6 +1,7 @@
 """惰性切割及顶针逆像，前态是否可制作由调用者判定。"""
 
 from dataclasses import dataclass
+from functools import lru_cache
 from itertools import combinations, product
 from typing import Iterator
 
@@ -72,12 +73,16 @@ def pin_predecessors(rules: Rules, target: Shape) -> Iterator[Shape]:
             domains = []
             for r in range(height):
                 if r in fixed:
-                    domains.append((fixed[r],))
-                    continue
-                choices = (EMPTY, "Cu", PIN) if r == height - 1 else (EMPTY,)
-                domains.append(choices if (r, q) in forbidden else (*choices, "cr"))
+                    choices = (fixed[r],)
+                else:
+                    choices = (EMPTY, "Cu", PIN) if r == height - 1 else (EMPTY,)
+                    if (r, q) not in forbidden:
+                        choices = (*choices, "cr")
+                if r == 0:
+                    choices = tuple(cell for cell in choices if (cell != EMPTY) == new_pin)
+                domains.append(choices)
             for column in product(*domains):
-                if (column[0] != EMPTY) == new_pin and CornerBuilder.admissible(column):
+                if CornerBuilder.admissible(column):
                     columns.append(column)
         if not columns:
             return
@@ -87,11 +92,63 @@ def pin_predecessors(rules: Rules, target: Shape) -> Iterator[Shape]:
         yield from _six_pin_predecessors(rules, target, candidates)
         return
 
+    if n == 4:
+        yield from _four_pin_predecessors(rules, target, candidates)
+        return
+
     for columns in product(*candidates):
         source = rules.fold({(z, q): cell for q, column in enumerate(columns)
                              for z, cell in enumerate(column) if cell != EMPTY})
         if source is not None and rules.pin(source) == target:
             yield source
+
+
+def _ordinary_landings(column: tuple[str, ...], retained: list[tuple[int, str]]) -> tuple[int, int]:
+    """按来源层打包普通格的目标落高；针占保留序号，独立结算。"""
+    width = (len(column) + 1).bit_length()
+    field = (1 << width) - 1
+    mask = landings = 0
+    sources = (r for r, cell in enumerate(column) if cell != EMPTY and cell[0] != "c")
+    for r, (z, cell) in zip(sources, retained):
+        if cell != PIN:
+            mask |= field << (r * width)
+            landings |= z << (r * width)
+    return mask, landings
+
+
+def _adjacent_landings_match(profiles: tuple[tuple[int, int], ...]) -> bool:
+    # 同行相邻普通格始终同组。删晶后，两格仍相粘，必须落到同一层。
+    return all(not (mask & profiles[q - 1][0] & (landings ^ profiles[q - 1][1]))
+               for q, (mask, landings) in enumerate(profiles))
+
+
+def _four_pin_predecessors(rules: Rules, target: Shape,
+                           candidates: list[list[tuple[str, ...]]]) -> Iterator[Shape]:
+    """前缀与晶体顶盖相同的来源共用一次落点检查，保持来源枚举次序。"""
+    top = rules.height - 1
+    encoded = []
+    for q, columns in enumerate(candidates):
+        retained = [(z, row[q]) for z, row in enumerate(target.layers)
+                    if row[q] != EMPTY and row[q][0] != "c" and not (z == 0 and row[q] == PIN)]
+        encoded.append([(col, col[:-1], col[-1][0] == "c", _ordinary_landings(col[:-1], retained))
+                        for col in columns])
+
+    @lru_cache(maxsize=1024)
+    def matches(lower: tuple[tuple[str, ...], ...], caps: int) -> bool:
+        # 顶层普通格和针均被截去，顶盖只需保留参与融合删除的晶体。
+        cells = {(z, q): cell for q, col in enumerate(lower) for z, cell in enumerate(col) if cell != EMPTY}
+        cells.update({(top, q): "cr" for q in range(4) if caps & (1 << q)})
+        representative = rules.fold(cells)
+        return representative is not None and rules.pin(representative) == target
+
+    for picked in product(*encoded):
+        caps = sum(1 << q for q, (_, _, crystal_cap, _) in enumerate(picked) if crystal_cap)
+        if (_adjacent_landings_match(tuple(entry[3] for entry in picked))
+                and matches(tuple(entry[1] for entry in picked), caps)):
+            source = rules.fold({(z, q): cell for q, entry in enumerate(picked)
+                                 for z, cell in enumerate(entry[0]) if cell != EMPTY})
+            if source is not None:
+                yield source
 
 
 def _six_pin_predecessors(rules: Rules, target: Shape,
@@ -203,6 +260,7 @@ def pin_families(rules: Rules, target: Shape, *, check_output: bool = True) -> I
 
     目标保留格的标签逐格恢复；最终消失的辅助晶体用红色，顶层删除的
     普通块用 Cu。它们的具体标签不影响可制作性的结构判定。
+    各列先约束保留格和可放置的辅助晶体。相邻普通格落高冲突的组合跳过精确Π检查。
     返回成员未必可制作；族耗尽只表示不存在可制作的顶针前态。
     族内空/N/P 顶盖不能相互替代来证明可制作性；每个成员须另找配方。
     check_output=False 用静止集合及块支撑精确匹配物理输出；调用者仍须取得前态制造证书。
@@ -210,12 +268,15 @@ def pin_families(rules: Rules, target: Shape, *, check_output: bool = True) -> I
     """
     if rules.quadrants != 4 or rules.height != 5:
         raise ValueError("此逆像生成器当前限定四象限五层")
+    if any(cell[0] == "c" for cell in target.layers[0]):
+        # 顶针输出底层只有补针和下落的普通格，晶体不可能停在第零行。
+        return
     if not pin_base_possible(target):
         return
     height = rules.height - 1
     forced_masks = tuple(sum(1 << r for r, row in enumerate(target.layers[1:]) if row[q][0] == "c")
                          for q in range(4))
-    columns: list[list[tuple[str, ...]]] = []
+    columns = []
     for q in range(rules.quadrants):
         # Shape省略空顶层；选址仍按五个原层位工作。
         target_column = tuple(target.layers[z][q] if z < len(target.layers) else EMPTY for z in range(5))
@@ -233,17 +294,19 @@ def pin_families(rules: Rules, target: Shape, *, check_output: bool = True) -> I
             if any(forbidden & (1 << r) and cell != PIN and z < r + 1
                    for (r, cell), (z, _) in zip(sources, retained)):
                 continue
-            candidates.append(column)
+            capped = not (forced_masks[q] & 8) and CornerBuilder.admissible((*column, "cr"))
+            cells = tuple((z, cell) for z, cell in enumerate(column) if cell != EMPTY)
+            candidates.append((column, _ordinary_landings(column, retained), capped, cells))
         if not candidates:
             return
         columns.append(candidates)
-    for selected in product(*columns):
-        lower = tuple(tuple(selected[q][z] for q in range(rules.quadrants)) for z in range(height))
-        fixed = {(z, q): cell for z, row in enumerate(lower) for q, cell in enumerate(row) if cell != EMPTY}
-        capped = [not (forced_masks[q] & 8) and CornerBuilder.admissible((*column, "cr"))
-                  for q, column in enumerate(selected)]
-        allowed_mask = sum(1 << q for q, allowed in enumerate(capped) if allowed)
-        cells = dict(fixed)
+
+    for picked in product(*columns):
+        if not _adjacent_landings_match(tuple(entry[1] for entry in picked)):
+            continue
+        allowed_mask = sum(1 << q for q, entry in enumerate(picked) if entry[2])
+        lower = tuple(tuple(picked[q][0][z] for q in range(rules.quadrants)) for z in range(height))
+        cells = {(z, q): cell for q, entry in enumerate(picked) for z, cell in entry[3]}
         cells.update({(height, q): "cr" for q in range(rules.quadrants) if allowed_mask & (1 << q)})
         representative = rules.fold(cells)
         if representative is None:
@@ -252,9 +315,10 @@ def pin_families(rules: Rules, target: Shape, *, check_output: bool = True) -> I
                     else pin_image_matches(rules, lower, allowed_mask, target))
         if not possible:
             continue
-        required = _required_cap_contacts(rules, fixed, allowed_mask)
+        fixed = {(z, q): cell for q, entry in enumerate(picked) for z, cell in entry[3]}
+        contacts = _required_cap_contacts(rules, fixed, allowed_mask)
         for mask in range(allowed_mask, -1, -1):
-            if not mask & ~allowed_mask and all(mask & contacts for contacts in required):
+            if not mask & ~allowed_mask and all(mask & need for need in contacts):
                 yield PinFamily(lower, mask)
 
 

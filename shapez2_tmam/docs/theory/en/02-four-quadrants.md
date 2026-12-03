@@ -447,6 +447,28 @@ Second, 616 is an existence bound on nodes and holds only up to five layers. As 
 
 Third, six quadrants do not satisfy the $\mathcal{K}$ closure of four quadrants: the geometric fact of a narrow half shape that "one layer holds at most two non-adhering groups" fails in the half shapes of the three cut directions, so suspended pin-free cycles can really appear. None of the recursions, depth bounds, or closures of this paper carries over to six quadrants, and Theory III starts again from three-column release and two families of forbidden patterns.
 
+## Online checks and partial tables: footprint and search cost
+
+The half-shape criterion, minimal prefix, and physical replay can run online. A partial table handles the step that branches most in a pin inverse image: generating source columns from a target column. Different targets can then reuse the same column generation rules.
+
+For a three-symbol projection, count empty cells, crystals, and ordinary cells or pins as three classes. The full-grid key space has $3^{4H}$ words, about 3.5 billion at five layers. Reachable shapes occupy only part of that space, and exact recognition still has to distinguish ordinary cells from pins. Even this coarse full-grid ROM has an exponentially growing key space. The corresponding single-column key space is $O(3^H)$. This counts logical keys. An exact table also needs to encode the ordinary/pin distinction and the source witnesses associated with each key.
+
+Table-free inverse search also has a combinatorial cost. Before checking column constraints and crystal deletion, each source cell below the cap has up to four roles: empty, ordinary, pin, or crystal. That gives up to $(4^{H-1})^4$ assignments over four columns, with a separate choice of cap. Source generation can first constrain each column by the order of retained cells, the ground pin, and the retained crystal positions. It then checks fusion against the crystal cap mask and replays settlement. An empty site, ordinary cell, or pin in the cap is truncated, so candidates with the same lower rows and crystal cap share one settlement check. The role transition rules can be reused at every height with a constant-size rule table. Row indices, the target cells to match, the candidate count, and replay still depend on the input.
+
+The depth bound $b(T)$ in Theorem 3.2 is independent of the column-word implementation. A target with a ground crystal needs no pin attempts in the tail. For a manufacturable crystal-bearing target let $p_{\min}(T)$ be its minimum tail pin count. The zero-based highest crystal layer $h_+$ is at most $H-1$, so for $H\ge 2$ we have $p_{\min}(T)\le b(T)\le H-2$. Crystal-free targets admit a zero-pin tail. The bound limits the number of tail pins. The number of candidates at each step still depends on the target.
+
+### Measurements at five layers
+
+The following `4q5l` figures compare time multiplexing and two source ROMs. Platform counts are estimates for `3×3` platforms at 60%–75% three-dimensional utilization. Attempt and rejection figures were measured for this implementation. [Engineering comparison](../../../README.md#engineering-balance-online-rules-vs-partial-tables)
+
+| Scheme | Gates | Source ROM rows | Compute entities | Est. platforms | `I3 / I4` max attempts | Slowest rejection |
+|---|---:|---:|---:|---:|---:|---:|
+| R2 baseline, no time multiplexing | 22,202 | 229 | 32,757 | 55–82 | 2,122 / 8,727 | 194,811 |
+| R3 single lane, generic mask table | 5,805 | 58 | 8,167 | 17–29 | 4,240 / 22,762 | 55,858 |
+| R3 single lane, exact column words | 6,147 | 229 | 8,851 | 18–31 | 2,122 / 177 | 20,517 |
+
+On one R3 lane, the exact column-word table adds 171 ROM rows, 684 compute entities, and roughly one or two platforms. Maximum `I4` attempts fall to about $1/129$ of the previous value, and the slowest rejection falls to about $1/2.7$. Among these three measured designs, the generic mask table takes the least space and the exact column-word table gives the lowest worst-case attempt and rejection counts. At arbitrary height the theorem supplies the pruning bound. Entity counts and rejection times depend on the layout and scheduling.
+
 ## References and Proof Volume Index
 
 | Module and symbol | Content in this paper | GitHub source location |
@@ -456,7 +478,8 @@ Third, six quadrants do not satisfy the $\mathcal{K}$ closure of four quadrants:
 | `Constructor.paired_halves` | Joint of two corners as a half-shape start | [construct.py L52–L82](../../../synthesis/construct.py#L52-L82) |
 | `Solver4.solve` | Depth bound $b(T)$ and the complete tail search | [solver4.py L37–L61](../../../synthesis/solver4.py#L37-L61) |
 | `Solver4._tail` | Finite recursion over appending segments and pin inverse images | [solver4.py L80–L114](../../../synthesis/solver4.py#L80-L114) |
-| `pin_families` | Pin inverse-image families compressed by the top-layer crystal mask | [inverse.py L201–L261](../../../synthesis/inverse.py#L201-L261) |
+| `pin_families` | Five-layer pin inverse-image families | [inverse.py L258–L322](../../../synthesis/inverse.py#L258-L322) |
+| `pin_predecessors` | Column source generation and shared settlement at arbitrary height | [inverse.py L50–L151](../../../synthesis/inverse.py#L50-L151) |
 | `minimal_start` | Layer-by-layer cell addition of the forced prefix closure | [prefix_closure.py L118–L159](../../../synthesis/prefix_closure.py#L118-L159) |
 | `pin_prefix_limits` | Source-capacity bound for columns without a ground pin | [pin_constraints.py L8–L14](../../../synthesis/pin_constraints.py#L8-L14) |
 
