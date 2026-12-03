@@ -1022,3 +1022,20 @@ end TMAM
 #print axioms TMAM.sameSpineV3_collapse_K
 #print axioms TMAM.sameSpineV3_collapse_ground_crystals
 #print axioms TMAM.sixFiveStableInv_of_K
+
+#print axioms TMAM.stack_keeps_stable_lower
+#print axioms TMAM.columnPrefix_stack_of_stable
+#print axioms TMAM.appendableDelta_stack_of_stable
+#print axioms TMAM.sixFive_stack_preserves_stableInv
+#print axioms TMAM.sixFive_stackAppend_preserves_stableInv
+#print axioms TMAM.sixFive_stackAppend_iff_appendable
+#print axioms TMAM.sixFive_stackAppend_of_stable
+#print axioms TMAM.stack_eq_spatialF_of_crystal_feed
+#print axioms TMAM.pureCrystalTrigger65_spatialMake
+#print axioms TMAM.stack65_pure_trigger
+#print axioms TMAM.sameSpineV3_collapse_spatialMake
+#print axioms TMAM.stack_eq_of_lower_settlement
+#print axioms TMAM.sameSpineV3_stack_eq_collapse_stack
+#print axioms TMAM.sameSpineV3_stackAppend_of_collapse
+#print axioms TMAM.sixFive_stack_preserves_stableInv_of_sameSpine
+#print axioms TMAM.sixFive_cut_stableInv_of_stable

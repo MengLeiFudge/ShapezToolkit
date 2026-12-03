@@ -32,3 +32,4 @@ import TMAM.SixFiveWitness
 import TMAM.SixFiveSkeleton
 import TMAM.SixFiveCorners
 import TMAM.SixFiveClosure
+import TMAM.SixFiveStacking
