@@ -129,11 +129,13 @@ def retained_tiles(heights, level, *, page, x, y):
 
 
 @cache
-def _decode_band():
+def _decode_band(*, feedback_safe=False, fields=(*_FLAGS, 'kept')):
     circuit = Circuit()
     inputs = _inputs(circuit, ('height', 'marker', 'level'))
     facing = {'loose': (1, 0), 'anchor': (3, 1), 'pin': (5, 2), 'kept': (6, 1), 'crystal': (6, 0)}
-    return compile_cell(circuit, inputs, height_decode(circuit, *inputs.values()), size=(11, 7), facing=facing)
+    values = height_decode(circuit, *inputs.values())
+    return compile_cell(circuit, inputs, {name: values[name] for name in fields}, size=(11, 7),
+                        facing={name: facing[name] for name in fields}, feedback_safe=feedback_safe)
 
 
 @cache
@@ -205,7 +207,7 @@ def _advance_band():
 
 
 @cache
-def _commit_band():
+def _commit_band(*, feedback_safe=False):
     circuit = Circuit()
     inputs = _inputs(circuit, ('raise', 'kept', 'missing', 'needed', 'height', 'level', 'optional'))
     height, failed = _update_height(CornerProgram(circuit), inputs, inputs['needed'], inputs['height'],
@@ -213,7 +215,7 @@ def _commit_band():
     return compile_cell(circuit, inputs, {'next_height': height, 'failed': failed}, size=(15, 7), facing={
         'height': (5, 2, 'S'), 'level': (9, 0, 'N'), 'optional': (8, 1, 'S'),
         'next_height': (3, 2), 'failed': (6, 1),
-    })
+    }, feedback_safe=feedback_safe)
 
 
 PREFIX_LANE_INPUTS = ('height', 'marker', 'level', 'optional', 'partner_loose', 'partner_anchor',

@@ -89,15 +89,19 @@ def _model(circuit, inputs, outputs):
     return model
 
 
-def compile_cell(circuit, inputs, outputs, *, size, facing=None):
+def compile_cell(circuit, inputs, outputs, *, size, facing=None, feedback_safe=False):
     """Route one functional netlist in a building rectangle without a foundation.
 
     Inputs face west and outputs east. Port positions may be fixed as (row, level)
     to align a bus. An optional third item selects the face and makes row the edge axis.
+    Use feedback_safe for a slice whose input and output will share a feedback loop.
     """
     if len(set(inputs.values())) != len(inputs):
         raise ValueError('元件需要唯一的公开输入引用')
-    return _compile_model_cell(_model(circuit, inputs, outputs), circuit, inputs, outputs, size, facing)
+    model = _model(circuit, inputs, outputs)
+    if feedback_safe:
+        model.feedback_nets = frozenset(model.live)
+    return _compile_model_cell(model, circuit, inputs, outputs, size, facing)
 
 
 def compile_model_cell(model, *, size, facing=None):
