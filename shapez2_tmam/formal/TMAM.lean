@@ -28,3 +28,5 @@ import TMAM.SixFourTwoLow
 import TMAM.SixFourPinBound
 import TMAM.SixFourShift
 import TMAM.SixFourOneSlot
+import TMAM.SixFiveWitness
+import TMAM.SixFiveSkeleton
