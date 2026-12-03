@@ -15,6 +15,7 @@ from ..compact_audit import _board, _declared_ports, _short_links, audit
 from .ported_closure_logic import _choose
 from .ported_pin_catalog import _word
 from .spec_r3_half import half_channel_cell
+from .spec_r3_hybrid import PORTS as HYBRID_PORTS, verify_hybrid_corner
 from .spec_r3_pla import guard_cell, pair_cell, verify_guard
 from .spec_r3_sources import DOUBLE_SOURCE_ROWS, SOURCE_ROWS
 from .stream_dense_cells import lookup_capacity, lookup_cell
@@ -64,7 +65,8 @@ def _key_cell() -> Cell:
     return compile_cell(circuit, ports, {'key': key}, size=_KEY_SIZE, facing=facing)
 
 
-def build(*, with_guard=False, with_channel=False) -> Assembly:
+def build(*, with_guard=False, with_channel=False, with_hybrid=False) -> Assembly:
+    with_channel |= with_hybrid
     key = _key_cell()
     rows = tuple(source_records())
     split = lookup_capacity(_MAIN_SIZE)
@@ -77,7 +79,7 @@ def build(*, with_guard=False, with_channel=False) -> Assembly:
     outputs = {'payload': 'main.value'}
     foundation = _FOUNDATION
     if with_guard or with_channel:
-        pairs = pair_cell(north_inputs=with_channel)
+        pairs = pair_cell(north_inputs=with_channel, with_hybrid=with_hybrid)
         pair_x, pair_y = (34, 2) if with_channel else (46, 1)
         guard_x, guard_y = 33, pair_y + pairs.size[1] + 1
         pla = guard_cell(key_x=pair_x + pairs.pads['left'][0] - guard_x)
@@ -86,14 +88,18 @@ def build(*, with_guard=False, with_channel=False) -> Assembly:
                      *positions)
         inputs += tuple(pairs.inputs)
         outputs['i4_allowed'] = 'guard.allowed'
+        if with_hybrid:
+            outputs['hybrid_corner'] = 'pairs.hybrid_corner'
         foundation = 'Foundation_2x3'
     if with_channel:
         channel = half_channel_cell()
         positions += ((Instance('channel', channel, {name: name for name in channel.inputs}), 0, 43, 1),)
         inputs += tuple(channel.inputs)
         outputs.update({name: f'channel.{name}' for name in channel.outputs})
+    levels = dict.fromkeys((*HYBRID_PORTS, 'hybrid_corner'), 1) if with_hybrid else None
     assembly = assemble_placed(positions, inputs=inputs, outputs=outputs, foundation=foundation,
-                               backfill=with_channel)
+                               backfill=with_channel, public_levels=levels,
+                               defer=(*HYBRID_PORTS, 'pairs.hybrid_corner') if with_hybrid else ())
     # 两段查询表的键互斥，各自结果支路并到同一条载荷线上。
     aliases = assembly.circuit.aliases
     aliases[-2:] = [aliases[-2] + aliases[-1]]
@@ -110,12 +116,14 @@ def _verify_shorts(body, manifest):
     return {'local_pairs': counts['local'], 'open_ports': len(public)}
 
 
-def export(output: Path, *, with_guard=False, with_channel=False) -> dict:
+def export(output: Path, *, with_guard=False, with_channel=False, with_hybrid=False) -> dict:
     start = perf_counter()
+    with_channel |= with_hybrid
     with_guard |= with_channel
-    assembly = build(with_guard=with_guard, with_channel=with_channel)
+    assembly = build(with_guard=with_guard, with_channel=with_channel, with_hybrid=with_hybrid)
     encoded = encode_document(assembly.document)
-    component = ('source-channel' if with_channel else 'source-guard' if with_guard else 'source-rom')
+    component = ('source-hybrid' if with_hybrid else 'source-channel' if with_channel else
+                 'source-guard' if with_guard else 'source-rom')
     manifest = assembly.report | {
         'component': f'tmam-4q5l-r3-{component}',
         'components': {component.replace('-', '_'): [0]},
@@ -137,6 +145,12 @@ def export(output: Path, *, with_guard=False, with_channel=False) -> dict:
             'height_seed': '计高用填晶副本，保持原高度；控制器可用同一拆层口逐层计数',
             'row': '原色单行；rotated 顺时针转一列，material/color 读取未旋转行的 q0',
             'half': '位于 q0/q1 的标准半形；stable 是原生半切前后相等的布尔标记',
+        }
+    if with_hybrid:
+        manifest['hybrid_corner'] = {
+            'inputs': ['hybrid_target', 'hybrid_prefix'],
+            'precondition': '原层单行；前缀是原色子集并保留全部晶体',
+            'output': '仅在该象限未保留时输出目标 q0 原色单角；空角输出空信号',
         }
     report_text = json.dumps(manifest, ensure_ascii=False, indent=2) + '\n'
     compiled = perf_counter()
@@ -161,6 +175,8 @@ def export(output: Path, *, with_guard=False, with_channel=False) -> dict:
                   audit_seconds=perf_counter() - start, equivalence=proof, component_short_links=component_shorts)
     if with_guard:
         result['guard_equivalence'] = verify_guard()
+    if with_hybrid:
+        result['hybrid_equivalence'] = verify_hybrid_corner()
     output.with_suffix('.audit.json').write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n',
                                                  encoding='utf8')
     return result
@@ -171,10 +187,11 @@ def main() -> None:
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--with-guard', action='store_true', help='同板附加 I4 入口守卫')
     parser.add_argument('--with-channel', action='store_true', help='同板附加 I4 守卫与 HalfFive 读层通道')
+    parser.add_argument('--with-hybrid', action='store_true', help='同板附加 HalfFive 通道与 Hybrid 单角切片')
     args = parser.parse_args()
     if args.output.suffix != '.spz2bp':
         parser.error('来源表输出须使用 .spz2bp 后缀')
-    export(args.output, with_guard=args.with_guard, with_channel=args.with_channel)
+    export(args.output, with_guard=args.with_guard, with_channel=args.with_channel, with_hybrid=args.with_hybrid)
 
 
 if __name__ == '__main__':

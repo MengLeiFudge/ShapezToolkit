@@ -247,12 +247,18 @@ def assemble(rows, *, inputs, outputs, foundation='Foundation_3x3', row_pitch=0,
     return assemble_placed(positions, inputs=inputs, outputs=outputs, foundation=foundation)
 
 
-def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', backfill=False):
+def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', backfill=False, public_levels=None,
+                    defer=()):
     """按 (元件, 平台序号, x, y) 固定位置拼贴，使相向端口共用同格短接。
 
-    backfill 允许拼贴边走线借用元件矩形中原生建筑未占用的格位。
+    backfill 允许拼贴边走线借用元件矩形中的空格。public_levels 固定公开凹口的建筑层。
+    defer 中的新信号排在既定主干之后布线。
     """
     positions = tuple(positions)
+    public_levels = {} if public_levels is None else public_levels
+    deferred = set(defer)
+    if public_levels.keys() - (set(inputs) | outputs.keys()) or any(z not in range(3) for z in public_levels.values()):
+        raise ValueError('公开凹口使用了未知信号或建筑层')
     pages = {page for _, page, _, _ in positions}
     total = len(pages)
     if not positions or pages != set(range(total)):
@@ -331,8 +337,9 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
 
     # 每条外口用最近的开放凹口，优先选与元件线位匹配的建筑层。
     def public(page, net, name, receive):
-        options = [p for p in notches[page] if free(page, p, net) and not (p.side == 'W' and page > 0)
-                   and not (p.side == 'E' and page + 1 < total)]
+        level = public_levels.get(name)
+        options = [p for p in notches[page] if (level is None or p.level == level) and free(page, p, net)
+                   and not (p.side == 'W' and page > 0) and not (p.side == 'E' and page + 1 < total)]
         if not options:
             raise ValueError(f'大平台 {page + 1} 无公开凹口 {name}')
         option = min(options, key=lambda p: distance(page, net, p))
@@ -366,7 +373,7 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
     entries = []
     for page, board in enumerate(boards):
         nets = pins[page]
-        for name in sorted(nets, key=lambda n: (-len(nets[n]), n)):
+        for name in sorted(nets, key=lambda n: (n in deferred, -len(nets[n]), n)):
             points = sorted(nets[name])
             if len(points) < 2:
                 continue

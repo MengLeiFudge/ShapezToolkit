@@ -6,6 +6,7 @@ from itertools import product
 from ...synthesis.physics import EMPTY, Shape
 from ..circuit import Circuit, constant
 from .spec_r3_guard import DOUBLE_CUBES
+from .spec_r3_hybrid import PORTS as HYBRID_PORTS, place_hybrid_corner
 from .stream_bus import BusStencil
 
 _WORD_MARKERS = ('Cu', 'Ru', 'Su', 'Wu')
@@ -111,11 +112,12 @@ def guard_cell(*, key_x=None):
     return stencil.finish(circuit, inputs, {'allowed': allowed})
 
 
-def pair_cell(*, north_inputs=False):
+def pair_cell(*, north_inputs=False, with_hybrid=False):
     """Build both pair keys from four q0 material words without settling their layers."""
     circuit = Circuit()
     names = tuple(f'word{q}' for q in range(4))
-    inputs = {name: circuit.add('ConstantSignal', config=constant(None)) for name in names}
+    ports = (*names, *HYBRID_PORTS) if with_hybrid else names
+    inputs = {name: circuit.add('ConstantSignal', config=constant(None)) for name in ports}
     outputs = {}
     stencil = BusStencil((7, 6))
     for q, level, name in ((0, 0, 'left'), (2, 2, 'right')):
@@ -142,6 +144,8 @@ def pair_cell(*, north_inputs=False):
         stencil.trace(result.node, (6, 3, level), (6, 5, level))
         stencil.board.wire((6, 3, level), result.node, 2)
         stencil.pad(name, result.node, (6, 5, level), 1)
+    if with_hybrid:
+        outputs['hybrid_corner'] = place_hybrid_corner(stencil, circuit, inputs)
     return stencil.finish(circuit, inputs, outputs)
 
 
