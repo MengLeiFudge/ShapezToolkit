@@ -61,8 +61,10 @@ _SCOPE_LIMITS = {
     'factory': LIMITS,
     'leaf-success': LIMITS | {'platforms': 23, 'pure_wire_boards': 1, 'radio_endpoints': 0, 'compute_devices': 9250},
     'r3-combinational': LIMITS | {'platforms': 40, 'radio_endpoints': 0},
+    'r3-sequential': LIMITS | {'platforms': 40, 'radio_endpoints': 0},
 }
-_SCOPE_LABELS = {'factory': '整厂', 'leaf-success': '叶端与两遍验证区', 'r3-combinational': 'R3 组合部件'}
+_SCOPE_LABELS = {'factory': '整厂', 'leaf-success': '叶端与两遍验证区', 'r3-combinational': 'R3 组合部件',
+                 'r3-sequential': 'R3 时序部件'}
 _AT_MOST = ("platforms", "single_share", "pure_wire_boards", "pure_wire_share", "wire_cell_share", "radio_endpoints")
 _AT_LEAST = (
     "large_island_share",
@@ -727,7 +729,7 @@ def main(argv=None):
     )
     parser.add_argument("--manifest", help="接口表路径；默认为同目录同名 .json")
     parser.add_argument('--scope', choices=tuple(_SCOPE_LIMITS), default='factory',
-                        help='审计完整整厂、接入有线外部时钟的叶端与两遍验证区，或无环的 R3 组合部件')
+                        help='审计完整整厂、叶端与两遍验证区、R3 组合部件或 R3 时序部件')
     parser.add_argument("--json", action="store_true", help="输出完整 JSON 结果")
     arguments = parser.parse_args(argv)
     result = audit(arguments.blueprint, arguments.manifest, scope=arguments.scope)
