@@ -12,6 +12,7 @@ from ..corner_program import CornerProgram
 from .ported_closure_logic import _choose
 from .ported_direct_root import _inputs
 from .ported_pin_enum import _timing
+from .spec_r3_hybrid import hybrid_merge_cell
 from .spec_r3_rom import source_layout
 from .spec_r3_sample import sample_layout
 from .spec_r3_scan_schedule import schedule_tiles
@@ -90,7 +91,7 @@ def _field_select():
     return compile_cell(circuit, inputs, {'value': value}, size=(7, 7))
 
 
-def build():
+def build(*, with_hybrid_merge=False):
     """让列词与另一列采样从寄存板回接组合核。"""
     sample, sample_inputs, sample_outputs = sample_layout()
     sample = tuple((instance, page, 19 if instance.name == 'start' else x, y) for instance, page, x, y in sample)
@@ -132,6 +133,12 @@ def build():
     to_source.update({name: f'read_rows.{name}_out' for name in read_inputs})
     positions = (*clock, *schedule, *selects, *_bind(sample, to_sample, 0), (bus, 0, 63, 30), (words, 0, 45, 25),
                  *_bind(source, to_source, 1))
+    if with_hybrid_merge:
+        merge = Instance('hybrid_merge', hybrid_merge_cell(),
+                         {'previous': 'hybrid_previous', 'corner': outputs.pop('hybrid_corner')})
+        inputs += ('hybrid_previous',)
+        outputs['hybrid_next_row'] = 'hybrid_merge.next_row'
+        positions = ((merge, 0, 61, 14), *positions)
     defer = {net for instance, _, _, _ in positions for net in instance.inputs.values()} | set(outputs.values())
     defer -= {*_PHASE_INPUTS, *to_sample.values(), *updates, *_GUARD_WORDS, 'phase_b.load', 'scan_next.value',
               'rank_color', 'hybrid_target', 'column_word.lower3', 'column_word.upper2',
@@ -150,9 +157,9 @@ def build():
     return assembly
 
 
-def export(output: Path):
+def export(output: Path, *, with_hybrid_merge=False):
     start = perf_counter()
-    assembly = build()
+    assembly = build(with_hybrid_merge=with_hybrid_merge)
     report = assembly.report | {'component': 'tmam-4q5l-r3-scan-path', 'components': {'sample': [0], 'source': [1]},
                                 'corridor_boards': [], 'channels': {'receivers': {}, 'transmitters': {}},
                                 'global_radio_endpoints': 0}
@@ -169,6 +176,14 @@ def export(output: Path):
         'other_column_a': '每对的第一列完成后更新，扫描第二列时保持',
         'first_half_a': '第一半完成后锁存，供调用方与第二半的 half_a 合取',
     }
+    if with_hybrid_merge:
+        report['component'] = 'tmam-4q5l-r3-scan-hybrid'
+        report['hybrid_protocol'] = {
+            'hybrid_target': '当前朝向的目标原色单层',
+            'hybrid_prefix': '同朝向、保留目标全部晶体的原色单层子集',
+            'hybrid_previous': '首步发空信号，后续回传上一步 hybrid_next_row',
+            'hybrid_next_row': '并入当前 q0 后顺时针转一角，同时旋转目标和前缀，共走四步恢复原朝向',
+        }
     encoded = encode_document(assembly.document)
     sheet = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
     build_seconds = perf_counter() - start
@@ -189,10 +204,11 @@ def export(output: Path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--with-hybrid-merge', action='store_true', help='同板接入四角循环使用的单行合并器')
     args = parser.parse_args()
     if args.output.suffix != '.spz2bp':
         parser.error('输出须使用 .spz2bp 后缀')
-    result = export(args.output)
+    result = export(args.output, with_hybrid_merge=args.with_hybrid_merge)
     print(json.dumps({key: result[key] for key in ('compact_pass', 'violations', 'equivalence')}, ensure_ascii=False))
 
 

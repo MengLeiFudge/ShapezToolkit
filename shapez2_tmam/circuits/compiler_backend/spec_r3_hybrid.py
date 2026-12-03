@@ -1,7 +1,9 @@
 """One oriented quadrant of the noncrystalline Hybrid delta for R3."""
 
 from ...synthesis.physics import EMPTY, PIN, Rules, Shape
-from ..circuit import constant
+from ..circuit import Circuit, constant
+from .ported_direct_root import _inputs
+from .stream_pack import compile_cell
 
 
 PORTS = ('hybrid_target', 'hybrid_prefix')
@@ -72,3 +74,17 @@ def verify_hybrid_corner():
                 raise ValueError(f'Hybrid 单角切片对账失败：{row}，{keep}')
             count += 1
     return {'checked_target_prefix_pairs': count, 'differences': 0}
+
+
+def hybrid_merge_cell():
+    """将当前 q0 差分并回累积单层，再转到下一象限的坐标系。"""
+    circuit = Circuit()
+    inputs = _inputs(circuit, ('previous', 'corner'))
+    previous, corner = inputs.values()
+    # 同层角互不占用同一列，叠加后仍为单层。双输入加工器遇空返回空。
+    stacked = circuit.add('VirtualStacker', previous, corner)
+    left = circuit.add('LogicGateIf', previous, circuit.add('LogicGateNot', corner))
+    right = circuit.add('LogicGateIf', corner, circuit.add('LogicGateNot', previous))
+    circuit.aliases.append((stacked, left, right))
+    advanced = circuit.add('VirtualRotator', stacked)
+    return compile_cell(circuit, inputs, {'next_row': advanced}, size=(11, 9))
