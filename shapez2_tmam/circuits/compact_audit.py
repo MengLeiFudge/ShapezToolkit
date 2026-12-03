@@ -60,7 +60,9 @@ LIMITS = {
 _SCOPE_LIMITS = {
     'factory': LIMITS,
     'leaf-success': LIMITS | {'platforms': 23, 'pure_wire_boards': 1, 'radio_endpoints': 0, 'compute_devices': 9250},
+    'r3-combinational': LIMITS | {'platforms': 40, 'radio_endpoints': 0},
 }
+_SCOPE_LABELS = {'factory': '整厂', 'leaf-success': '叶端与两遍验证区', 'r3-combinational': 'R3 组合部件'}
 _AT_MOST = ("platforms", "single_share", "pure_wire_boards", "pure_wire_share", "wire_cell_share", "radio_endpoints")
 _AT_LEAST = (
     "large_island_share",
@@ -346,7 +348,7 @@ def _native_checks(rows, platforms, sheet, max_platforms):
         senders, receivers = Counter(), Counter()
         for _, is_sender, channel, _ in _radio_ports(wiring):
             (senders if is_sender else receivers)[channel] += 1
-        _, compact_jumps = feedback_links(wiring)
+        cycles, compact_jumps = feedback_links(wiring)
         blocked = sum(port['blocked_by'] is not None for port in public_port_access(wiring))
         dead_wires = _dead_wires(wiring)
         cuts = sheet.get('feedback_cuts')
@@ -357,7 +359,8 @@ def _native_checks(rows, platforms, sheet, max_platforms):
     except (ValueError, KeyError, IndexError) as error:
         return None, f'追线失败：{error}'
     return {'senders': dict(senders), 'receivers': dict(receivers), 'compact_feedback_jumps': compact_jumps,
-            'blocked_ports': blocked, 'dead_wires': dead_wires, 'timing': timing}, None
+            'feedback_components': cycles, 'blocked_ports': blocked, 'dead_wires': dead_wires,
+            'timing': timing}, None
 
 
 def _manifest(path):
@@ -420,6 +423,8 @@ def audit(blueprint, manifest_path=None, *, scope='factory'):
         raise ValueError(f'未知紧凑审计范围 {scope}')
     limits = _SCOPE_LIMITS[scope]
     factory = scope == 'factory'
+    combinational = scope == 'r3-combinational'
+    label = _SCOPE_LABELS[scope]
     raw = _values(decode(blueprint.read_text(encoding="utf-8-sig")).body.get("Entries")) or []
     if not raw:
         raise ValueError(f"{blueprint.name} 没有电路平台")
@@ -562,7 +567,7 @@ def audit(blueprint, manifest_path=None, *, scope='factory'):
             LIMITS["pure_wire_share"],
             "纯走线板岛格占比上限",
         )
-    if not factory:
+    if scope == 'leaf-success':
         _equals(violations, 'compute_devices', metrics['compute_devices'], limits['compute_devices'],
                 '叶端与两遍验证区必须覆盖完整生产网表')
     if metrics["pure_wire_1x1"]:
@@ -570,12 +575,13 @@ def audit(blueprint, manifest_path=None, *, scope='factory'):
     if metrics.get("pure_wire_series", {}).get("chains"):
         _at_most(violations, "pure_wire_series", metrics["pure_wire_series"]["chains"], 0, "纯走线板不得串联")
     layers = [(f"岛层 Z={z}", region) for z, region in regions.items()] if len(regions) > 1 else []
-    for label, region in [(('整厂' if factory else '叶端与两遍验证区'), whole), ('尾区', tail)] + layers:
+    for region_label, region in [(label, whole), ('尾区', tail)] + layers:
         if region is None:
             continue
-        _at_most(violations, 'hole_cells', region['holes']['area'], limits['hole_cells'], f'{label}最大封闭空白矩形')
+        _at_most(violations, 'hole_cells', region['holes']['area'], limits['hole_cells'], f'{region_label}最大封闭空白矩形')
         _at_most(
-            violations, 'hole_cells', region['central']['area'], limits['hole_cells'], f'{label}中央裁边区最大空白矩形'
+            violations, 'hole_cells', region['central']['area'], limits['hole_cells'],
+            f'{region_label}中央裁边区最大空白矩形'
         )
     _equals(violations, 'planar_first', metrics['island_layers'], [0], '首版整厂按 Z=[0] 验收')
     if sheet is not None:
@@ -609,7 +615,9 @@ def audit(blueprint, manifest_path=None, *, scope='factory'):
                     radio, '原生可追源的无线端点计数')
             for rule in ('blocked_ports', 'compact_feedback_jumps', 'dead_wires'):
                 _at_most(violations, rule, native[rule], 0, rule)
-            if native['timing'] is None:
+            if combinational:
+                _at_most(violations, 'feedback_components', native['feedback_components'], 0, '组合部件须无反馈')
+            elif native['timing'] is None:
                 _need(violations, 'native_timing', '缺少原生反馈切点，无法确认采样余量')
             else:
                 depth = native['timing']['feedback_depth']
@@ -619,13 +627,14 @@ def audit(blueprint, manifest_path=None, *, scope='factory'):
                          '按原生接线求出的相位宽度')
                 _equals(violations, 'master_margin', metrics['master_margin'], 3 * window - 8 * depth,
                         '采样余量须与原生接线相符')
-        if factory:
-            _equals(violations, 'phase_ticks', metrics['phase_ticks'], limits['phase_ticks'], '主时钟每相刻数')
-        else:
-            phase_ticks = metrics['phase_ticks']
-            if type(phase_ticks) is not int or not 1 <= phase_ticks <= limits['phase_ticks']:
-                _need(violations, 'phase_ticks', '分区有线时钟每相须在 1 至 3,072 刻内')
-        _at_least(violations, 'master_margin', metrics['master_margin'], 1, '主时钟采样余量须为正')
+        if not combinational:
+            if factory:
+                _equals(violations, 'phase_ticks', metrics['phase_ticks'], limits['phase_ticks'], '主时钟每相刻数')
+            else:
+                phase_ticks = metrics['phase_ticks']
+                if type(phase_ticks) is not int or not 1 <= phase_ticks <= limits['phase_ticks']:
+                    _need(violations, 'phase_ticks', '分区有线时钟每相须在 1 至 3,072 刻内')
+            _at_least(violations, 'master_margin', metrics['master_margin'], 1, '主时钟采样余量须为正')
     for key in ("geometry_errors", "unknown_footprints", "duplicate_cells", "short_stranded"):
         if metrics[key]:
             _at_most(violations, key, metrics[key], 0, key)
@@ -680,7 +689,7 @@ def report(result):
         lines.append(f"{mark}  compute_devices: {metrics['compute_devices']:,}（要求 {limits['compute_devices']:,}）")
     series = metrics.get("pure_wire_series") or {}
     lines.append(
-        f"{'整厂' if scope == 'factory' else '叶端与两遍验证区'} {metrics['platforms']:,} 板 / "
+        f"{_SCOPE_LABELS[scope]} {metrics['platforms']:,} 板 / "
         f"{metrics['island_cells']:,} 岛格 / "
         f"{metrics['building_entries']:,} 建筑，外框 {metrics['outline']}，填充率 {metrics['fill']:.2%}"
     )
@@ -718,7 +727,7 @@ def main(argv=None):
     )
     parser.add_argument("--manifest", help="接口表路径；默认为同目录同名 .json")
     parser.add_argument('--scope', choices=tuple(_SCOPE_LIMITS), default='factory',
-                        help='审计完整整厂或接入有线外部时钟的叶端与两遍验证区')
+                        help='审计完整整厂、接入有线外部时钟的叶端与两遍验证区，或无环的 R3 组合部件')
     parser.add_argument("--json", action="store_true", help="输出完整 JSON 结果")
     arguments = parser.parse_args(argv)
     result = audit(arguments.blueprint, arguments.manifest, scope=arguments.scope)

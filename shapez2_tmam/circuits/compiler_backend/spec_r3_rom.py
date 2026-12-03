@@ -14,6 +14,7 @@ from ..circuit import Circuit, constant, encode_document
 from ..compact_audit import _board, _declared_ports, _short_links, audit
 from .ported_closure_logic import _choose
 from .ported_pin_catalog import _word
+from .spec_r3_pla import guard_cell, pair_cell, verify_guard
 from .spec_r3_sources import DOUBLE_SOURCE_ROWS, SOURCE_ROWS
 from .stream_dense_cells import lookup_capacity, lookup_cell
 from .stream_pack import Assembly, Cell, Instance, assemble_placed, compile_cell
@@ -62,7 +63,7 @@ def _key_cell() -> Cell:
     return compile_cell(circuit, ports, {'key': key}, size=_KEY_SIZE, facing=facing)
 
 
-def build() -> Assembly:
+def build(*, with_guard=False) -> Assembly:
     key = _key_cell()
     rows = tuple(source_records())
     split = lookup_capacity(_MAIN_SIZE)
@@ -71,8 +72,18 @@ def build() -> Assembly:
     positions = ((Instance('address', key, {name: name for name in key.inputs}), 0, 27, 1),
                  (Instance('main', main, {'key': 'address.key', 'seam': 'last.value'}), 0, 1, 1),
                  (Instance('last', last, {'key': 'address.key'}), 0, 27, 15))
-    assembly = assemble_placed(positions, inputs=tuple(key.inputs), outputs={'payload': 'main.value'},
-                               foundation=_FOUNDATION)
+    inputs = tuple(key.inputs)
+    outputs = {'payload': 'main.value'}
+    foundation = _FOUNDATION
+    if with_guard:
+        pairs = pair_cell()
+        positions = ((Instance('pairs', pairs, {name: name for name in pairs.inputs}), 0, 46, 1),
+                     (Instance('guard', guard_cell(), {'left': 'pairs.left', 'right': 'pairs.right'}), 0, 33, 8),
+                     *positions)
+        inputs += tuple(pairs.inputs)
+        outputs['i4_allowed'] = 'guard.allowed'
+        foundation = 'Foundation_2x3'
+    assembly = assemble_placed(positions, inputs=inputs, outputs=outputs, foundation=foundation)
     # 两段查询表的键互斥，各自结果支路并到同一条载荷线上。
     aliases = assembly.circuit.aliases
     aliases[-2:] = [aliases[-2] + aliases[-1]]
@@ -89,13 +100,13 @@ def _verify_shorts(body, manifest):
     return {'local_pairs': counts['local'], 'open_ports': len(public)}
 
 
-def export(output: Path) -> dict:
+def export(output: Path, *, with_guard=False) -> dict:
     start = perf_counter()
-    assembly = build()
+    assembly = build(with_guard=with_guard)
     encoded = encode_document(assembly.document)
     manifest = assembly.report | {
-        'component': 'tmam-4q5l-r3-source-rom',
-        'components': {'source_rom': [0]},
+        'component': 'tmam-4q5l-r3-source-guard' if with_guard else 'tmam-4q5l-r3-source-rom',
+        'components': {'source_guard' if with_guard else 'source_rom': [0]},
         'corridor_boards': [],
         'channels': {'receivers': {}, 'transmitters': {}},
         'global_radio_endpoints': 0,
@@ -105,6 +116,9 @@ def export(output: Path) -> dict:
                              'rank_color': list(_RANK_COLORS), 'double': '0=一针表，1=二针表'},
         'payload_encoding': {'present': '1 + keep + (extra << 4)', 'missing': None},
     }
+    if with_guard:
+        manifest['i4_guard'] = {'inputs': [f'word{q}' for q in range(4)], 'output': 'i4_allowed',
+                                'encoding': 'D4 归一化的四列，分别以 q0 五层 Cu/Ru/Su/Wu 表示空/普通/针/晶'}
     report_text = json.dumps(manifest, ensure_ascii=False, indent=2) + '\n'
     compiled = perf_counter()
     body = decode(encoded).body
@@ -123,9 +137,11 @@ def export(output: Path) -> dict:
     export_seconds = compiled - start + perf_counter() - write_start
 
     start = perf_counter()
-    result = audit(output, interface)
+    result = audit(output, interface, scope='r3-combinational')
     result.update(build_and_export_seconds=export_seconds, verify_seconds=verify_seconds,
                   audit_seconds=perf_counter() - start, equivalence=proof, component_short_links=component_shorts)
+    if with_guard:
+        result['guard_equivalence'] = verify_guard()
     output.with_suffix('.audit.json').write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n',
                                                  encoding='utf8')
     return result
@@ -134,10 +150,11 @@ def export(output: Path) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--with-guard', action='store_true', help='同板附加 I4 入口守卫')
     args = parser.parse_args()
     if args.output.suffix != '.spz2bp':
         parser.error('来源表输出须使用 .spz2bp 后缀')
-    export(args.output)
+    export(args.output, with_guard=args.with_guard)
 
 
 if __name__ == '__main__':
