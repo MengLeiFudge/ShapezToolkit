@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use super::_specialized_guard::is_double;
 use super::_specialized_pin_image::Image;
 use super::_specialized_pin_physics::pin;
 use super::{
@@ -560,6 +561,25 @@ pub(super) fn classify(
     (plan, work)
 }
 
+pub(super) fn classify_guarded(
+    target: Shape,
+    table: &Tables,
+    double: &Tables,
+    memo: &mut Memo,
+    double_memo: &mut Memo,
+) -> (Option<Plan>, Work) {
+    let mut work = Work::default();
+    let plan = if table.bounds(target).1 == 2 && is_double(target) {
+        search(target, 2, double, &mut work, double_memo)
+    } else {
+        search(target, 1, table, &mut work, memo)
+    };
+    if let Some(plan) = plan {
+        plan.verify(target);
+    }
+    (plan, work)
+}
+
 #[derive(Default)]
 pub(super) struct Census {
     counts: [u64; 3],
@@ -583,8 +603,7 @@ fn increment(histogram: &mut Vec<u64>, value: u64) {
 }
 
 impl Census {
-    pub(super) fn record(&mut self, target: Shape, table: &Tables, memo: &mut Memo) {
-        let (plan, work) = classify(target, table, memo, 1);
+    pub(super) fn record(&mut self, target: Shape, (plan, work): (Option<Plan>, Work)) {
         let class = plan.map_or(0, |p| if p.second.is_some() { 2 } else { 1 });
         self.counts[class] += 1;
         self.prefixes += work.prefixes;

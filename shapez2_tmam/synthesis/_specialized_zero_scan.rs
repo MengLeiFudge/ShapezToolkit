@@ -12,6 +12,7 @@ use std::process;
 #[path = "../circuits/compiler_backend/_native_parallel.rs"]
 mod native_parallel;
 
+mod _specialized_guard;
 mod _specialized_pin_image;
 mod _specialized_pin_physics;
 mod _specialized_tail;
@@ -532,6 +533,7 @@ fn count_range(
     rank_of: &[u16],
     height: usize,
     tail: Option<&_specialized_tail::Tables>,
+    double_table: Option<&_specialized_tail::Tables>,
     eligible_only: bool,
 ) -> Counters {
     let total = columns.len();
@@ -543,6 +545,7 @@ fn count_range(
         .collect();
     let mut out = Counters::default();
     let mut memo = _specialized_tail::Memo::default();
+    let mut double_memo = _specialized_tail::Memo::default();
     for k in first..last {
         let least = columns[k];
         if prune.is_some_and(|table| !table.possible_column(least)) {
@@ -569,7 +572,18 @@ fn count_range(
                         Kind::Residual => {
                             out.residual += 1;
                             if let Some(table) = tail {
-                                out.tails.record(tuple, table, &mut memo);
+                                let result = if let Some(double) = double_table {
+                                    _specialized_tail::classify_guarded(
+                                        tuple,
+                                        table,
+                                        double,
+                                        &mut memo,
+                                        &mut double_memo,
+                                    )
+                                } else {
+                                    _specialized_tail::classify(tuple, table, &mut memo, 1)
+                                };
+                                out.tails.record(tuple, result);
                             }
                             if out.samples.len() < 4 {
                                 let text = sample(&tuple, height);
@@ -588,7 +602,7 @@ fn count_range(
 
 fn usage() -> ! {
     eprintln!(
-        "用法：_specialized_zero_scan [tail|tail-eligible] <HEIGHT> <START> <END> [列来源表]\n         或 check <HEIGHT> | tail-check 5 | double-check 5 <列来源表> | count-i0 <HEIGHT>"
+        "用法：_specialized_zero_scan [tail|tail-eligible] <HEIGHT> <START> <END> [列来源表]\n         或 tail-guarded 5 <START> <END> <单针来源> <双针来源>\n         或 check <HEIGHT> | tail-check 5 | double-check 5 <列来源表> | count-i0 <HEIGHT>"
     );
     process::exit(2)
 }
@@ -615,7 +629,8 @@ fn count_i0(stable: &[bool], n: usize) -> (u64, u64) {
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let Some(first) = args.first() else { usage() };
-    let eligible_only = first == "tail-eligible";
+    let guarded = first == "tail-guarded";
+    let eligible_only = guarded || first == "tail-eligible";
     let double = first == "double-check";
     let tails = double || eligible_only || matches!(first.as_str(), "tail" | "tail-check");
     let stdin = double || matches!(first.as_str(), "check" | "tail-check");
@@ -645,6 +660,11 @@ fn main() {
         }
     });
 
+    let double_table = guarded.then(|| {
+        let path = args.get(5).unwrap_or_else(|| usage());
+        let pairs = std::fs::read_to_string(path).expect("读取双针列来源表失败");
+        _specialized_tail::Tables::new(false).restrict(&pairs)
+    });
     let mut columns: Vec<u32> = (0u32..(1u32 << (2 * height)))
         .filter(|&value| admissible(value, height))
         .collect();
@@ -745,6 +765,7 @@ fn main() {
             &rank_of,
             height,
             tail.as_ref(),
+            double_table.as_ref(),
             eligible_only,
         )
     });
@@ -781,7 +802,9 @@ fn main() {
     );
     if tails {
         let restricted = restriction.is_some();
-        println!(r#"{{"line":"mode","eligible_only":{eligible_only},"restricted":{restricted}}}"#);
+        println!(
+            r#"{{"line":"mode","eligible_only":{eligible_only},"restricted":{restricted},"guarded":{guarded}}}"#
+        );
         merged.tails.print();
     }
 }
