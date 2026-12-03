@@ -59,7 +59,7 @@ TMAM 的实现并非只有一条路：一端是“全图形打表”（体积指
 
 | 目录 | 说明 |
 |---|---|
-| [mari/](mari/README.md) | 外部 Mari 4q5l 主控的 51 路组合方程逆向模型（含默认配置不全覆盖反例） |
+| [mari/](mari/README.md) | Mari 4q5l 主控的 51 路组合模型。无全空层的可制作目标也有漏解。Mari 已枚举出全空层图形的制作方案，对应游戏内蓝图尚未做出。 |
 | [examples/](examples/README.md) | 代表图形逐步配方（`.md` / `.json`）与 `18q17l` 级联分页图 |
 | [reports/](reports/README.md) | 四象限控制电路的静态元件规模与关键路径报告 |
 | `data/` | 本机资料目录（Git 忽略；已清理冗余群文件，仅保留 `mari/` 引用的 `Mari的TMAM.zip`） |

@@ -4,7 +4,9 @@ English | [简体中文](README.zh-CN.md)
 
 This package reverse-engineers the wire-level combinational logic of Mari's external 4-quadrant, 5-layer TMAM controller into a traceable Python model (28,097 named nodes, 30,703 output slots, 51 factory transmitter commands, 6 candidate iterations).
 
-> **Key result**: Under the original package's default direct-target configuration, the 6-candidate controller is **provably incomplete**. The [full-layer gap counterexample](../docs/proofs/09-sources.md#s09-03) exhibits a legally constructible target excluded by all 6 candidates. `matched` denotes virtual wire agreement only; `no_candidate` does not mean unconstructible.
+The original package’s default six-candidate controller remains incomplete after excluding shapes containing a full empty layer. A manufacturable five-layer shape with material in every layer misses all six candidates in every rotation, with either setting of `save_flood_color`. The `matched` result records virtual reconstruction. [Counterexample and verification](../docs/proofs/09-sources.md#s09-06)
+
+Mari has already obtained recipes for all manufacturable shapes with full empty layers via enumeration. The corresponding in-game blueprint has yet to be built.
 
 ## CLI & Python Usage
 

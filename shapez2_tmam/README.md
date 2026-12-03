@@ -59,7 +59,7 @@ For example, in `4q5l`, adding just **171 extra single-column ROM rows** (+684 c
 
 | Directory | Role |
 |---|---|
-| [mari/](mari/README.md) | Reverse-engineered 51-wire combinational model of Mari's external 4q5l TMAM controller (including incompleteness counterexample) |
+| [mari/](mari/README.md) | Mari’s 51-command 4q5l controller model, with a missed target even without empty layers. Mari obtained the full-empty-layer recipes by enumeration. Their in-game blueprint has yet to be built. |
 | [examples/](examples/README.md) | Representative target recipes (`.md` / `.json`) and `18q17l` cascade step diagrams |
 | [reports/](reports/README.md) | Static gate-count and critical-path reports for compiled 4q control netlists |
 | `data/` | Local git-ignored reference archive (retains only `Mari的TMAM.zip` needed by `mari/`) |
