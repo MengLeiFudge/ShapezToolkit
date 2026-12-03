@@ -13,10 +13,11 @@ from .ported_closure_logic import _choose
 from .ported_direct_root import _inputs
 from .ported_pin_enum import _timing
 from .spec_r3_hybrid import hybrid_merge_cell
-from .spec_r3_rom import source_layout
+from .spec_r3_rom import merge_source_payload, source_layout
 from .spec_r3_sample import sample_layout
-from .spec_r3_scan_inputs import INPUTS as ORDER_INPUTS, order_tiles
+from .spec_r3_scan_inputs import INPUTS as ORDER_INPUTS, ROW_INPUTS, order_tiles
 from .spec_r3_scan_schedule import schedule_tiles
+from .spec_r3_target import target_row_tiles
 from .stream_bus import BusStencil
 from .stream_bus_register import snapshot_register_cell
 from .stream_pack import Instance, assemble_placed, compile_cell
@@ -92,8 +93,9 @@ def _field_select():
     return compile_cell(circuit, inputs, {'value': value}, size=(7, 7))
 
 
-def build(*, with_hybrid_merge=False, with_order_bank=False):
+def build(*, with_hybrid_merge=False, with_order_bank=False, with_target=False):
     """让列词与另一列采样从寄存板回接组合核。"""
+    with_order_bank |= with_target
     sample, sample_inputs, sample_outputs = sample_layout()
     sample = tuple((instance, page, 19 if instance.name == 'start' else x, y) for instance, page, x, y in sample)
     source, source_inputs, source_outputs, foundation = source_layout(with_column=True, east_height=True)
@@ -108,7 +110,9 @@ def build(*, with_hybrid_merge=False, with_order_bank=False):
     counter = snapshot_register_cell(1)
     address = 'scan_counter.out_f0'
     schedule = ((Instance('scan_counter', counter, {name: to_sample[name] for name in counter.inputs if name != 'f0'}
-                          | {'f0': 'scan_next.value'}), 0, 2, 4), *schedule_tiles(address))
+                          | {'f0': 'scan_next.value'}), 0, 2, 4),
+                *((tile, page, 40 if with_target and tile.name == 'capture_column' else x, y)
+                  for tile, page, x, y in schedule_tiles(address)))
     to_sample['new_column'] = 'new_column.value'
     selector = _field_select()
     updates = ('append.word', to_sample.pop('column_a'), to_sample.pop('half_a'))
@@ -116,7 +120,8 @@ def build(*, with_hybrid_merge=False, with_order_bank=False):
     to_sample.update(field_sources)
     selects = tuple((Instance(f'next_{field}', selector, {'old': updates[i] if i == 0 else f'bank.out_f{i}',
                                                           'new': f'bank.out_f{i}' if i == 0 else updates[i],
-                                                          'load': f'{_FIELD_LOADS[i]}.value'}), 0, 34 + 9 * i, 17)
+                                                          'load': f'{_FIELD_LOADS[i]}.value'}), 0,
+                     *((32, 20) if with_target and i == 0 else (34 + 9 * i, 17)))
                     for i, field in enumerate(('word', 'column', 'half')))
     inputs = (*_PHASE_INPUTS, 'run', 'step', *(name for name in sample_inputs if name not in to_sample),
               *(name for name in source_inputs if name not in to_source))
@@ -151,13 +156,17 @@ def build(*, with_hybrid_merge=False, with_order_bank=False):
         inputs += ('hybrid_previous',)
         outputs['hybrid_next_row'] = 'hybrid_merge.next_row'
         positions = ((merge, 0, 61, 14), *positions)
+    decoder, decoded_rows = target_row_tiles() if with_target else ((), {})
+    if with_target:
+        inputs = (*(name for name in inputs if name not in ROW_INPUTS), 'target')
     order_word_lanes = {'word1': (2, 0), 'word2': (3, 1), 'word3': (3, 2)}
     if with_order_bank:
         # 在上板就地译码八相控制，板缝只转发寄存器装载和保持线。
         word_bus = Instance('order_words', _seam_bus(order_word_lanes, southbound=order_word_lanes),
                             {name: name for name in order_word_lanes})
-        positions = (*order_tiles(address), (word_bus, 0, 45, 30), (phases[0], 0, 16, 19), (phases[1], 0, 2, 1),
-                     *((tile, page + 1, x, y) for tile, page, x, y in positions))
+        positions = (*_bind(order_tiles(address), decoded_rows, 0),
+                     (word_bus, 0, 45, 30), (phases[0], 0, 16, 19), (phases[1], 0, 2, 1),
+                     *((tile, page + 1, x, y) for tile, page, x, y in (*positions, *decoder)))
         # 列词和第一列判定走回授，测试从对应寄存器的观测点读取。
         del outputs['column_word'], outputs['other_column_a']
     defer = {net for instance, _, _, _ in positions for net in instance.inputs.values()} | set(outputs.values())
@@ -172,13 +181,18 @@ def build(*, with_hybrid_merge=False, with_order_bank=False):
         dict.fromkeys(('hybrid_prefix', 'hybrid_target', 'rank_color', 'row', 'remaining', *_GUARD_WORDS), 'N')
         | {'word2': 'E', 'word3': 'E'}
     ))
+    route_first = ('guard_words.word0_out', 'last.value', 'order_opposite.value', 'order_rows.value',
+                   'order_rotate_odd.value', 'commit.push', 'commit.copy', *_PHASE_INPUTS,
+                   'phase_a.load', 'phase_a.keep', 'phase_b.keep', 'order_half.value', 'order_rotate_opposite.value',
+                   'order_words.word1_out', 'order_words.word2_out', 'order_words.word3_out') if with_order_bank else ()
+    if with_target:
+        public_sides['target'] = 'E'
+        words_first = tuple(f'order_words.{name}_out' for name in order_word_lanes)
+        route_first = (*words_first, *decoded_rows.values(),
+                       *(name for name in route_first if name not in words_first), 'target')
     assembly = assemble_placed(positions, inputs=inputs, outputs=outputs, foundation=foundation, backfill=True,
                                defer=defer, seam_axis='Y',
-                               route_first=('guard_words.word0_out', 'last.value', 'order_opposite.value',
-                                            'order_rows.value', 'order_rotate_odd.value', 'commit.push', 'commit.copy',
-                                            *_PHASE_INPUTS, 'phase_a.load', 'phase_a.keep', 'phase_b.keep',
-                                            'order_half.value', 'order_rotate_opposite.value', 'order_words.word1_out',
-                                            'order_words.word2_out', 'order_words.word3_out') if with_order_bank else (),
+                               route_first=route_first,
                                public_levels={'rotated': 2, 'remainder': 2, 'rank_color': 2, 'word2': 0, 'word3': 2}
                                | ({'half1': 2, 'word1': 1, 'word2': 1} if with_order_bank else {}),
                                public_sides=public_sides,
@@ -191,14 +205,14 @@ def build(*, with_hybrid_merge=False, with_order_bank=False):
                                   | {f'order_words.{name}_out': (28 + x, level)
                                      for name, (x, level) in order_word_lanes.items()} if with_order_bank else {})
                                | {f'guard_words.{name}_out': (28 + x, z) for name, (x, z) in guard_lanes.items()})
-    aliases = assembly.circuit.aliases
-    aliases[-2:] = [aliases[-2] + aliases[-1]]
+    merge_source_payload(assembly, positions)
     return assembly
 
 
-def export(output: Path, *, with_hybrid_merge=False, with_order_bank=False):
+def export(output: Path, *, with_hybrid_merge=False, with_order_bank=False, with_target=False):
     start = perf_counter()
-    assembly = build(with_hybrid_merge=with_hybrid_merge, with_order_bank=with_order_bank)
+    with_order_bank |= with_target
+    assembly = build(with_hybrid_merge=with_hybrid_merge, with_order_bank=with_order_bank, with_target=with_target)
     report = assembly.report | {'component': 'tmam-4q5l-r3-scan-path', 'components': {'sample': [0], 'source': [1]},
                                 'corridor_boards': [], 'channels': {'receivers': {}, 'transmitters': {}},
                                 'global_radio_endpoints': 0}
@@ -235,6 +249,9 @@ def export(output: Path, *, with_hybrid_merge=False, with_order_bank=False):
             original_rows='row0..4 是底到顶的原色固定层；空层发空信号',
             standard_halves='half0/half1 为两份已转到 q0/q1 的标准半形；扫描中由内部步数切换',
         )
+    if with_target:
+        report['component'] += '-target'
+        report['scan_protocol']['original_rows'] = 'target 在采样前解包为固定五个原层，保留原色和空层'
     encoded = encode_document(assembly.document)
     sheet = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
     build_seconds = perf_counter() - start
@@ -257,10 +274,12 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--with-hybrid-merge', action='store_true', help='同板接入四角循环使用的单行合并器')
     parser.add_argument('--with-order-bank', action='store_true', help='加入由扫描游标读取的五行与双半形寄存板')
+    parser.add_argument('--from-target', action='store_true', help='从原始目标解包五个固定原层并接入寄存阵')
     args = parser.parse_args()
     if args.output.suffix != '.spz2bp':
         parser.error('输出须使用 .spz2bp 后缀')
-    result = export(args.output, with_hybrid_merge=args.with_hybrid_merge, with_order_bank=args.with_order_bank)
+    result = export(args.output, with_hybrid_merge=args.with_hybrid_merge, with_order_bank=args.with_order_bank,
+                    with_target=args.from_target)
     print(json.dumps({key: result[key] for key in ('compact_pass', 'violations', 'equivalence')}, ensure_ascii=False))
 
 

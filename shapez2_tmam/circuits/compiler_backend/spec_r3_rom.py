@@ -111,6 +111,23 @@ def source_layout(*, with_guard=False, with_channel=False, with_hybrid=False, wi
     return positions, inputs, outputs, foundation
 
 
+def merge_source_payload(assembly, positions):
+    """两段来源 ROM 的键互斥，合并同一条物理载荷线的驱动组。"""
+    start = 0
+    payload = {}
+    for instance, _, _, _ in positions:
+        groups = instance.cell.circuit.aliases
+        if instance.name in ('main', 'last'):
+            if len(groups) != 1:
+                raise ValueError(f'来源 ROM {instance.name} 须恰有一组载荷驱动')
+            payload[instance.name] = start
+        start += len(groups)
+    aliases = assembly.circuit.aliases
+    main, last = payload['main'], payload['last']
+    aliases[main] += aliases[last]
+    del aliases[last]
+
+
 def build(*, with_guard=False, with_channel=False, with_hybrid=False, with_column=False) -> Assembly:
     with_hybrid |= with_column
     with_channel |= with_hybrid
@@ -120,9 +137,7 @@ def build(*, with_guard=False, with_channel=False, with_hybrid=False, with_colum
     assembly = assemble_placed(positions, inputs=inputs, outputs=outputs, foundation=foundation,
                                backfill=with_channel, public_levels=levels,
                                defer=(*HYBRID_PORTS, 'pairs.hybrid_corner') if with_hybrid else ())
-    # ROM 两段最后登记且查表键互斥，各自结果支路并到同一条载荷线上。
-    aliases = assembly.circuit.aliases
-    aliases[-2:] = [aliases[-2] + aliases[-1]]
+    merge_source_payload(assembly, positions)
     return assembly
 
 
