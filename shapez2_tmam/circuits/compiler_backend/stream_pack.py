@@ -1,7 +1,7 @@
 """Compile reusable building-grid cells and tile them inside native large platforms."""
 
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import product
 
 from ...mari.blueprint import DIRECTIONS, _kind
@@ -29,6 +29,22 @@ class Cell:
     outputs: dict[str, Ref]
     pads: dict[str, tuple[int, int, int, int]]
     feedback: dict[str, tuple[int, int, int]] = field(default_factory=dict)
+
+
+def turn_cell(cell):
+    """将建筑平面内均为单格的切片转向对边，保持建筑层不变。"""
+    width, height = cell.size
+
+    def turn(x, y, z):
+        return width - x - 1, height - y - 1, z
+
+    return replace(cell,
+                   entries=tuple(dict(e, X=width - e['X'] - 1, Y=height - e['Y'] - 1, R=(e['R'] + 2) % 4)
+                                 for e in cell.entries),
+                   nodes={n: turn(*point) for n, point in cell.nodes.items()},
+                   pads={name: (*turn(x, y, z), (direction + 2) % 4)
+                         for name, (x, y, z, direction) in cell.pads.items()},
+                   feedback={name: turn(*point) for name, point in cell.feedback.items()})
 
 
 @dataclass(frozen=True)
