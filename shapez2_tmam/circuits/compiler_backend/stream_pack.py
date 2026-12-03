@@ -100,7 +100,7 @@ def compile_cell(circuit, inputs, outputs, *, size, facing=None):
                 if p is None:
                     raise ValueError(f'元件 {side} 边容量不足')
                 positions[name] = p
-        return {name: Notch(x, *positions[name], side) for name in names}
+        return {name: Notch(x, y, z, side) for name, (y, z) in positions.items()}
 
     iports, oports = ports(inputs, -1, 'W'), ports(outputs, w, 'E')
     lanes = tuple((p.y, p.level) for p in oports.values())
@@ -118,7 +118,7 @@ def _place_instances(rows, board, row_pitch):
     page, y = 0, 1
     for row in rows:
         height = max(i.cell.size[1] for i in row)
-        if sum(i.cell.size[0] + 1 for i in row) + 2 >= board.width or height + 2 > board.height:
+        if sum(i.cell.size[0] + 1 for i in row) >= board.width or height + 2 > board.height:
             raise ValueError('元件行超出大平台的建筑网格')
         if y + height >= board.height:
             page, y = page + 1, 1
@@ -133,7 +133,7 @@ def _expand(placements, inputs, outputs):
     """Compose copies of the logical templates, retaining their exact gate identities."""
     circuit = Circuit()
     external = {name: circuit.add('ConstantSignal', config=constant(i)) for i, name in enumerate(inputs)}
-    values = external.copy()
+    values: dict[str, Ref | str] = {**external}
     copies = []
     for instance, page, x, y in placements:
         cell = instance.cell

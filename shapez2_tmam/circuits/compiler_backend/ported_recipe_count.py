@@ -8,6 +8,11 @@ from .ported_pin_catalog import _ROWS, _tile, _turn
 _WIDTH = 9
 
 
+def successor_records(start, end):
+    """合法工道地址的后继表，供两种平台布局共用。"""
+    return ((value, value + 1) for value in range(start, end))
+
+
 def build_successor(max_stages):
     """逐板共享键与结果主干，最多每岛格布置 18 项。"""
     capacity = 3 * len(_ROWS)
@@ -27,8 +32,7 @@ def build_successor(max_stages):
         name = f'values{i}'
         x = _WIDTH - 1 - col if westward else col
         start, end = i * max_stages // count, (i + 1) * max_stages // count
-        records = ((value, value + 1) for value in range(start, end))
-        tile = _tile(records, first=not i, last=i + 1 == count)
+        tile = _tile(successor_records(start, end), first=not i, last=i + 1 == count)
         parts[name] = (*orient(tile, 2 * westward), (x, row))
         if previous is not None:
             links.extend((previous, port, name, port) for port in ('word', 'page'))
