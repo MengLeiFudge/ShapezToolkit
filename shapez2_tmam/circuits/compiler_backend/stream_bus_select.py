@@ -5,7 +5,7 @@ from .ported_direct_root import _inputs
 from .stream_bus import BusStencil
 
 
-def slot_select_cell(keys=range(6)):
+def slot_select_cell(keys=range(6), *, north=False):
     """比较六个互异整数键，发布匹配的数据值。"""
     keys = tuple(keys)
     if len(keys) != 6 or any(type(key) is not int for key in keys) or len(set(keys)) != 6:
@@ -17,7 +17,7 @@ def slot_select_cell(keys=range(6)):
     address = inputs['address']
     for z in range(3):
         stencil.trace(address, (0, 0, z), (0, 4, z))
-        stencil.trace('value', (4, 3, z), (4, 7, z))
+        stencil.trace('value', (4, 0 if north and z == 0 else 3, z), (4, 7, z))
         for j in range(2):
             i, y = 2*z + j, 2 + 2*j
             index = circuit.add('ConstantSignal', config=constant(keys[i]))
@@ -44,6 +44,6 @@ def slot_select_cell(keys=range(6)):
             stencil.board.wire((x, row, lo), net, side)
             stencil.board.wire((x, row, lo+1), net, side)
     stencil.pad('address', address, (0, 0, 0), 2)
-    stencil.pad('value', 'value', (4, 7, 0), 1)
+    stencil.pad('value', 'value', (4, 0, 0) if north else (4, 7, 0), 3 if north else 1)
     circuit.aliases.append(tuple(slots))
     return stencil.finish(circuit, inputs, {'value': slots[0]})

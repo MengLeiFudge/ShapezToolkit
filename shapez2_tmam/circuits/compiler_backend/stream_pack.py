@@ -1,7 +1,7 @@
 """Compile reusable building-grid cells and tile them inside native large platforms."""
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import product
 
 from ...mari.blueprint import DIRECTIONS
@@ -27,6 +27,7 @@ class Cell:
     inputs: dict[str, Ref]
     outputs: dict[str, Ref]
     pads: dict[str, tuple[int, int, int, int]]
+    feedback: dict[str, tuple[int, int, int]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -222,30 +223,39 @@ def _pin_report(notch, receive):
     return dict(X=notch.x, Y=notch.y, L=notch.level, R=notch.rotation(receive))
 
 
+def _packing_board(foundation):
+    if foundation not in _FOUNDATIONS:
+        raise ValueError(f'网格拼贴只支持大平台：{foundation}')
+    board = _RoutingBoard(foundation=foundation)
+    board.ground = platform_interior(foundation)
+    board.route_budget = 1200
+    return board
+
+
 def assemble(rows, *, inputs, outputs, foundation='Foundation_3x3', row_pitch=0, margin=1, column_gap=1):
     """Tile rows on consecutive adjacent large platforms and verify native drivers.
 
     Instance signals are named ``instance.output``. Between cells only their exposed
     pads participate in routing. There are no automatically inserted relay platforms.
     """
-    def new_board():
-        result = _RoutingBoard(foundation=foundation)
-        result.ground = platform_interior(foundation)
-        result.route_budget = 1200
-        return result
-
-    if foundation not in _FOUNDATIONS:
-        raise ValueError(f'网格拼贴只支持大平台：{foundation}')
     if not rows or any(not row for row in rows):
         raise ValueError('至少需要一行元件，元件行不能为空')
-    if len(set(inputs)) != len(inputs):
-        raise ValueError('公开输入名重复')
     if min(margin, column_gap) < 1:
         raise ValueError('平台边缘和相邻元件间至少留一格用于接线')
-    boards = [new_board()]
-    positions = list(_place_instances(rows, boards[0], row_pitch, margin, column_gap))
-    total = 1 + positions[-1][1]
-    boards.extend(new_board() for _ in range(total - 1))
+    positions = _place_instances(rows, _packing_board(foundation), row_pitch, margin, column_gap)
+    return assemble_placed(positions, inputs=inputs, outputs=outputs, foundation=foundation)
+
+
+def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3'):
+    """按 (元件, 平台序号, x, y) 固定位置拼贴，使相向端口共用同格短接。"""
+    positions = tuple(positions)
+    pages = {page for _, page, _, _ in positions}
+    total = len(pages)
+    if not positions or pages != set(range(total)):
+        raise ValueError('元件平台须从零连续编号')
+    if len(set(inputs)) != len(inputs):
+        raise ValueError('公开输入名重复')
+    boards = [_packing_board(foundation) for _ in range(total)]
     circuit, external, exports, locations = _expand(positions, inputs, outputs)
     ground = platform_ground(foundation)
     notches = [list(_open_notches(ground, board.ground)) for board in boards]
@@ -255,10 +265,15 @@ def assemble(rows, *, inputs, outputs, foundation='Foundation_3x3', row_pitch=0,
     interfaces = {'inputs': {}, 'outputs': {}}
     for instance, page, x, y in positions:
         cell, board = instance.cell, boards[page]
+        w, h = cell.size
+        if min(x, y) < 1 or x + w >= board.width or y + h >= board.height:
+            raise ValueError(f'元件 {instance.name} 越出平台内部接线区')
+        footprint = set(product(range(x, x + w), range(y, y + h), range(3)))
+        if not board.occupied.isdisjoint(footprint):
+            raise ValueError(f'元件 {instance.name} 的拼贴矩形重叠')
+        board.occupied.update(footprint)
         board.entries.extend(dict(e, X=e['X'] + x + board.origin_x, Y=e['Y'] + y + board.origin_y)
                              for e in cell.entries)
-        w, h = cell.size
-        board.occupied.update(product(range(x, x + w), range(y, y + h), range(3)))
         for name, (dx, dy, z, side) in cell.pads.items():
             vx, vy = DIRECTIONS[side]
             net = instance.inputs.get(name, f'{instance.name}.{name}')
@@ -352,6 +367,12 @@ def assemble(rows, *, inputs, outputs, foundation='Foundation_3x3', row_pitch=0,
     nodes = {n: (page, x + boards[page].origin_x, y + boards[page].origin_y, z)
              for n, (page, x, y, z) in locations.items()}
     document = {'V': 1137, 'BP': {'$type': 'Island', 'BinaryVersion': 1137, 'Entries': entries}}
-    report = dict(interfaces, nodes=nodes, cells={instance.name: (page, x, y, *instance.cell.size)
-                                                  for instance, page, x, y in positions})
+    report: dict = dict(interfaces, nodes=nodes, cells={
+        instance.name: (page, x, y, *instance.cell.size) for instance, page, x, y in positions
+    })
+    observe = {f'{instance.name}.{name}': (page, dict(X=x + dx + boards[page].origin_x,
+                                                     Y=y + dy + boards[page].origin_y, L=z))
+               for instance, page, x, y in positions for name, (dx, dy, z) in instance.cell.feedback.items()}
+    if observe:
+        report.update(observe=observe, feedback_cuts=tuple(observe))
     return Assembly(document, report, circuit, external, exports)

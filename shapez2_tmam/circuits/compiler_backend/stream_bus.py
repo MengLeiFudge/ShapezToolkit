@@ -41,7 +41,7 @@ class BusStencil:
     def via(self, x, y, level, turn):
         self.board.place('WireDefault1UpBackward', x, y, level, turn, height=2)
 
-    def finish(self, circuit, inputs, outputs):
+    def finish(self, circuit, inputs, outputs, *, feedback=None):
         entries = tuple(self.board.finish()['Entries'][0]['B']['Entries'])
         occupied = set()
         for entry in entries:
@@ -50,4 +50,4 @@ class BusStencil:
                                         for x, y, z in footprint):
                 raise ValueError(f'总线元件在 {entry["X"], entry["Y"], entry["L"]} 重叠或越界')
             occupied.update(footprint)
-        return Cell(circuit, self.size, entries, self.nodes, inputs, outputs, self.pads)
+        return Cell(circuit, self.size, entries, self.nodes, inputs, outputs, self.pads, feedback or {})

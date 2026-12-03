@@ -1,4 +1,4 @@
-"""在三个建筑层直排叶端 A/B 冻结寄存器。"""
+"""用五条跨层控制干线拼贴叶端 A/B 冻结寄存器。"""
 
 from ..circuit import Ref
 from .ported_leaf_snapshot import _bank_model
@@ -6,16 +6,12 @@ from .stream_bus import BusStencil
 from .stream_netlist import circuit_from_model
 
 
-# 控制名、门位、旋转位。东侧五条控制线共用到三个字段。
 _GATES = (('a_keep', 1, 2), ('a_load', 3, 2), ('copy', 7, 0), ('b_keep', 9, 0), ('push', 12, 0))
+_PITCH = 5
+_HEIGHT = 13
 
 
-def snapshot_register_cell():
-    """沿用生产锁存逻辑，三个字段各占一层，反馈全走本地硬线。"""
-    model = _bank_model(3, False)
-    source = circuit_from_model(model)
-    stencil = BusStencil((11, 13))
-    clock = {name: model.inputs[name] for name, _, _ in _GATES}
+def _drivers(model):
     drivers = {}
     for node, gate in model.gates.items():
         data, select = gate.inputs
@@ -25,59 +21,86 @@ def snapshot_register_cell():
         if key in drivers:
             raise ValueError('叶端锁存的驱动与固定模板不匹配')
         drivers[key] = node, model.nets[data]
+    return drivers
+
+
+def _field(stencil, name, x, z):
+    """每个字段的两条回授线留在同一层，数据口与控制干线分边。"""
+    a, b = ('a', name), ('b', name)
+
+    def trace(net, *points):
+        stencil.trace(net, *((x + dx, y, z) for dx, y in points))
+
+    def end(net, dx, y, side):
+        stencil.board.wire((x + dx, y, z), net, side)
+
+    trace(a, (0, 0), (0, 7))
+    trace(a, (0, 0), (3, 0), (3, 1))
+    end(a, 3, 1, 2)
+    for y in (1, 3, 7):
+        trace(a, (0, y), (1, y))
+        end(a, 1, y, 0)
+    stencil.pad(f'out_{name}', a, (x, 0, z), 3)
+
+    trace(b, (4, 3), (4, 12))
+    for y in (3, 7, 9, 12):
+        trace(b, (3, y), (4, y))
+        end(b, 3, y, 2)
+    trace(b, (4, 10), (1, 10), (1, 9))
+    end(b, 1, 9, 0)
+    trace(name, (0, 12), (1, 12))
+    end(name, 1, 12, 0)
+    stencil.pad(name, name, (x, 12, z), 1)
+
+
+def snapshot_register_cell(fields=15):
+    """按生产锁存模型编译满三层的字段阵，默认保留全部 15 个叶端字段。"""
+    if fields not in range(3, 28, 3):
+        raise ValueError('锁存阵需要 3 至 27 个字段，按三层整组排列')
+    model = _bank_model(fields, False)
+    source = circuit_from_model(model)
+    edge = _PITCH * (fields // 3)
+    stencil = BusStencil((edge + 4, _HEIGHT))
+    clock = {name: model.inputs[name] for name, _, _ in _GATES}
+    drivers = _drivers(model)
     recorded = set()
-    for z in range(3):
-        value, incoming = f'out_f{z}', f'f{z}'
-        bus_a = model.outputs[value]
+    for field in range(fields):
+        group, z = divmod(field, 3)
+        x = group * _PITCH
+        name = f'f{field}'
+        bus_a = model.outputs[f'out_{name}']
         _, bus_b = drivers[bus_a, clock['a_load']]
-        a, b = ('a', z), ('b', z)
-
-        def trace(net, *points):
-            stencil.trace(net, *((x, y, z) for x, y in points))
-
-        trace(a, (0, 0), (0, 7))
-        trace(a, (0, 0), (4, 0), (4, 1))
-        stencil.board.wire((4, 1, z), a, 2)
-        for y in (1, 3):
-            trace(a, (0, y), (2, y))
-            stencil.board.wire((2, y, z), a, 0)
-        trace(a, (0, 7), (2, 7))
-        stencil.board.wire((2, 7, z), a, 0)
-        stencil.pad(value, a, (0, 7, z), 2)
-        trace(b, (6, 3), (6, 12))
-        trace(b, (4, 3), (6, 3))
-        stencil.board.wire((4, 3, z), b, 2)
-        for y in (7, 9, 12):
-            trace(b, (4, y), (6, y))
-            stencil.board.wire((4, y, z), b, 2)
-        trace(b, (6, 10), (2, 10), (2, 9))
-        stencil.board.wire((2, 9, z), b, 0)
-        trace(incoming, (0, 12), (2, 12))
-        stencil.board.wire((2, 12, z), incoming, 0)
-        stencil.pad(incoming, incoming, (0, 12, z), 2)
-        for name, y, rotation in _GATES:
-            net = bus_a if name in ('a_keep', 'a_load') else bus_b
-            node, data_net = drivers[net, clock[name]]
-            expected = bus_a if name in ('a_keep', 'copy') else model.inputs[incoming] if name == 'push' else bus_b
-            if data_net != expected:
-                raise ValueError(f'叶端锁存的 {name} 输入与固定模板不匹配')
+        a_branch = {'a_keep': bus_a, 'a_load': bus_b}
+        b_branch = {'copy': bus_a, 'b_keep': bus_b, 'push': model.inputs[name]}
+        _field(stencil, name, x, z)
+        for control, y, rotation in _GATES:
+            branches = a_branch if control in a_branch else b_branch
+            net = bus_a if branches is a_branch else bus_b
+            node, data_net = drivers[net, clock[control]]
+            if data_net != branches[control]:
+                raise ValueError(f'叶端锁存的 {control} 输入与固定模板不匹配')
             recorded.add(node)
-            stencil.gate(source.circuit, source.nodes[node], (3, y, z), rotation)
+            stencil.gate(source.circuit, source.nodes[node], (x + 2, y, z), rotation)
             sign = 1 if rotation == 2 else -1
-            y_in = y + sign
-            trace(name, (3, y_in), (8, y_in))
-            stencil.board.wire((3, y_in, z), name, 3 if sign == 1 else 1)
-            if z < 2:
-                stencil.board.wire((8, y_in, z), name, 0)
-            if z > 0:
-                stencil.board.wire((8, y_in, z), name, 1)
-            if z == 2:
-                trace(name, (8, y_in), (10, y_in))
-                stencil.pad(name, name, (10, y_in, z), 0)
-    for _, y, rotation in _GATES:
+            stencil.board.wire((x + 2, y + sign, z), control, 3 if sign == 1 else 1)
+    for control, y, rotation in _GATES:
         row = y + (1 if rotation == 2 else -1)
-        stencil.via(9, row, 0, 0)
-        stencil.via(8, row+1, 1, 1)
+        for z in range(3):
+            stencil.trace(control, (2, row, z), (edge + 1, row, z))
+        for z in (0, 1):
+            stencil.board.wire((edge + 1, row, z), control, 0)
+        for z in (1, 2):
+            stencil.board.wire((edge + 1, row, z), control, 1)
+        stencil.via(edge + 2, row, 0, 0)
+        stencil.via(edge + 1, row + 1, 1, 1)
+        stencil.trace(control, (edge + 1, row, 2), (edge + 3, row, 2))
+        stencil.pad(control, control, (edge + 3, row, 2), 0)
     if recorded != model.gates.keys():
         raise ValueError('叶端锁存有未放置的门')
-    return stencil.finish(source.circuit, source.inputs, source.outputs)
+    feedback = {}
+    for field in range(fields):
+        group, level = divmod(field, 3)
+        x = group * _PITCH
+        feedback[f'a_f{field}'] = (x, 0, level)
+        feedback[f'b_f{field}'] = (x + 4, 3, level)
+    return stencil.finish(source.circuit, source.inputs, source.outputs, feedback=feedback)
