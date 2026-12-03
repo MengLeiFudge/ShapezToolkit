@@ -19,11 +19,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 MAX_TIMEOUT_SECONDS = 300
 DEFAULT_TIMEOUT_SECONDS = 300
 MAX_HISTORY_RECORDS = 200
+DEFAULT_JOB_CPU_CAP_PERCENT = 55
+MAX_SYSTEM_CPU_PERCENT = 90.0
+CPU_OVERLOAD_GRACE_SECONDS = 3.0
+DEFAULT_CHILD_THREADS = 2
 _STILL_ACTIVE = 259
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _PROCESS_TERMINATE = 0x0001
 _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+_JOB_OBJECT_CPU_RATE_CONTROL_INFORMATION = 15
 _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+_JOB_OBJECT_CPU_RATE_CONTROL_ENABLE = 0x1
+_JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP = 0x4
 _TH32CS_SNAPPROCESS = 0x2
 _PROCESS_COMMAND_LINE_INFORMATION = 60
 _FILETIME_EPOCH_DIFF = 11644473600.0
@@ -295,6 +302,12 @@ if sys.platform == 'win32':
             ('PeakJobMemoryUsed', ctypes.c_size_t),
         ]
 
+    class _JOBOBJECT_CPU_RATE_CONTROL_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ('ControlFlags', wintypes.DWORD),
+            ('CpuRate', wintypes.DWORD),
+        ]
+
     def _win32_apis():
         kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
         ntdll = ctypes.WinDLL('ntdll', use_last_error=True)
@@ -307,6 +320,12 @@ if sys.platform == 'win32':
         kernel32.GetProcessTimes.argtypes = [
             wintypes.HANDLE,
             ctypes.POINTER(_FILETIME),
+            ctypes.POINTER(_FILETIME),
+            ctypes.POINTER(_FILETIME),
+            ctypes.POINTER(_FILETIME),
+        ]
+        kernel32.GetSystemTimes.restype = wintypes.BOOL
+        kernel32.GetSystemTimes.argtypes = [
             ctypes.POINTER(_FILETIME),
             ctypes.POINTER(_FILETIME),
             ctypes.POINTER(_FILETIME),
@@ -739,7 +758,7 @@ def _spawn_dispatcher(paths: QueuePaths) -> None:
     )
 
 
-def _create_kill_on_close_job() -> int | None:
+def _create_kill_on_close_job(cpu_cap_percent: int = DEFAULT_JOB_CPU_CAP_PERCENT) -> int | None:
     if sys.platform != 'win32':
         return None
     kernel32, _ = _win32_apis()
@@ -756,7 +775,58 @@ def _create_kill_on_close_job() -> int | None:
     ):
         kernel32.CloseHandle(job)
         return None
+    cap = max(10, min(85, int(cpu_cap_percent)))
+    rate_info = _JOBOBJECT_CPU_RATE_CONTROL_INFORMATION()
+    rate_info.ControlFlags = _JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | _JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP
+    rate_info.CpuRate = cap * 100
+    # 某些受限环境若不支持 CPU 速率控制则静默降级，仍保留 90% 看门狗与线程限制
+    kernel32.SetInformationJobObject(
+        job,
+        _JOB_OBJECT_CPU_RATE_CONTROL_INFORMATION,
+        ctypes.byref(rate_info),
+        ctypes.sizeof(rate_info),
+    )
     return int(job)
+
+
+def _read_system_times() -> tuple[int, int] | None:
+    """返回 (idle_ticks, total_ticks)，用于计算全系统 CPU 占比。"""
+    if sys.platform != 'win32':
+        return None
+    kernel32, _ = _win32_apis()
+    idle = _FILETIME()
+    kernel = _FILETIME()
+    user = _FILETIME()
+    if not kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+        return None
+    idle_t = _filetime_to_int(idle)
+    total_t = _filetime_to_int(kernel) + _filetime_to_int(user)
+    return idle_t, total_t
+
+
+def _build_child_env() -> dict[str, str]:
+    """为高负载子进程注入线程数上限，防止单作业吃满整机 CPU 导致卡顿。"""
+    env = os.environ.copy()
+    cap_str = str(DEFAULT_CHILD_THREADS)
+    for key in (
+        'LEAN_NUM_THREADS',
+        'RAYON_NUM_THREADS',
+        'OMP_NUM_THREADS',
+        'MKL_NUM_THREADS',
+        'OPENBLAS_NUM_THREADS',
+        'NUMEXPR_NUM_THREADS',
+        'SHAPEZ_WORKERS',
+    ):
+        raw = env.get(key)
+        if raw is None:
+            env[key] = cap_str
+        else:
+            try:
+                if int(raw) > DEFAULT_CHILD_THREADS:
+                    env[key] = cap_str
+            except ValueError:
+                env[key] = cap_str
+    return env
 
 
 def _close_job(job: int | None) -> None:
@@ -829,10 +899,12 @@ def _execute_ticket(paths: QueuePaths, ticket: dict[str, Any], mirror_stdout: bo
                 sys.stderr.write(header)
                 sys.stderr.flush()
 
+            child_env = _build_child_env()
             if mirror_stdout:
                 proc = subprocess.Popen(
                     cmd,
                     cwd=cwd,
+                    env=child_env,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     creationflags=creationflags,
@@ -841,6 +913,7 @@ def _execute_ticket(paths: QueuePaths, ticket: dict[str, Any], mirror_stdout: bo
                 proc = subprocess.Popen(
                     cmd,
                     cwd=cwd,
+                    env=child_env,
                     stdin=subprocess.DEVNULL,
                     stdout=log_handle,
                     stderr=subprocess.STDOUT,
@@ -872,6 +945,8 @@ def _execute_ticket(paths: QueuePaths, ticket: dict[str, Any], mirror_stdout: bo
                 reader_thread.start()
 
             deadline = started + timeout
+            prev_sys_times = _read_system_times()
+            overload_since: float | None = None
             while True:
                 ret = proc.poll()
                 if ret is not None:
@@ -890,7 +965,8 @@ def _execute_ticket(paths: QueuePaths, ticket: dict[str, Any], mirror_stdout: bo
                     state = 'cancelled'
                     exit_code = 130
                     break
-                if time.monotonic() >= deadline:
+                now_mono = time.monotonic()
+                if now_mono >= deadline:
                     note = f'超过硬超时上限 {timeout}s，已强制终止整个进程树'
                     msg = f'\n[heavy-queue] TIMEOUT #{seq:06d} {job_id}: {note}\n'
                     log_handle.write(msg)
@@ -902,6 +978,33 @@ def _execute_ticket(paths: QueuePaths, ticket: dict[str, Any], mirror_stdout: bo
                     state = 'timed_out'
                     exit_code = 124
                     break
+                cur_sys_times = _read_system_times()
+                if prev_sys_times is not None and cur_sys_times is not None:
+                    d_idle = cur_sys_times[0] - prev_sys_times[0]
+                    d_total = cur_sys_times[1] - prev_sys_times[1]
+                    if d_total > 0:
+                        cpu_pct = 100.0 * (1.0 - max(0, d_idle) / d_total)
+                        if cpu_pct >= MAX_SYSTEM_CPU_PERCENT:
+                            if overload_since is None:
+                                overload_since = now_mono
+                            elif now_mono - overload_since >= CPU_OVERLOAD_GRACE_SECONDS:
+                                note = (
+                                    f'系统 CPU 持续 ≥{MAX_SYSTEM_CPU_PERCENT:.0f}% 超过 '
+                                    f'{CPU_OVERLOAD_GRACE_SECONDS:.0f}s（当前 {cpu_pct:.1f}%），已强制终止整个进程树'
+                                )
+                                msg = f'\n[heavy-queue] CPU_OVERLOAD #{seq:06d} {job_id}: {note}\n'
+                                log_handle.write(msg)
+                                log_handle.flush()
+                                if mirror_stdout:
+                                    sys.stderr.write(msg)
+                                    sys.stderr.flush()
+                                _terminate_job(job, proc)
+                                state = 'cpu_overload'
+                                exit_code = 125
+                                break
+                        else:
+                            overload_since = None
+                prev_sys_times = cur_sys_times
                 time.sleep(0.25)
 
             try:
