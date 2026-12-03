@@ -16,6 +16,7 @@ from .spec_r3_half_words import half_word_tiles
 from .spec_r3_hybrid import PORTS as HYBRID_INPUTS, hybrid_corner_cell, hybrid_merge_cell
 from .spec_r3_hybrid_loop import hybrid_tiles
 from .spec_r3_pla import pair_cell
+from .spec_r3_prefix import HEIGHTS, retained_tiles
 from .spec_r3_rom import merge_source_payload, source_layout
 from .spec_r3_sample import sample_layout
 from .spec_r3_scan_commit import scan_commit_cell
@@ -24,6 +25,7 @@ from .spec_r3_scan_schedule import _HYBRID_STOP, _STOP, schedule_tiles
 from .spec_r3_target import target_row_tiles
 from .stream_bus import BusStencil
 from .stream_bus_register import snapshot_register_cell
+from .stream_bus_select import slot_select_cell
 from .stream_dense_cells import lookup_cell
 from .stream_pack import Instance, assemble_placed, compile_cell, turn_cell
 
@@ -74,12 +76,14 @@ _GRID_POSITIONS = {
 }
 
 
-def _grid_positions(positions, address: str, column_a: str):
+def _grid_positions(positions, address: str, column_a: str, *, with_retained_row=False):
     """把保晶判据放到采样板北边，原色组合核留在采样板南边。"""
     lanes = {name: (i, i) for i, name in enumerate(('address', 'copy', 'push'))}
     signals: dict[str, str] = dict(zip(lanes, (address, 'commit.copy', 'commit.push'), strict=True))
     relay = Instance('hybrid_control', _seam_bus(lanes, southbound=lanes), signals)
     hybrid_control = {net: f'hybrid_control.{name}_out' for name, net in signals.items()}
+    if with_retained_row:
+        hybrid_control.update(hybrid_target='hybrid_order_row.value', hybrid_prefix='prefix_projection.value')
     live = Instance('live_column', _seam_bus({'support': (0, 1)}), {'support': column_a})
     half = half_word_tiles('bank.out_f3', 'bank.out_f0', 'bank.out_f1', 'live_column.support_out', page=4)
     records = ((None, 1), *((s, min(s + 1, _HYBRID_STOP)) for s in range(1, _HYBRID_STOP + 1)))
@@ -102,6 +106,11 @@ def _grid_positions(positions, address: str, column_a: str):
     tiles.extend((Instance(tile.name, turn_cell(tile.cell), tile.inputs), page,
                   74 - x - tile.cell.size[0], 34 - y - tile.cell.size[1])
                  for tile, page, x, y in half)
+    if with_retained_row:
+        row = Instance('hybrid_order_row', slot_select_cell(range(1, 6), north=True),
+                       {'address': 'hybrid_level'} | {f'slot{i}': f'order.out_f{i}' for i in range(5)})
+        tiles.append((row, 3, 18, 2))
+        tiles.extend(retained_tiles(HEIGHTS, 'hybrid_level', page=3, x=24, y=18))
     return (*tiles, (relay, 0, 29, 27), (live, 1, 70, 23))
 
 
@@ -135,8 +144,10 @@ def _field_select():
     return compile_cell(circuit, inputs, {'value': value}, size=(7, 7))
 
 
-def build(*, with_hybrid_merge=False, with_order_bank=False, with_target=False, with_hybrid_loop=False):
+def build(*, with_hybrid_merge=False, with_order_bank=False, with_target=False, with_hybrid_loop=False,
+          with_retained_row=False):
     """让列词与另一列采样从寄存板回接组合核。"""
+    with_hybrid_loop |= with_retained_row
     with_target |= with_hybrid_loop
     with_hybrid_merge |= with_hybrid_loop
     with_order_bank |= with_target
@@ -251,7 +262,7 @@ def build(*, with_hybrid_merge=False, with_order_bank=False, with_target=False, 
             merge = Instance('hybrid_merge', hybrid_merge_cell(compact=True),
                              {'previous': 'hybrid_bank.out_f0', 'corner': 'hybrid_diff.hybrid_corner'})
             order = (*order, *hybrid_tiles(address), (corner, 0, 1, 8), (merge, 0, 9, 8))
-            inputs += HYBRID_INPUTS
+            inputs += (*HEIGHTS, 'hybrid_level') if with_retained_row else HYBRID_INPUTS
             outputs['hybrid_result'] = 'hybrid_bank.out_f0'
         positions = (*order,
                      *word_bus, (phases[0], 0, *phase_a_position), (phases[1], 0, *phase_b_position),
@@ -280,10 +291,12 @@ def build(*, with_hybrid_merge=False, with_order_bank=False, with_target=False, 
         route_first = (*words_first, *decoded_rows.values(),
                        *(name for name in route_first if name not in words_first), 'target')
     if with_hybrid_loop:
-        positions = _grid_positions(positions, address, source_outputs['column_a'])
+        positions = _grid_positions(positions, address, source_outputs['column_a'], with_retained_row=with_retained_row)
         public_sides.update(dict.fromkeys((*_GUARD_WORDS, 'step', 'run', 'half_a'), 'E'))
         public_sides.update(dict.fromkeys(_PHASE_INPUTS, 'N'), armed='W', capture_order='N',
                             hybrid_result='W', target='W')
+        if with_retained_row:
+            public_sides.update(dict.fromkeys((*HEIGHTS, 'hybrid_level'), 'S'))
         contacts = tuple((f'{tile.name}.{pin}', page) for tile, page, _, _ in positions
                          if tile.name.startswith('half_contact') for pin in tile.cell.outputs)
         grid_first = (('step', 1), ('run', 1), ('word3', 2), ('bank.out_f3', 1), (address, 1),
@@ -293,7 +306,11 @@ def build(*, with_hybrid_merge=False, with_order_bank=False, with_target=False, 
                       'peel2.row', 'phase_a.load', 'hybrid_acc.value', 'p2', 'p0', 'p1', 'armed', 'phase_b.keep',
                       'hybrid_bank.out_f0', *(net for net, _ in contacts), *decoded_rows.values(), 'phase_a.keep',
                       'hybrid_bank.out_f1', 'hybrid_bank.out_f2')
-        route_first = tuple(dict.fromkeys((*contacts, *grid_first, *loop_first, *route_first)))
+        projection_first = ()
+        if with_retained_row:
+            projection_first = (*(f'prefix_mask.mask{q}' for q in range(4)), 'hybrid_level',
+                                'prefix_projection.value', 'hybrid_order_row.value')
+        route_first = tuple(dict.fromkeys((*contacts, *grid_first, *projection_first, *loop_first, *route_first)))
     assembly = assemble_placed(positions, inputs=inputs, outputs=outputs, foundation=foundation, backfill=True,
                                defer=defer, seam_axis='Y',
                                grid=_GRID if with_hybrid_loop else None,
@@ -317,13 +334,15 @@ def build(*, with_hybrid_merge=False, with_order_bank=False, with_target=False, 
     return assembly
 
 
-def export(output: Path, *, with_hybrid_merge=False, with_order_bank=False, with_target=False, with_hybrid_loop=False):
+def export(output: Path, *, with_hybrid_merge=False, with_order_bank=False, with_target=False, with_hybrid_loop=False,
+           with_retained_row=False):
     start = perf_counter()
+    with_hybrid_loop |= with_retained_row
     with_target |= with_hybrid_loop
     with_hybrid_merge |= with_hybrid_loop
     with_order_bank |= with_target
     assembly = build(with_hybrid_merge=with_hybrid_merge, with_order_bank=with_order_bank, with_target=with_target,
-                     with_hybrid_loop=with_hybrid_loop)
+                     with_hybrid_loop=with_hybrid_loop, with_retained_row=with_retained_row)
     report = assembly.report | {'component': 'tmam-4q5l-r3-scan-path', 'components': {'sample': [0], 'source': [1]},
                                 'corridor_boards': [], 'channels': {'receivers': {}, 'transmitters': {}},
                                 'global_radio_endpoints': 0}
@@ -377,6 +396,13 @@ def export(output: Path, *, with_hybrid_merge=False, with_order_bank=False, with
             'hybrid_prefix': '同朝向、保留目标全部晶体的原色单层子集',
             'hybrid_result': f'scan_step={_HYBRID_STOP} 后读取四角差分，已转回原朝向',
         }
+    if with_retained_row:
+        report['component'] += '-retained-row'
+        report['hybrid_protocol'] = {
+            'hybrid_level': '1..5 选定冻结订单的一层，与 h0..3 一起在步 24 保持稳定',
+            'h0..3': '四角已保留前缀高度，范围 0..5',
+            'hybrid_result': f'步 {_HYBRID_STOP} 后读取目标行中未保留的单层上料',
+        }
     encoded = encode_document(assembly.document)
     sheet = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
     build_seconds = perf_counter() - start
@@ -401,11 +427,13 @@ def main():
     parser.add_argument('--with-order-bank', action='store_true', help='加入由扫描游标读取的五行与双半形寄存板')
     parser.add_argument('--from-target', action='store_true', help='从原始目标解包五个固定原层并接入寄存阵')
     parser.add_argument('--with-hybrid-loop', action='store_true', help='用同一游标与寄存阵自动提交四角差分')
+    parser.add_argument('--with-retained-row', action='store_true', help='从订单寄存阵和前缀高度生成 Hybrid')
     args = parser.parse_args()
     if args.output.suffix != '.spz2bp':
         parser.error('输出须使用 .spz2bp 后缀')
     result = export(args.output, with_hybrid_merge=args.with_hybrid_merge, with_order_bank=args.with_order_bank,
-                    with_target=args.from_target, with_hybrid_loop=args.with_hybrid_loop)
+                    with_target=args.from_target, with_hybrid_loop=args.with_hybrid_loop,
+                    with_retained_row=args.with_retained_row)
     print(json.dumps({key: result[key] for key in ('compact_pass', 'violations', 'equivalence')}, ensure_ascii=False))
 
 
