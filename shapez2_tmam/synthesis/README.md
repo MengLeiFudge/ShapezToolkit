@@ -79,6 +79,10 @@ if result.recipe is not None:
 
 四、六象限五层都存在[恰需两次尾针的目标](../docs/proofs/07-reductions.md#s07-14-five)。两套完整模式只在第 4 层含保留晶体时搜索两次尾针。
 
+四象限五层的 [AC/BC 原型](specialized4.py) 可用 `solve(target)` 直接取得两个 `swapOnly` 半形及操作段。每段包含可选结晶和逐层 `hybrid` 上料，相邻段之间执行一次顶针。`result.plan.replay()` 用 `Rules(4, 5)` 返回复演结果。外层候选预算 `limit` 耗尽时返回 `pending`。
+
+用 `python -m shapez2_tmam.synthesis.specialized4_audit --output .codex/tmp/tmam-4q5l-spec/audit.json` 核对代表订单。附加 `--patterns` 可提取局部顶针来源词。零依赖 [Rust 普查工具](_specialized_zero_scan.rs) 按最小列的秩切分 `C4` 旋转轨道，统计列 A 剪枝后的原样交换与零尾针闭包。可用 `--rust` 指定该工具并执行 Python 差分。零尾针残余仍包含需要尾针的图形和不可制作图形。
+
 `pin_families`、`cut_families`是独立的惰性物理逆像接口。候选能产生目标，不等于候选本身可制作；使用者须给实际族成员补制造证明。
 
 `stack_reduction.stack_successors(rules, lower, known)`面向普通格统一为Cu的结构目录：[K_add](../docs/proofs/04-stacking.md#s04-02)下料只生成连续普通块及单针，并用列顶公式计算结果；未通过时再检查一次结算结果：若它进入K_add，只生成纯C上料触发这次结算，后续由安全基础块链覆盖；其余下料仍遍历known旧快照中的真实上料。该[结算后约化](../docs/proofs/04-stacking.md#s04-04)也覆盖六象限不稳定V。六象限基础块分支至多37项，范围包含K及等列顶非K半形H，替换保持最终闭包。`support.in_addition_class`用两圈危险高度扫描和跨潜在组支撑边的反向传播实现判据，不计算强连通分量。六象限五层的完备堆叠约化见[五层合成导览](../docs/6q5l.md)。
