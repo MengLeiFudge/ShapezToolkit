@@ -59,15 +59,6 @@ import TMAM.SixFiveCandidateEquiv
 import TMAM.SixFiveCandidateCard
 import TMAM.SixFiveCandidateExact
 import TMAM.SixFiveHalfDecider
-import TMAM.SixFiveHalfBridge
-import TMAM.SixFiveCertPilot
-import TMAM.SixFiveFactorAppend
-import TMAM.SixFiveFactorRelease
-import TMAM.SixFiveFactorMore
-import TMAM.SixFiveBatchAppend
-import TMAM.SixFiveBatchRelease
-import TMAM.SixFiveProjComplete
-import TMAM.SixFiveProjTight
 import TMAM.GeneralClosure
 import TMAM.GeneralFiveCutStable
 import TMAM.GeneralFiveCutClose

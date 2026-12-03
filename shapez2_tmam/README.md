@@ -1,67 +1,82 @@
-# 二代 TMAM：理论、合成与原生电路
+English | [简体中文](README.zh-CN.md)
 
-[八篇双语论文](docs/papers/README.md#双语论文)依次讨论物理与稳定性、四象限、六象限四层、六象限五层、任意宽高合成、级联、重排与容量下界。配套的[论文源码](docs/theory/README.md)按篇链接到[九卷参考证明](docs/proofs/README.md)。
+# Shapez 2 TMAM: Theory, Verification, Synthesis & Blueprints
 
-## 按范围阅读
+This package develops a complete **theory-first** pipeline for Shapez 2 True Make Anything Machines (TMAM), spanning mathematical foundations, multi-tool verification, Python synthesis algorithms, and native in-game circuit/factory blueprint generation.
 
-| 范围 | 入口 | 已有结果与边界 |
+## Four-Stage Pipeline
+
+```text
+[1. Theory]        docs/theory/{en,zh}/ + docs/papers/{en,zh}/ + docs/proofs/
+                   7 bilingual papers (physics, 4q, 6q4l, 6q5l, general n×H, wide frontiers, cascades & bounds)
+                         │
+                         ▼
+[2. Verification]  Python / Rust (synthesis/*_audit.py, _*.rs)  ← exhaustive finite tables & counterexample search
+                   Lean 4        (formal/)                      ← pure-symbolic core theorems (zero Mathlib, 1,299 audited theorems)
+                         │
+                         ▼
+[3. Algorithms]    synthesis/    (Python standard library)      ← physics rules, Solver4/Solver6, recipe & instruction export
+                         │
+                         ▼
+[4. Blueprints]    circuits/      (algorithm → native wire netlists → 3×3 platform & factory assembly)
+                   blueprint_web/ (SHAPEZ2 v1–v5 codec, version migration & web viewer)
+                   blueprints/    (game-importable .spz2bp catalogs & acceptance suites)
+```
+
+> **Verification principle**: Theory is the core. Code (Python, Rust, Lean 4) exists to ensure the theory is airtight — we use whichever tool is fastest and most effective for each claim (Python/Rust for finite enumerations and counterexample search; Lean 4 for tricky symbolic theorems and subtle boundary conditions).
+
+## Directory Layout
+
+### Core Four-Stage Directories
+
+| Stage | Directory | Role |
 |---|---|---|
-| 4 象限 4 层 | [4q4l](docs/4q4l.md) | 局部半形判据，无目录 Python 逆推 |
-| 4 象限 5 层 | [4q5l](docs/4q5l.md) | 完整有限合成与四帧电路，实机尚待验收 |
-| 6 象限 4 层 | [6q4l](docs/6q4l.md) | 三列半形局部判据，无目录 Python 逆推 |
-| 6 象限 5 层 | [6q5l](docs/6q5l.md) | 互锁骨架分类、全部堆叠约化、半形目录与两次尾针上界 |
-| 任意象限、共同高度 | [general](docs/general.md) | 奇偶宽度的物理分界、联合闭包、重复下落与工序下界 |
+| 1. Theory | [docs/](docs/README.md) | 7 bilingual papers ([English](docs/papers/en/) / [Chinese](docs/papers/zh/)), scope guides (`4q4l`–`general`), and full reference proof volumes |
+| 2. Verification | [formal/](formal/README.md) | Zero-Mathlib Lean 4.34.0 formalization of core symbolic theorems across Papers I–V & VII (only `{propext, Classical.choice, Quot.sound}`) |
+| 3. Algorithms | [synthesis/](synthesis/README.md) | Parameterized physics (`Rules`), constructive builders, `Solver4`/`Solver6`, recipe export, and Rust/Python audit tools |
+| 4. Blueprints | [circuits/](circuits/README.md) | Native Shapez 2 wire-gate netlist compiler, 3×3 platform packing, clocked control, and physical factory assembly |
+| 4. Blueprints | [blueprint_web/](blueprint_web/README.md) | Shapez 2 blueprint wrapper v1–v5 codec, version upgrade rules, and single-file web viewer |
+| 4. Blueprints | [blueprints/](blueprints/README.md) | Game-importable `SHAPEZ2-4` blueprint catalogs (trains, feeds, physical lines, circuits, acceptance) |
 
-目录名中 `q` 表示象限数，`l` 表示全过程的层数上限。基础输入为任意无晶体单层；每个定理还须满足对应参考卷的操作前提。理论覆盖、实用复杂度和具体存档验收分别记录。
+### Reference Models & Generated Snapshots
 
-## 目录结构
+| Directory | Role |
+|---|---|
+| [mari/](mari/README.md) | Reverse-engineered 51-wire combinational model of Mari's external 4q5l TMAM controller (including incompleteness counterexample) |
+| [examples/](examples/README.md) | Representative target recipes (`.md` / `.json`) and `18q17l` cascade step diagrams |
+| [reports/](reports/README.md) | Static gate-count and critical-path reports for compiled 4q control netlists |
+| `data/` | Local git-ignored reference archive (retains only `Mari的TMAM.zip` needed by `mari/`) |
 
-| 目录 | 定位 | 内容 |
+## Reading by Scope
+
+| Scope | Guide | Summary |
 |---|---|---|
-| [synthesis/](synthesis/README.md) | 代码包 | 通用偶数象限物理模型、角与脚手架构造、有界逆推与制造证书导出 |
-| [circuits/](circuits/README.md) | 代码包 | 原生二代信号门网表、3×3 大平台装箱、时序控制、实体工道和单节货运站场的蓝图编译器 |
-| [mari/](mari/README.md) | 代码包 | Mari 主控接线提取、组合方程与六候选求值模型 |
-| [blueprint_web/](blueprint_web/README.md) | 代码包 | 二代蓝图封装 1..5 编解码、版本升级与后续单文件网页工具的规则库 |
-| [docs/](docs/README.md) | 理论与证明 | 五种范围导览、八篇论文及 Markdown 源码、九卷完整证明与来源映射、配图 |
-| [blueprints/](blueprints/README.md) | 导出产物 | 游戏 `SHAPEZ2-4` 蓝图册，按电路、实体、配料、通用火车分册，电路附频道与时序说明 |
-| [examples/](examples/README.md) | 导出产物 | 代表图形与特殊机制的逐步文字配方（`.md`）、`json/`（机器可读步骤与六槽指令）及 `18q17l-cascade/` 分页图 |
-| [reports/](reports/README.md) | 导出产物 | 完整四象限控制电路的静态元件规模与关键路径报告 |
-| `data/` | 本机资料 | 群文件原件、清单与本地提取文本（Git 忽略，保留归档层级） |
+| `4q4l` | [docs/4q4l.md](docs/4q4l.md) | Local half-shape criterion, catalog-free Python backward solver, tight 1-pin bound |
+| `4q5l` | [docs/4q5l.md](docs/4q5l.md) | Complete finite synthesis, tight 2-pin bound, and 4-frame native circuit compiler |
+| `6q4l` | [docs/6q4l.md](docs/6q4l.md) | 3-column local half-shape criterion, arbitrary-span strips, tight 1-pin bound |
+| `6q5l` | [docs/6q5l.md](docs/6q5l.md) | 192 suspended skeletons, unstable cut/swap classification, 69,744 half catalog, tight 2-pin bound |
+| `general` | [docs/general.md](docs/general.md) | Arbitrary even/odd $n \times H$ phase boundaries, zero-pin elimination, exact feed decomposition, cascades & $4m$ bounds |
 
-## 常用入口
+## Common Commands
 
-在仓库根目录可通过 `main.py` 统一调用：
+Run from the repository root:
 
 ```bash
-# 通用合成器输出制造步骤或六槽指令
+# Synthesize a shape and emit step-by-step recipes or 6-slot instructions
 python main.py tmam2 synth "CuCu----:Cu------" --quadrants 4
 python main.py tmam2 synth --complete --production --instructions -- "CuCu----:Cu------"
 
-# 查看或重新编译原生电路蓝图及网表报告
+# List or compile native circuit blueprints and static netlist reports
 python main.py tmam2 blueprint --list
 python main.py tmam2 blueprint --reports
 
-# 解析、升级与批量核对二代蓝图
-python main.py tmam2 web --decode 蓝图.spz2bp
-python main.py tmam2 web --verify .codex/sources/blueprints
+# Decode, upgrade, or verify Shapez 2 blueprints
+python main.py tmam2 web --decode blueprint.spz2bp
 
-# Mari 六候选主控模型求值
+# Evaluate Mari's external 6-candidate controller model
 python main.py tmam2 mari CuCuCuCu
 
-# 重新编译中文论文（依赖通过 pip install -e ".[docs]" 安装）
+# Rebuild English or Chinese theory PDFs (requires pip install -e ".[docs]")
+python main.py tmam2 paper --all --lang en
 python main.py tmam2 paper --all --lang zh
 ```
-
-* [Python 合成入口](synthesis/README.md)：输出制造证书；局部构造失败与不可制作分开。
-* [原生电路编译器](circuits/README.md)与[蓝图连接说明](blueprints/README.md)：时序复用、寄存器、搜索和成功路径回放。
-* [代表图形及完整配方](examples/README.md)：目标短代码、逐步中间产物、输入次序及物品槽。
-* [静态元件报告](reports/README.md)：建筑数量与关键路径；平台数、元件数和求解时间不混用。
-* [Mari 主控模型](mari/README.md)：51 路指令及六候选逻辑；默认配置不全覆盖的证明见[参考卷 09](docs/proofs/09-sources.md#s09-03)。
-
-## 本机原始资料
-
-`data/group_files/` 保存 QQ 群 `1163635014` 的 `s2-全图形自动化（TMAM）` 文件夹原件。同名条目放在 `duplicates/`，保留原名。阅读顺序见 `data/reading-index.md`；`data/manifest.json` 记录路径、字节数、SHA-256 和下载状态，`data/listing.json` 是当时的目录快照。
-
-原件、清单和提取文本只留本机，不进入 Git。新克隆缺少这些资料时，须明确说明来源缺失。`Mari的TMAM.zip` 的文件清单与核对范围见[参考卷 09](docs/proofs/09-sources.md#s09-01)。
-
-下载通过 QQBot 本机接口：先查询 `GET /admin/api/artifacts/group-files`，再以当次文件 ID 调用 `POST /admin/api/artifacts/group-file-download`，取得 QQ 原生下载路径后复制到资料目录。接口合同见 QQBot 的 `astrbot_plugin_local_artifact_api/README.md`。
