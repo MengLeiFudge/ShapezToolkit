@@ -9,7 +9,7 @@ from .stream_pack import Instance
 
 
 @cache
-def bounded_peel_cell(height):
+def bounded_peel_cell(height, *, row_on_l2=False):
     """输入高度至多为 height。该原层为空时保持原图，供下一层读取。"""
     if not 2 <= height <= 5:
         raise ValueError('解包切片的高度须为 2 至 5')
@@ -58,8 +58,15 @@ def bounded_peel_cell(height):
     board.wire((4, 3, 0), top, north)
     row = gate('LogicGateIf', (4, 2, 0), north, top, witness)
     board.wire((4, 1, 0), row, south)
-    stencil.trace(row, (4, 1, 0), (4, 0, 0))
-    stencil.pad('row', row, (4, 0, 0), north)
+    if row_on_l2:
+        board.wire((4, 1, 0), row, north)
+        board.place('WireDefault2UpLeft', 4, 0, 0, north, height=3)
+        board.wire((3, 0, 2), row, east)
+        stencil.trace(row, (3, 0, 2), (0, 0, 2))
+        stencil.pad('row', row, (0, 0, 2), west)
+    else:
+        stencil.trace(row, (4, 1, 0), (4, 0, 0))
+        stencil.pad('row', row, (4, 0, 0), north)
     board.wire((3, 4, 0), peeled, west)
     stencil.trace(peeled, (3, 4, 0), (5, 4, 0))
     board.wire((5, 4, 0), peeled, east)
@@ -76,14 +83,16 @@ def bounded_peel_cell(height):
     return stencil.finish(circuit, inputs, {'row': row, 'remaining': remaining})
 
 
-def target_row_tiles():
+def target_row_tiles(*, beside_bank=False):
     """五层自顶向下解包，底层直接取最后一份原图余量。"""
-    positions = ((31, 1), (42, 1), (51, 1), (31, 11))
+    positions = ((39, 24), (48, 24), (47, 14), (56, 14)) if beside_bank else (
+        (31, 1), (42, 1), (51, 1), (31, 11))
     tiles = []
     target = 'target'
     for height, (x, y) in zip(range(5, 1, -1), positions, strict=True):
         name = f'peel{height - 1}'
-        tiles.append((Instance(name, bounded_peel_cell(height), {'target': target}), 0, x, y))
+        cell = bounded_peel_cell(height, row_on_l2=beside_bank and height == 3)
+        tiles.append((Instance(name, cell, {'target': target}), 0, x, y))
         target = f'{name}.remaining'
     rows = {'row0': target} | {f'row{z}': f'peel{z}.row' for z in range(1, 5)}
     return tuple(tiles), rows
