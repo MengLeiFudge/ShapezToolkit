@@ -43,6 +43,7 @@ $env:PYTHONUTF8 = '1'
 | [SixFourSolver](TMAM/SixFourSolver.lean) | 一针见证、深度预算与零尾针排除。逆推沿三条切向检验起点，并按列筛选堆叠和顶针前驱。 |
 | [SixFourRoots](TMAM/SixFourRoots.lean) | 根检查的旋转不变性与完备性、全地面来源的零针改写。统一一针界与逆推完备性归约到含顶层晶体的两针尾部。 |
 | [SixFourTwoLow](TMAM/SixFourTwoLow.lean) | 两针尾部的低删晶分类。两针各删低晶时，从首针结算截取带晚删触发塔的可制造根，再重放第二针。 |
+| [SixFourPinBound](TMAM/SixFourPinBound.lean) | 首针无低删晶时的一针重放。预抬升沿原根的接缝保持两半接地，并为删晶首针提供触发塔与地面到达引理。 |
 | [Audit](TMAM/Audit.lean) | 已有定理的独立公理检查入口 |
 
 L1a 已完成。理论 I 的无晶制造充要条件为 `crystal_free_spatialMake_iff`，适用于任意 $n,H\ge1$ 的无晶图形，右侧要求稳定且非空。`tight_constructible` 独立构造紧实带标签图形，`make_iff_spatialMake` 据此推出任意合法标签目标的可制造性等价。
@@ -137,6 +138,6 @@ everain 的 `8q8l` 目标稳定可制造，但每棵合法制造树都有某个�
 | L2e-2a（完成） | [02-13](../docs/proofs/02-four-quadrants.md#s02-13) 的 `HalfCB` 约化消去移动晶体并整理尾针。在保晶前像中，同一静止组下方的 `NN` 双格解释全部条件 E 失败，逆提升恢复双列 B。`spatialF_liftOrdinaryPair_of_empty_band` 也覆盖尚未结算的前态，接通 [02-12](../docs/proofs/02-four-quadrants.md#s02-12) 的同轴保留分支。两种切向的闭包给出 `four_half_make_iff_arb`、标签提升和左右普通支柱的 $S = B$。 |
 | L2e-2b（完成） | [02-14](../docs/proofs/02-four-quadrants.md#s02-14) 的半形判定在稳定的保晶尾部扩展下不变。`zeroPin_iff_minimalStart_arb` 给出任意高度的零尾针最小前缀充要条件。`solveFourArb_iff_spatialMake` 验证枚举前缀与有界前驱逆推的可靠性和完备性，并给出空间与标签制造性的 `Decidable`。 |
 | L2（完成） | 理论 II 的四、五层紧确尾针界，以及任意正高度四象限的半形判据、强制保晶前缀与制造性判定。推论 3.3 形式化为 $\mathcal{C}(4,H) = \mathcal{R}(4,H)$ 对应的求解等价。 |
-| L3a（进行中） | [理论 III](../docs/theory/zh/03-six-quadrants-4l.md) 的引理 1.1、引理 2.1、定理 2.1 与 §4 均已形式化。[FourLayerClosure](TMAM/FourLayerClosure.lean) 证明任意宽度的四层支撑闭包。[SixFourStripIff](TMAM/SixFourStripIff.lean) 给出任意正跨度的修正四分支判据和带标签版本，`fixed_window_inadequate` 给出任意跨度的固定窗口反例。[SixFourRoots](TMAM/SixFourRoots.lean) 完成根检查与全地面晶体来源的零针改写。[SixFourTwoLow](TMAM/SixFourTwoLow.lean) 完成双低删晶情形 D2 的一针重放。定理 3.1 的统一一针界和定理 3.2 的求解等价仅余 `SixFourOneSlotReduce`，即至少一个槽位无低删晶时的预抬升归约 D1。 |
+| L3a（进行中） | [理论 III](../docs/theory/zh/03-six-quadrants-4l.md) 的引理 1.1、引理 2.1、定理 2.1 与 §4 均已形式化。[FourLayerClosure](TMAM/FourLayerClosure.lean) 证明任意宽度的四层支撑闭包。[SixFourStripIff](TMAM/SixFourStripIff.lean) 给出任意正跨度的修正四分支判据和带标签版本，`fixed_window_inadequate` 给出任意跨度的固定窗口反例。[SixFourRoots](TMAM/SixFourRoots.lean) 完成根检查与全地面晶体来源的零针改写。两针都删低晶的情形 D2 和首针无低删晶的情形 D1a 均已完成。定理 3.1 的统一一针界与定理 3.2 的求解等价仅余 D1b，即首针删低晶、第二针无低删晶时的预抬升落位与重放。 |
 | L3 | 第 III、IV 篇 `6q4l`、`6q5l`。以三列释放、稳定与失稳两类起点及紧确尾针界为接口。 |
 | L4 | 第 V–VII 篇的任意象限与任意高度结果。包括单象限、奇数 $n=2k+1$ 不等分、精确上料商、半切及联合闭包，保留宽图失稳前驱。 |

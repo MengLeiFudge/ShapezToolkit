@@ -25,3 +25,4 @@ import TMAM.SixFourStripIff
 import TMAM.SixFourSolver
 import TMAM.SixFourRoots
 import TMAM.SixFourTwoLow
+import TMAM.SixFourPinBound

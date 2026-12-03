@@ -958,3 +958,13 @@ end TMAM
 #print axioms TMAM.sixFour_twoTrace_double_slot_root
 #print axioms TMAM.sixFour_twoTrace_reduce_double_slot
 #print axioms TMAM.sixFourTwoReduce_of_oneSlot
+#print axioms TMAM.sixFour_prelift_root
+#print axioms TMAM.sixFour_prelift_first_stage
+#print axioms TMAM.sixFour_tail_low_support_closed
+#print axioms TMAM.sixFour_pin_low_arrivals
+#print axioms TMAM.sixFour_pin_keep_bridges
+#print axioms TMAM.sixFour_skip_clean_first
+#print axioms TMAM.sixFour_skip_clean_second_of_checked_prefix
+#print axioms TMAM.sixFour_first_pin_ground_arrival
+#print axioms TMAM.sixFour_prelift_preserves_deletions
+#print axioms TMAM.sixFour_finish_clean_second_replay
