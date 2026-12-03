@@ -19,6 +19,7 @@ from .spec_r3_pla import pair_cell
 from .spec_r3_prefix import HEIGHTS, retained_tiles
 from .spec_r3_rom import merge_source_payload, source_layout
 from .spec_r3_sample import sample_layout
+from .spec_r3_scan_columns import PACKED_COLUMNS, capture_tiles
 from .spec_r3_scan_commit import scan_commit_cell
 from .spec_r3_scan_inputs import INPUTS as ORDER_INPUTS, ROW_INPUTS, order_tiles
 from .spec_r3_scan_schedule import _HYBRID_STOP, _STOP, schedule_tiles
@@ -145,13 +146,14 @@ def _field_select():
 
 
 def build(*, with_hybrid_merge=False, with_order_bank=False, with_target=False, with_hybrid_loop=False,
-          with_retained_row=False):
+          with_retained_row=False, with_packed_columns=False):
     """让列词与另一列采样从寄存板回接组合核。"""
+    with_retained_row |= with_packed_columns
     with_hybrid_loop |= with_retained_row
     with_target |= with_hybrid_loop
     with_hybrid_merge |= with_hybrid_loop
     with_order_bank |= with_target
-    sample, sample_inputs, sample_outputs = sample_layout(keep_first_word=with_hybrid_loop)
+    sample, sample_inputs, sample_outputs = sample_layout(keep_first_word=with_hybrid_loop, packed_columns=with_packed_columns)
     sample = tuple((instance, page, 19 if instance.name == 'start' else x, y) for instance, page, x, y in sample)
     source, source_inputs, source_outputs, foundation = source_layout(
         with_column=True, east_height=True, separate_hybrid=with_hybrid_loop, separate_half=with_hybrid_loop)
@@ -292,6 +294,9 @@ def build(*, with_hybrid_merge=False, with_order_bank=False, with_target=False, 
                        *(name for name in route_first if name not in words_first), 'target')
     if with_hybrid_loop:
         positions = _grid_positions(positions, address, source_outputs['column_a'], with_retained_row=with_retained_row)
+        if with_packed_columns:
+            positions = (*positions, *capture_tiles(address, sample_outputs['column_word'], page=1))
+            outputs['order_columns'] = PACKED_COLUMNS
         public_sides.update(dict.fromkeys((*_GUARD_WORDS, 'step', 'run', 'half_a'), 'E'))
         public_sides.update(dict.fromkeys(_PHASE_INPUTS, 'N'), armed='W', capture_order='N',
                             hybrid_result='W', target='W')
@@ -310,6 +315,11 @@ def build(*, with_hybrid_merge=False, with_order_bank=False, with_target=False, 
         if with_retained_row:
             projection_first = (*(f'prefix_mask.mask{q}' for q in range(4)), 'hybrid_level',
                                 'prefix_projection.value', 'hybrid_order_row.value')
+        if with_packed_columns:
+            sample_first = ('next_word.value', 'bank.out_f0', 'phase_a.keep', 'phase_a.load', 'phase_b.keep',
+                            'next_column.value', 'next_first_word.value')
+            grid_first = (*((name, 1) for name in sample_first), 'columns_write.value', PACKED_COLUMNS,
+                          'columns_append.value', *grid_first)
         route_first = tuple(dict.fromkeys((*contacts, *grid_first, *projection_first, *loop_first, *route_first)))
     assembly = assemble_placed(positions, inputs=inputs, outputs=outputs, foundation=foundation, backfill=True,
                                defer=defer, seam_axis='Y',
@@ -335,14 +345,16 @@ def build(*, with_hybrid_merge=False, with_order_bank=False, with_target=False, 
 
 
 def export(output: Path, *, with_hybrid_merge=False, with_order_bank=False, with_target=False, with_hybrid_loop=False,
-           with_retained_row=False):
+           with_retained_row=False, with_packed_columns=False):
     start = perf_counter()
+    with_retained_row |= with_packed_columns
     with_hybrid_loop |= with_retained_row
     with_target |= with_hybrid_loop
     with_hybrid_merge |= with_hybrid_loop
     with_order_bank |= with_target
     assembly = build(with_hybrid_merge=with_hybrid_merge, with_order_bank=with_order_bank, with_target=with_target,
-                     with_hybrid_loop=with_hybrid_loop, with_retained_row=with_retained_row)
+                     with_hybrid_loop=with_hybrid_loop, with_retained_row=with_retained_row,
+                     with_packed_columns=with_packed_columns)
     report = assembly.report | {'component': 'tmam-4q5l-r3-scan-path', 'components': {'sample': [0], 'source': [1]},
                                 'corridor_boards': [], 'channels': {'receivers': {}, 'transmitters': {}},
                                 'global_radio_endpoints': 0}
@@ -403,6 +415,11 @@ def export(output: Path, *, with_hybrid_merge=False, with_order_bank=False, with
             'h0..3': '四角已保留前缀高度，范围 0..5',
             'hybrid_result': f'步 {_HYBRID_STOP} 后读取目标行中未保留的单层上料',
         }
+    if with_packed_columns:
+        report['component'] += '-packed-columns'
+        report['scan_protocol']['order_columns'] = (
+            '步 25 起读取按 q0..3 对齐的五层材料形，Cu/Ru/Su/Wu 为无料/普通/针/晶体标记'
+        )
     encoded = encode_document(assembly.document)
     sheet = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
     build_seconds = perf_counter() - start
@@ -428,12 +445,13 @@ def main():
     parser.add_argument('--from-target', action='store_true', help='从原始目标解包五个固定原层并接入寄存阵')
     parser.add_argument('--with-hybrid-loop', action='store_true', help='用同一游标与寄存阵自动提交四角差分')
     parser.add_argument('--with-retained-row', action='store_true', help='从订单寄存阵和前缀高度生成 Hybrid')
+    parser.add_argument('--with-packed-columns', action='store_true', help='在扫描板锁存四列材料词')
     args = parser.parse_args()
     if args.output.suffix != '.spz2bp':
         parser.error('输出须使用 .spz2bp 后缀')
     result = export(args.output, with_hybrid_merge=args.with_hybrid_merge, with_order_bank=args.with_order_bank,
                     with_target=args.from_target, with_hybrid_loop=args.with_hybrid_loop,
-                    with_retained_row=args.with_retained_row)
+                    with_retained_row=args.with_retained_row, with_packed_columns=args.with_packed_columns)
     print(json.dumps({key: result[key] for key in ('compact_pass', 'violations', 'equivalence')}, ensure_ascii=False))
 
 

@@ -41,10 +41,13 @@ def _column_start_cell():
     return stencil.finish(circuit, inputs, {'previous_out': value})
 
 
-def sample_layout(*, keep_first_word=False):
+def sample_layout(*, keep_first_word=False, packed_columns=False):
     """提供列词回授与成组采样，材料词半形额外保留每对的首列词。"""
     fields = (*_FIELDS, 'first_word') if keep_first_word else _FIELDS
-    bank = (snapshot_register_cell(len(fields), east_inputs=(1, 2, 3), separate_commit=2)
+    if packed_columns and not keep_first_word:
+        raise ValueError('四列材料词与首列词共用同一寄存阵')
+    east_inputs = (2, 3, 4) if packed_columns else (1, 2, 3)
+    bank = (snapshot_register_cell(len(fields) + packed_columns, east_inputs=east_inputs, separate_commit=2)
             if keep_first_word else snapshot_register_cell(len(fields)))
     inputs = (*_CONTROL, 'new_column', 'material', 'column_a', 'half_a')
     extra = {'f3': 'first_word'} if keep_first_word else {}
@@ -52,6 +55,8 @@ def sample_layout(*, keep_first_word=False):
         inputs += ('first_word',)
         inputs += ('field_copy', 'field_push')
         extra |= {name: name for name in ('field_copy', 'field_push')}
+    if packed_columns:
+        extra['f4'] = 'columns_write.value'
     outputs = {name: f'bank.out_f{i}' for i, name in enumerate(fields)}
     placements = (
         (Instance('bank', bank, {name: name for name in _CONTROL}
