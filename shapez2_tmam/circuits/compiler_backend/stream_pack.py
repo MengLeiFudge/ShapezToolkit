@@ -11,6 +11,7 @@ from ..foundations import FOUNDATION_CHUNKS, platform_ground, platform_interior
 from ._snapshot_router import _join
 from .ported_layout import Notch, _Netlist, _RoutingBoard, _edge, _layout, _open_notches
 from .stream_verify import verify
+from .stream_netlist import circuit_from_model
 
 _FOUNDATIONS = ('Foundation_3x3', 'Foundation_2x4', 'Foundation_2x3', 'Foundation_2x2')
 
@@ -74,9 +75,21 @@ def compile_cell(circuit, inputs, outputs, *, size, facing=None):
     """Route one functional netlist in a building rectangle without a foundation.
 
     Inputs face west and outputs east. Port positions may be fixed as (row, level)
-    to align an exported bus with the next template. Instances reuse these bytes.
+    to align a bus. An optional third item selects the face and makes row the edge axis.
     """
-    if not outputs or len(set(inputs.values())) != len(inputs) or set(inputs) & set(outputs):
+    if len(set(inputs.values())) != len(inputs):
+        raise ValueError('元件需要唯一的公开输入引用')
+    return _compile_model_cell(_model(circuit, inputs, outputs), circuit, inputs, outputs, size, facing)
+
+
+def compile_model_cell(model, *, size, facing=None):
+    """精排生产组合或反馈元件，反馈网沿用原模型的布局与禁飞线约束。"""
+    source = circuit_from_model(model)
+    return _compile_model_cell(model, source.circuit, source.inputs, source.outputs, size, facing, source.nodes)
+
+
+def _compile_model_cell(model, circuit, inputs, outputs, size, facing, nodes=None):
+    if not outputs or set(inputs) & set(outputs):
         raise ValueError('元件需要唯一的公开端口及至少一个输出')
     w, h = size
     if w < 5 or h < 3:
@@ -84,48 +97,74 @@ def compile_cell(circuit, inputs, outputs, *, size, facing=None):
     facing = {} if facing is None else facing
     if facing.keys() - (inputs.keys() | outputs.keys()):
         raise ValueError('未知的元件边界端口')
-    model = _model(circuit, inputs, outputs)
     if any(gate.kind.startswith('ControlledSignal') for gate in model.gates.values()):
         raise ValueError('网格元件只接受本地器件')
 
-    def ports(names, x, side):
-        positions = dict((name, facing[name]) for name in names if name in facing)
-        if len(set(positions.values())) != len(positions) or any(not (0 <= y < h and 0 <= z < 3)
-                                                               for y, z in positions.values()):
-            raise ValueError('元件边缘端口冲突或越界')
-        free = (p for p in product(range(1, h - 1), range(3)) if p not in positions.values())
+    def ports(names, side):
+        positions = {}
+        for name in names:
+            if name in facing:
+                axis, level, *normal = facing[name]
+                face = side if not normal else normal[0]
+                if face not in ('E', 'S', 'W', 'N') or len(normal) > 1:
+                    raise ValueError('未知的元件端口朝向')
+                axis_limit = h if face in ('E', 'W') else w
+                if not (0 <= axis < axis_limit and 0 <= level < 3):
+                    raise ValueError('元件边缘端口越界')
+                positions[name] = axis, level, face
+        if len(set(positions.values())) != len(positions):
+            raise ValueError('元件边缘端口冲突')
+        free = ((y, z, side) for y, z in product(range(1, h - 1), range(3))
+                if (y, z, side) not in positions.values())
         for name in names:
             if name not in positions:
-                p = next(free, None)
-                if p is None:
+                position = next(free, None)
+                if position is None:
                     raise ValueError(f'元件 {side} 边容量不足')
-                positions[name] = p
-        return {name: Notch(x, y, z, side) for name, (y, z) in positions.items()}
+                positions[name] = position
+        result = {}
+        for name, (axis, level, face) in positions.items():
+            x, y = {'E': (w, axis), 'S': (axis, h), 'W': (-1, axis), 'N': (axis, -1)}[face]
+            result[name] = Notch(x, y, level, face)
+        return result
 
-    iports, oports = ports(inputs, -1, 'W'), ports(outputs, w, 'E')
-    lanes = tuple((p.y, p.level) for p in oports.values())
-    bp, report = _layout(model, model.units(), _FOUNDATIONS[0], 0, 2, lanes, iports, oports,
+    iports, oports = ports(inputs, 'W'), ports(outputs, 'E')
+    if set(iports.values()) & set(oports.values()):
+        raise ValueError('元件入口与出口重叠')
+    lanes = tuple((min(h - 1, max(0, p.y)), p.level) for p in oports.values())
+    if len(lanes) < len(model.lane_nets):
+        lanes = tuple((1 + i % (h - 2), i // (h - 2)) for i in range(len(model.lane_nets)))
+    units = model.feedback_units or model.units()
+    bp, report = _layout(model, units, _FOUNDATIONS[0], 0, 2, lanes, iports, oports,
                          front=2, route_budget=240, rectangle=size)
-    pins = {(-1, p.y, p.level) for p in iports.values()} | {(w, p.y, p.level) for p in oports.values()}
+    coordinates = report['coordinates']
+    if nodes is not None:
+        coordinates = {nodes[node]: position for node, position in coordinates.items()}
+    all_ports = iports | oports
+    pins = {(p.x, p.y, p.level) for p in all_ports.values()}
+    pads = {}
+    for name, point in all_ports.items():
+        side = 'ESWN'.index(point.side)
+        dx, dy = DIRECTIONS[side]
+        pads[name] = point.x - dx, point.y - dy, point.level, side
     entries = bp['BP']['Entries'][0]['B']['Entries']
     return Cell(circuit, size, tuple(e for e in entries if (e['X'], e['Y'], e['L']) not in pins),
-                report['coordinates'], dict(inputs), dict(outputs),
-                {name: (0, p.y, p.level, 2) for name, p in iports.items()} |
-                {name: (w - 1, p.y, p.level, 0) for name, p in oports.items()})
+                coordinates, dict(inputs), dict(outputs), pads)
 
 
-def _place_instances(rows, board, row_pitch):
-    page, y = 0, 1
+def _place_instances(rows, board, row_pitch, margin, column_gap):
+    page, y = 0, margin
     for row in rows:
         height = max(i.cell.size[1] for i in row)
-        if sum(i.cell.size[0] + 1 for i in row) >= board.width or height + 2 > board.height:
+        width = sum(i.cell.size[0] for i in row) + (len(row) - 1) * column_gap
+        if width + 2 * margin > board.width or height + 2 * margin > board.height:
             raise ValueError('元件行超出大平台的建筑网格')
-        if y + height >= board.height:
-            page, y = page + 1, 1
-        x = 1
+        if y + height + margin > board.height:
+            page, y = page + 1, margin
+        x = margin
         for instance in row:
             yield instance, page, x, y
-            x += instance.cell.size[0] + 1
+            x += instance.cell.size[0] + column_gap
         y += max(height + 2, row_pitch)
 
 
@@ -183,7 +222,7 @@ def _pin_report(notch, receive):
     return dict(X=notch.x, Y=notch.y, L=notch.level, R=notch.rotation(receive))
 
 
-def assemble(rows, *, inputs, outputs, foundation='Foundation_3x3', row_pitch=0):
+def assemble(rows, *, inputs, outputs, foundation='Foundation_3x3', row_pitch=0, margin=1, column_gap=1):
     """Tile rows on consecutive adjacent large platforms and verify native drivers.
 
     Instance signals are named ``instance.output``. Between cells only their exposed
@@ -201,8 +240,10 @@ def assemble(rows, *, inputs, outputs, foundation='Foundation_3x3', row_pitch=0)
         raise ValueError('至少需要一行元件，元件行不能为空')
     if len(set(inputs)) != len(inputs):
         raise ValueError('公开输入名重复')
+    if min(margin, column_gap) < 1:
+        raise ValueError('平台边缘和相邻元件间至少留一格用于接线')
     boards = [new_board()]
-    positions = list(_place_instances(rows, boards[0], row_pitch))
+    positions = list(_place_instances(rows, boards[0], row_pitch, margin, column_gap))
     total = 1 + positions[-1][1]
     boards.extend(new_board() for _ in range(total - 1))
     circuit, external, exports, locations = _expand(positions, inputs, outputs)
