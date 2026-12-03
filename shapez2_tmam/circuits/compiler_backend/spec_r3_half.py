@@ -6,7 +6,7 @@ from .stream_bus import BusStencil
 from .stream_pack import Cell
 
 
-def half_channel_cell(*, check_half=True) -> Cell:
+def half_channel_cell(*, check_half=True, east_height=False) -> Cell:
     """Expose one layer peel, one quadrant step and standard-half stability.
 
     The caller feeds the next remainder and rotated row back on successive
@@ -49,7 +49,10 @@ def half_channel_cell(*, check_half=True) -> Cell:
     red = circuit.add('ConstantSignal', config=constant('color:r'))
     stencil.gate(circuit, red.node, (8, 2, 0), rotation=2)
     filled = gate('VirtualCrystalGenerator', (7, 2, 0), source, red)
-    exit_port('height_seed', filled, (7, 3, 0), north, (4, 0, 0), north, (4, 3, 0))
+    if east_height:
+        exit_port('height_seed', filled, (7, 3, 0), north, (9, 3, 0), east)
+    else:
+        exit_port('height_seed', filled, (7, 3, 0), north, (4, 0, 0), north, (4, 3, 0))
 
     row = entry('row', 1)
     stencil.trace(row, (2, 1, 1), (5, 1, 1))

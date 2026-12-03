@@ -41,8 +41,8 @@ def _column_start_cell():
     return stencil.finish(circuit, inputs, {'previous_out': value})
 
 
-def build():
-    """拼贴列词回授与三路成组采样，五条已解码的银行控制线从外部输入。"""
+def sample_layout():
+    """提供列词回授与三路成组采样的可拼贴位置。"""
     bank = snapshot_register_cell(3)
     inputs = (*_CONTROL, 'new_column', 'material', 'column_a', 'half_a')
     outputs = {name: f'bank.out_f{i}' for i, name in enumerate(_FIELDS)}
@@ -55,6 +55,12 @@ def build():
                                       'new_column': 'new_column'}),
          0, 24, 23),
     )
+    return placements, inputs, outputs
+
+
+def build():
+    """拼贴列词回授与三路成组采样，五条 A/B 控制线由外部提供。"""
+    placements, inputs, outputs = sample_layout()
     assembly = assemble_placed(placements, inputs=inputs, outputs=outputs, foundation='Foundation_2x2', backfill=True)
     report = assembly.report | {'component': 'r3-sample-preview', 'components': {'sample': [0]},
                                 'corridor_boards': [], 'channels': {'receivers': {}, 'transmitters': {}},

@@ -248,15 +248,24 @@ def assemble(rows, *, inputs, outputs, foundation='Foundation_3x3', row_pitch=0,
 
 
 def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', backfill=False, public_levels=None,
-                    defer=()):
+                    defer=(), seam_lanes=None, seam_axis='X', public_sides=None):
     """按 (元件, 平台序号, x, y) 固定位置拼贴，使相向端口共用同格短接。
 
     backfill 允许拼贴边走线借用元件矩形中的空格。public_levels 固定公开凹口的建筑层。
-    defer 中的新信号排在既定主干之后布线。
+    defer 中的新信号排在既定主干之后布线。seam_lanes 固定板缝沿边坐标和建筑层。
     """
     positions = tuple(positions)
     public_levels = {} if public_levels is None else public_levels
+    public_sides = {} if public_sides is None else public_sides
     deferred = set(defer)
+    seam_lanes = {} if seam_lanes is None else seam_lanes
+    if seam_axis not in ('X', 'Y'):
+        raise ValueError('拼贴板缝轴须为 X 或 Y')
+    vertical = seam_axis == 'Y'
+    before, after = ('N', 'S') if vertical else ('W', 'E')
+
+    def lane_of(notch):
+        return (notch.x if vertical else notch.y), notch.level
     if public_levels.keys() - (set(inputs) | outputs.keys()) or any(z not in range(3) for z in public_levels.values()):
         raise ValueError('公开凹口使用了未知信号或建筑层')
     pages = {page for _, page, _, _ in positions}
@@ -337,9 +346,10 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
 
     # 每条外口用最近的开放凹口，优先选与元件线位匹配的建筑层。
     def public(page, net, name, receive):
-        level = public_levels.get(name)
-        options = [p for p in notches[page] if (level is None or p.level == level) and free(page, p, net)
-                   and not (p.side == 'W' and page > 0) and not (p.side == 'E' and page + 1 < total)]
+        level, side = public_levels.get(name), public_sides.get(name)
+        options = [p for p in notches[page] if (level is None or p.level == level)
+                   and (side is None or p.side == side) and free(page, p, net)
+                   and not (p.side == before and page > 0) and not (p.side == after and page + 1 < total)]
         if not options:
             raise ValueError(f'大平台 {page + 1} 无公开凹口 {name}')
         option = min(options, key=lambda p: distance(page, net, p))
@@ -351,17 +361,20 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
             raise ValueError(f'公开输入没有消费者 {net}')
         drivers[net] = min(demand[net])
         public(drivers[net], net, net, True)
-    for net, consumers in demand.items():
+    for net in sorted(demand, key=lambda name: name not in seam_lanes):
+        consumers = demand[net]
         if not consumers:
             continue
         origin = drivers[net]
         for target in sorted(consumers - {origin}):
             if abs(origin - target) != 1:
                 raise ValueError(f'{net} 跨越非相邻大平台，请重划元件边界')
-            out_side, in_side = ('E', 'W') if origin < target else ('W', 'E')
-            incoming = {(p.y, p.level): p for p in notches[target] if p.side == in_side and free(target, p, net)}
-            options = ((p, incoming[p.y, p.level]) for p in notches[origin]
-                       if p.side == out_side and free(origin, p, net) and (p.y, p.level) in incoming)
+            out_side, in_side = (after, before) if origin < target else (before, after)
+            incoming = {lane_of(p): p for p in notches[target] if p.side == in_side and free(target, p, net)}
+            lane = seam_lanes.get(net)
+            options = ((p, incoming[lane_of(p)]) for p in notches[origin]
+                       if p.side == out_side and free(origin, p, net) and lane_of(p) in incoming
+                       and (lane is None or lane == lane_of(p)))
             match = min(options, key=lambda pair: distance(origin, net, pair[0]) + distance(target, net, pair[1]),
                         default=None)
             if match is None:
@@ -384,7 +397,8 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
                     raise ValueError(f'大平台 {page + 1} 的拼贴边无法接通 {name} @ {point}')
                 root.add(point)
         platform, = board.finish()['Entries']
-        entries.append(dict(platform, X=page * FOUNDATION_CHUNKS[foundation][0], Y=0, Z=0))
+        width, height = FOUNDATION_CHUNKS[foundation]
+        entries.append(dict(platform, X=0 if vertical else page * width, Y=page * height if vertical else 0, Z=0))
     nodes = {n: (page, x + boards[page].origin_x, y + boards[page].origin_y, z)
              for n, (page, x, y, z) in locations.items()}
     document = {'V': 1137, 'BP': {'$type': 'Island', 'BinaryVersion': 1137, 'Entries': entries}}

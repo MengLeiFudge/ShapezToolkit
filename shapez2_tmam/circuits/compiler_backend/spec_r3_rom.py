@@ -66,7 +66,7 @@ def _key_cell() -> Cell:
     return compile_cell(circuit, ports, {'key': key}, size=_KEY_SIZE, facing=facing)
 
 
-def build(*, with_guard=False, with_channel=False, with_hybrid=False, with_column=False) -> Assembly:
+def source_layout(*, with_guard=False, with_channel=False, with_hybrid=False, with_column=False, east_height=False):
     with_hybrid |= with_column
     with_channel |= with_hybrid
     key = _key_cell()
@@ -94,7 +94,7 @@ def build(*, with_guard=False, with_channel=False, with_hybrid=False, with_colum
             outputs['hybrid_corner'] = 'pairs.hybrid_corner'
         foundation = 'Foundation_2x3'
     if with_channel:
-        channel = half_channel_cell(check_half=not with_column)
+        channel = half_channel_cell(check_half=not with_column, east_height=east_height)
         positions += ((Instance('channel', channel, {name: name for name in channel.inputs}), 0, 43, 1),)
         inputs += tuple(channel.inputs)
         outputs.update({name: f'channel.{name}' for name in channel.outputs})
@@ -108,6 +108,14 @@ def build(*, with_guard=False, with_channel=False, with_hybrid=False, with_colum
         inputs += ('column_word', 'half', 'other_column_a')
         outputs.update(column_a='column_match.value', half_a='half_result.half_a')
         foundation = 'Foundation_2x4'
+    return positions, inputs, outputs, foundation
+
+
+def build(*, with_guard=False, with_channel=False, with_hybrid=False, with_column=False) -> Assembly:
+    with_hybrid |= with_column
+    with_channel |= with_hybrid
+    positions, inputs, outputs, foundation = source_layout(
+        with_guard=with_guard, with_channel=with_channel, with_hybrid=with_hybrid, with_column=with_column)
     levels = dict.fromkeys((*HYBRID_PORTS, 'hybrid_corner'), 1) if with_hybrid else None
     assembly = assemble_placed(positions, inputs=inputs, outputs=outputs, foundation=foundation,
                                backfill=with_channel, public_levels=levels,

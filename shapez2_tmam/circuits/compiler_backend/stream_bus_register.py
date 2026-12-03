@@ -55,11 +55,11 @@ def _field(stencil, name, x, z):
 
 def snapshot_register_cell(fields=15):
     """按生产锁存模型编译满三层的字段阵，默认保留全部 15 个叶端字段。"""
-    if fields not in range(3, 28, 3):
-        raise ValueError('锁存阵需要 3 至 27 个字段，按三层整组排列')
+    if fields != 1 and fields not in range(3, 28, 3):
+        raise ValueError('锁存阵需要一个字段，或按三层整组排列的 3 至 27 个字段')
     model = _bank_model(fields, False)
     source = circuit_from_model(model)
-    edge = _PITCH * (fields // 3)
+    edge = _PITCH * ((fields + 2) // 3)
     stencil = BusStencil((edge + 4, _HEIGHT))
     clock = {name: model.inputs[name] for name, _, _ in _GATES}
     drivers = _drivers(model)
@@ -85,6 +85,10 @@ def snapshot_register_cell(fields=15):
             stencil.board.wire((x + 2, y + sign, z), control, 3 if sign == 1 else 1)
     for control, y, rotation in _GATES:
         row = y + (1 if rotation == 2 else -1)
+        if fields == 1:
+            stencil.trace(control, (2, row, 0), (edge + 3, row, 0))
+            stencil.pad(control, control, (edge + 3, row, 0), 0)
+            continue
         for z in range(3):
             stencil.trace(control, (2, row, z), (edge + 1, row, z))
         for z in (0, 1):
