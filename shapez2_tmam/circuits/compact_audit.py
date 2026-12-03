@@ -59,7 +59,7 @@ LIMITS = {
 }
 _SCOPE_LIMITS = {
     'factory': LIMITS,
-    'leaf-success': LIMITS | {'platforms': 23, 'pure_wire_boards': 1, 'radio_endpoints': 0},
+    'leaf-success': LIMITS | {'platforms': 23, 'pure_wire_boards': 1, 'radio_endpoints': 0, 'compute_devices': 9250},
 }
 _AT_MOST = ("platforms", "single_share", "pure_wire_boards", "pure_wire_share", "wire_cell_share", "radio_endpoints")
 _AT_LEAST = (
@@ -234,6 +234,7 @@ def _board(index, platform, entries):
         "islands": len(foundation_tiles(kind, rotation)),
         "buildings": len(entries),
         "logic": logic,
+        "compute_devices": logic + counts['ConstantSignal'],
         "compute": bool(logic),
         "pure_wire": pure,
         "cells": len(cells),
@@ -501,6 +502,7 @@ def audit(blueprint, manifest_path=None, *, scope='factory'):
         "platforms": len(rows),
         "island_cells": island_total,
         "building_entries": sum(r["buildings"] for r in rows),
+        'compute_devices': sum(row['compute_devices'] for row in rows),
         "sizes": dict(sorted(sizes.items())),
         "single_share": sizes["1x1"] / len(rows),
         "large_island_share": large_islands / compute_islands if compute_islands else 0.0,
@@ -560,6 +562,9 @@ def audit(blueprint, manifest_path=None, *, scope='factory'):
             LIMITS["pure_wire_share"],
             "纯走线板岛格占比上限",
         )
+    if not factory:
+        _equals(violations, 'compute_devices', metrics['compute_devices'], limits['compute_devices'],
+                '叶端与两遍验证区必须覆盖完整生产网表')
     if metrics["pure_wire_1x1"]:
         _at_most(violations, "pure_wire_1x1", metrics["pure_wire_1x1"], 0, "1x1 纯走线板必须为 0")
     if metrics.get("pure_wire_series", {}).get("chains"):
@@ -670,6 +675,9 @@ def report(result):
         direction = "<=" if key in _AT_MOST else ">="
         mark = "违规" if found[key] else "通过"
         lines.append(f'{mark}  {key}: {shown}（要求 {direction} {limits[key]}）')
+    if scope == 'leaf-success':
+        mark = '违规' if found['compute_devices'] else '通过'
+        lines.append(f"{mark}  compute_devices: {metrics['compute_devices']:,}（要求 {limits['compute_devices']:,}）")
     series = metrics.get("pure_wire_series") or {}
     lines.append(
         f"{'整厂' if scope == 'factory' else '叶端与两遍验证区'} {metrics['platforms']:,} 板 / "
