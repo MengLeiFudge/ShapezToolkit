@@ -4,9 +4,11 @@ from functools import cache
 
 from ..circuit import Circuit, Ref
 from ..corner_program import CornerProgram
-from .ported_closure_logic import _eq, _lt
+from .ported_closure_logic import _choose, _eq, _lt
 from .ported_direct_root import _inputs
-from .stream_pack import compile_cell
+from .stream_bus_select import slot_select_cell
+from .stream_dense_cells import lookup_cell
+from .stream_pack import Instance, assemble_placed, compile_cell
 
 WORD_BITS = 10
 WORDS = 4
@@ -16,6 +18,8 @@ WORD_LIMIT = 1 << WORD_BITS
 VARIANT_ORDER: tuple[tuple[bool, int], ...] = tuple(
     (mirror, turn) for mirror in (False, True) for turn in range(WORDS)
 )
+_PERMUTATIONS = tuple(tuple((WORDS - 1 - ((q + turn) % WORDS)) if mirror else ((q + turn) % WORDS)
+                            for q in range(WORDS)) for mirror, turn in VARIANT_ORDER)
 
 
 def _check(codes) -> tuple[int, ...]:
@@ -30,9 +34,7 @@ def _check(codes) -> tuple[int, ...]:
 def variant_codes(codes) -> tuple[tuple[int, ...], ...]:
     """按 `VARIANT_ORDER` 列出八个候选列字，供参照实现与测试向量使用。"""
     words = _check(codes)
-    mirrored = words[::-1]
-    return tuple(tuple((mirrored if mirror else words)[(q + turn) % WORDS] for q in range(WORDS))
-                 for mirror, turn in VARIANT_ORDER)
+    return tuple(tuple(words[q] for q in order) for order in _PERMUTATIONS)
 
 
 def canonical_index(codes) -> int:
@@ -47,9 +49,7 @@ def _variant(words, index: int) -> tuple[Ref, ...]:
         raise ValueError('D4 归一化需要四个列字信号')
     if not 0 <= index < len(VARIANT_ORDER):
         raise ValueError('候选下标越界')
-    mirror, turn = VARIANT_ORDER[index]
-    columns = tuple(words[::-1]) if mirror else tuple(words)
-    return tuple(columns[(q + turn) % WORDS] for q in range(WORDS))
+    return tuple(words[q] for q in _PERMUTATIONS[index])
 
 
 def lex_less(circuit: Circuit, a, b) -> Ref:
@@ -109,3 +109,51 @@ def step_cell():
     turn, mirror = _step(circuit, inputs['less'], (inputs['best_turn'], inputs['best_mirror']),
                         (inputs['cand_turn'], inputs['cand_mirror']))
     return compile_cell(circuit, inputs, {'turn': turn, 'mirror': mirror}, size=(13, 9))
+
+
+@cache
+def _index_cell():
+    circuit = Circuit()
+    p = _inputs(circuit, ('mirror', 'turn', 'mirrored'))
+    index = _choose(circuit, p['mirror'], p['mirrored'], p['turn'])
+    return compile_cell(circuit, p, {'index': index}, size=(8, 7))
+
+
+def reindex_tiles(columns, index, *, page, x, y, inverse=False):
+    """以同一个 D4 索引向正向视图或原订单视图选列。"""
+    positions = []
+    outputs = {}
+    for q in range(WORDS):
+        prefix = f'd4_{"original" if inverse else "canonical"}{q}'
+        keys = tuple((row, order.index(q) if inverse else order[q]) for row, order in enumerate(_PERMUTATIONS))
+        address = Instance(f'{prefix}_slot', lookup_cell(keys, size=(5, 10), key_pad=(2, 0), result_pad=(2, 0)),
+                           {'key': index})
+        value = Instance(prefix, slot_select_cell(range(5)), {'address': f'{address.name}.value', 'slot4': index}
+                         | {f'slot{i}': word for i, word in enumerate(columns)})
+        outputs[f'word{q}'] = f'{value.name}.value'
+        positions.extend(((address, page, x + 15 * q + 4, y - 11), (value, page, x + 15 * q + 7, y)))
+    return tuple(positions), outputs
+
+
+def build_reindex():
+    """用同一 D4 索引把四列换序，再恢复到原订单列序。"""
+    mirrored = Instance('d4_mirrored', lookup_cell(tuple((i, WORDS + i) for i in range(WORDS)),
+                        size=(5, 8), key_pad=(2, 0), result_pad=(2, 0)), {'key': 'turn'})
+    index = Instance('d4_index', _index_cell(), {'mirror': 'mirror', 'turn': 'turn', 'mirrored': 'd4_mirrored.value'})
+    words = tuple(f'word{q}' for q in range(WORDS))
+    transform = 'd4_index.index'
+    forward, canonical = reindex_tiles(words, transform, page=0, x=3, y=17)
+    reverse, restored = reindex_tiles(tuple(canonical.values()), 'd4_reindex.value', page=1, x=3, y=17, inverse=True)
+    c = Circuit()
+    p = _inputs(c, ('index',))
+    relay = Instance('d4_reindex', compile_cell(c, p, {'value': c.add('LogicGateIf', p['index'], CornerProgram(c).const(1))},
+                                               size=(6, 6)), {'index': transform})
+    outputs = {'index': transform} | {f'canonical{q}': canonical[name] for q, name in enumerate(words)} | {
+        f'original{q}': restored[name] for q, name in enumerate(words)
+    }
+    tiles = ((mirrored, 0, 57, 2), (index, 0, 65, 2), *forward, (relay, 1, 65, 2), *reverse)
+    assembly = assemble_placed(tiles, inputs=('mirror', 'turn', *words),
+                               outputs=outputs, foundation='Foundation_2x4', grid=((0, 0), (0, 1)), backfill=True,
+                               route_first=('turn', 'mirror', *reversed(words), transform, *canonical.values()))
+    assembly.report['components'] = {'d4_forward': [0], 'd4_inverse': [1]}
+    return assembly
