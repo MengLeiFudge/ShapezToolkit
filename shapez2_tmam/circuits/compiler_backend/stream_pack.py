@@ -269,17 +269,19 @@ def assemble(rows, *, inputs, outputs, foundation='Foundation_3x3', row_pitch=0,
 
 def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', backfill=False, public_levels=None,
                     defer=(), seam_lanes=None, seam_axis='X', grid=None, public_sides=None, route_first=(),
-                    route_budget=1200):
+                    route_budget=1200, public_lanes=None):
     """按 (元件, 平台序号, x, y) 拼贴，使相向元件端口共用同格短接。
 
     grid 按平台序号给出 (gx, gy)，单位为整块平台。省略时沿 seam_axis 排成单行。
     seam_lanes 以信号名或 (信号名, 发送平台, 接收平台) 固定沿边坐标和建筑层。
     backfill 允许借用元件矩形空格，public_levels 固定公开凹口的建筑层。
+    public_lanes 固定对接现成蓝图的公开凹口，沿边坐标与 seam_lanes 同口径。
     route_first 优先接指定信号，也可用 (信号名, 平台序号) 只调整其中一板。defer 延后普通信号。
     """
     positions = tuple(positions)
     public_levels = {} if public_levels is None else public_levels
     public_sides = {} if public_sides is None else public_sides
+    public_lanes = {} if public_lanes is None else public_lanes
     deferred = set(defer)
     first = {name: i for i, name in enumerate(route_first)}
     seam_lanes = {} if seam_lanes is None else seam_lanes
@@ -287,6 +289,8 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
         raise ValueError('拼贴板缝轴须为 X 或 Y')
     if public_levels.keys() - (set(inputs) | outputs.keys()) or any(z not in range(3) for z in public_levels.values()):
         raise ValueError('公开凹口使用了未知信号或建筑层')
+    if public_lanes.keys() - (set(inputs) | outputs.keys()):
+        raise ValueError('公开凹口坐标使用了未知信号')
     pages = {page for _, page, _, _ in positions}
     total = len(pages)
     if not positions or pages != set(range(total)):
@@ -376,9 +380,10 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
 
     # 每条外口用最近的开放凹口，优先选与元件线位匹配的建筑层。
     def public(page, net, name, receive):
-        level, side = public_levels.get(name), public_sides.get(name)
+        level, side, lane = public_levels.get(name), public_sides.get(name), public_lanes.get(name)
         options = [p for p in notches[page] if (level is None or p.level == level)
                    and (side is None or p.side == side) and free(page, p, net)
+                   and (lane is None or lane == (p.y if p.side in ('E', 'W') else p.x))
                    and p.side not in neighbors[page].values()]
         if not options:
             raise ValueError(f'大平台 {page + 1} 无公开凹口 {name}')
