@@ -158,15 +158,57 @@ def _table(name, rows, height):
                     {'key': _STATE})
 
 
-def build():
-    """回报附 phase。生产者撤销旧回报后才可响应同一阶段的下一次请求。"""
+_PIN_INPUTS = ('pin_source', 'pin_target', 'pin_phase', 'pin_ready')
+
+
+@cache
+def _pin_match():
+    circuit = Circuit()
+    p = _inputs(circuit, ('source', 'target'))
+    pinned = circuit.add('VirtualPinPusher', p['source'])
+    equal = circuit.add('LogicGateCompare', pinned, p['target'], config='AQ==')
+    empty = circuit.add('ConstantSignal', config=constant(None))
+    present = circuit.add('LogicGateCompare', p['target'], empty, config='Bg==')
+    matched = _gate(circuit, 'And', present, equal)
+    choices = tuple(circuit.add('ConstantSignal', config=constant(int(code))) for code in (Reply.ACCEPT, Reply.REJECT))
+    return compile_cell(circuit, p, {'verdict': _choose(circuit, matched, *choices)}, size=(12, 11))
+
+
+@cache
+def _verify_offer():
+    circuit = Circuit()
+    p = _inputs(circuit, ('request', 'reply'))
+    closure = _eq(circuit, p['request'], circuit.add('ConstantSignal', config=constant(int(Request.CLOSURE))))
+    accepted = _eq(circuit, p['reply'], circuit.add('ConstantSignal', config=constant(int(Reply.ACCEPT))))
+    return compile_cell(circuit, p, {'required': _gate(circuit, 'And', closure, accepted)}, size=(8, 7))
+
+
+@cache
+def _tag_reply():
+    circuit = Circuit()
+    p = _inputs(circuit, ('verdict', 'pin_ready', 'pin_phase', 'reply_phase'))
+    confirmed = _gate(circuit, 'And', p['pin_ready'], _eq(circuit, p['pin_phase'], p['reply_phase']))
+    return compile_cell(circuit, p, {'value': _gate(circuit, 'If', p['verdict'], confirmed)}, size=(10, 9))
+
+
+@cache
+def _verified_reply():
+    circuit = Circuit()
+    p = _inputs(circuit, ('required', 'reply', 'checked'))
+    reply = _choose(circuit, p['required'], p['checked'], p['reply'])
+    return compile_cell(circuit, p, {'value': reply}, size=(8, 8), feedback_safe=True)
+
+
+def build(*, replay_pin=False):
+    """接受同阶段回报。replay_pin 在闭包成功时要求同批候选的原生顶针复演。"""
     rows = transitions()
     live = sorted({src for src, _, _ in rows})
     table_sites = tuple((_table(kind.name.lower(), ((src, dest) for src, reply, dest in rows if reply == kind), 21),
                          0, 2 + 8 * i, 2) for i, kind in enumerate(Reply))
     pin_pages = ((p, 1) for p in live if 8 < p <= 16)
     depth = ((p, int(p > 16)) for p in live)
-    match = Instance('tail_match', _match_reply(), {'phase': _STATE, 'reply_phase': 'reply_phase', 'reply': 'reply'})
+    match = Instance('tail_match', _match_reply(), {'phase': _STATE, 'reply_phase': 'reply_phase',
+                                                    'reply': 'tail_verified.value' if replay_pin else 'reply'})
     select = Instance('tail_pick', _reply_select(), {'reply': 'tail_match.value'} |
                       {kind.name.lower(): f'tail_{kind.name.lower()}.value' for kind in Reply})
     initial = Instance('tail_initial', _initial(), {'double': 'double'})
@@ -183,7 +225,22 @@ def build():
               (match, 0, 2, 27), (select, 0, 13, 27), (initial, 0, 21, 30), (boot, 0, 12, 36),
               (_table('start', ((None, 1),), 6), 0, 2, 38),
               (write, 0, 22, 40), (choose, 0, 33, 40), (bank, 0, 43, 32))
-    assembly = assemble_placed(places, inputs=INPUTS, outputs=OUTPUTS, foundation='Foundation_3x3', backfill=True,
-                               route_budget=3000, route_first=(_STATE, 'tail_next.value', 'tail_match.value'))
+    inputs, islands = INPUTS, None
+    priority = (_STATE, 'tail_next.value', 'tail_match.value')
+    if replay_pin:
+        check = Instance('tail_pin', _pin_match(), {'source': 'pin_source', 'target': 'pin_target'})
+        offer = Instance('tail_verify_offer', _verify_offer(), {'request': OUTPUTS['request'], 'reply': 'reply'})
+        tagged = Instance('tail_pin_tag', _tag_reply(), {'verdict': 'tail_pin.verdict'}
+                          | {name: name for name in ('pin_ready', 'pin_phase', 'reply_phase')})
+        reply = Instance('tail_verified', _verified_reply(), {'required': 'tail_verify_offer.required',
+                         'checked': 'tail_pin_tag.value', 'reply': 'reply'})
+        inputs = (*inputs, *_PIN_INPUTS)
+        islands = (('Foundation_3x3', 0, 0), ('Foundation_2x2', 3, 0))
+        places = (*places, (check, 1, 19, 4), (offer, 1, 3, 4), (reply, 1, 9, 16), (tagged, 1, 22, 21))
+        priority = ('tail_verified.value', 'tail_pin.verdict', 'tail_verify_offer.required', *priority)
+    assembly = assemble_placed(places, inputs=inputs, outputs=OUTPUTS, foundation='Foundation_3x3', backfill=True,
+                               islands=islands, route_budget=3000, route_first=priority)
     assembly.report['components'] = {'tail_dispatch': [0]}
+    if replay_pin:
+        assembly.report['components']['pin_replay'] = [1]
     return assembly
