@@ -8,7 +8,7 @@ from ...mari.blueprint import DIRECTIONS, _kind
 from ...mari.ports import PORTS
 from ..circuit import Circuit, Gate, Ref, constant
 from ..compact_audit import _footprint
-from ..foundations import FOUNDATION_CHUNKS, platform_ground, platform_interior
+from ..foundations import FOUNDATION_CHUNKS, TILE_SIZE, foundation_origin, foundation_tiles, platform_ground, platform_interior
 from ._snapshot_router import _join
 from .ported_layout import Notch, _Netlist, _RoutingBoard, _edge, _layout, _open_notches
 from .stream_verify import verify
@@ -267,12 +267,31 @@ def assemble(rows, *, inputs, outputs, foundation='Foundation_3x3', row_pitch=0,
     return assemble_placed(positions, inputs=inputs, outputs=outputs, foundation=foundation)
 
 
+def _island_layout(islands, total):
+    if len(islands) != total:
+        raise ValueError('每块平台需要基础类型和左上岛格坐标')
+    kinds, origins, occupied = [], [], {}
+    for page, (kind, x, y) in enumerate(islands):
+        if kind not in _FOUNDATIONS or type(x) is not int or type(y) is not int:
+            raise ValueError(f'无效的大平台基础类型或岛格坐标：{kind, x, y}')
+        kinds.append(kind)
+        dx, dy = foundation_origin(kind)
+        origins.append((x - dx, y - dy))
+        for tx, ty in foundation_tiles(kind):
+            point = x + tx, y + ty
+            if point in occupied:
+                raise ValueError(f'大平台岛格重叠：{point}')
+            occupied[point] = page
+    return kinds, origins, occupied
+
+
 def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', backfill=False, public_levels=None,
                     defer=(), seam_lanes=None, seam_axis='X', grid=None, public_sides=None, route_first=(),
-                    route_budget=1200, public_lanes=None):
+                    route_budget=1200, public_lanes=None, islands=None):
     """按 (元件, 平台序号, x, y) 拼贴，使相向元件端口共用同格短接。
 
     grid 按平台序号给出 (gx, gy)，单位为整块平台。省略时沿 seam_axis 排成单行。
+    islands 改用 (基础类型, 左上岛格 X, 左上岛格 Y)，可混排尺寸。两种定位方式互斥。
     seam_lanes 以信号名或 (信号名, 发送平台, 接收平台) 固定沿边坐标和建筑层。
     backfill 允许借用元件矩形空格，public_levels 固定公开凹口的建筑层。
     public_lanes 固定对接现成蓝图的公开凹口，沿边坐标与 seam_lanes 同口径。
@@ -295,6 +314,8 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
     total = len(pages)
     if not positions or pages != set(range(total)):
         raise ValueError('元件平台须从零连续编号')
+    if islands is not None and grid is not None:
+        raise ValueError('grid 与 islands 只能使用一种平台定位方式')
     if grid is None:
         grid = tuple((page, 0) if seam_axis == 'X' else (0, page) for page in range(total))
     else:
@@ -308,10 +329,19 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
                   if (x + dx, y + dy) in page_at} for x, y in grid]
     if len(set(inputs)) != len(inputs):
         raise ValueError('公开输入名重复')
-    boards = [_packing_board(foundation, route_budget) for _ in range(total)]
+    if islands is None:
+        if foundation not in _FOUNDATIONS:
+            raise ValueError(f'网格拼贴只支持大平台：{foundation}')
+        width, height = FOUNDATION_CHUNKS[foundation]
+        kinds = [foundation] * total
+        origins = [(gx * width, gy * height) for gx, gy in grid]
+        island_at = {}
+    else:
+        kinds, origins, island_at = _island_layout(tuple(islands), total)
+    boards = [_packing_board(kind, route_budget) for kind in kinds]
     circuit, external, exports, locations = _expand(positions, inputs, outputs)
-    ground = platform_ground(foundation)
-    notches = [list(_open_notches(ground, board.ground)) for board in boards]
+    grounds = [platform_ground(kind) for kind in kinds]
+    notches = [list(_open_notches(ground, board.ground)) for ground, board in zip(grounds, boards, strict=True)]
     drivers = {}
     demand = defaultdict(set)
     pins = defaultdict(lambda: defaultdict(set))
@@ -369,10 +399,21 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
         pad = inward(page, notch)
         return pad not in board.occupied and set(board.traces.get(pad, {})) <= {channels[net]}
 
+    def adjacent(page, notch):
+        dx, dy = DIRECTIONS['ESWN'.index(notch.side)]
+        x, y = origins[page]
+        return island_at.get((x + notch.x // TILE_SIZE + dx, y + notch.y // TILE_SIZE + dy))
+
+    def lane_of(page, notch):
+        x, y = origins[page]
+        along = notch.y + TILE_SIZE * y if notch.side in ('E', 'W') else notch.x + TILE_SIZE * x
+        return along, notch.level
+
+
     def edge(page, net, notch, receive):
         kind = 'WireTransmitterReceiver' if receive else 'WireTransmitterSender'
         notches[page].remove(notch)
-        pins[page][net].add(_edge(boards[page], kind, notch, channels[net], ground, shared_pad=True))
+        pins[page][net].add(_edge(boards[page], kind, notch, channels[net], grounds[page], shared_pad=True))
 
     def distance(page, net, notch):
         px, py, pz = inward(page, notch)
@@ -384,7 +425,7 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
         options = [p for p in notches[page] if (level is None or p.level == level)
                    and (side is None or p.side == side) and free(page, p, net)
                    and (lane is None or lane == (p.y if p.side in ('E', 'W') else p.x))
-                   and p.side not in neighbors[page].values()]
+                   and (p.side not in neighbors[page].values() if islands is None else adjacent(page, p) is None)]
         if not options:
             raise ValueError(f'大平台 {page + 1} 无公开凹口 {name}')
         option = min(options, key=lambda p: distance(page, net, p))
@@ -400,18 +441,16 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
              for target in sorted(consumers - {drivers[net]})]
     for net, origin, target in sorted(seams, key=lambda edge: edge not in seam_lanes and edge[0] not in seam_lanes):
         out_side = neighbors[origin].get(target)
-        if out_side is None:
+        if islands is None and out_side is None:
             raise ValueError(f'{net} 跨越非相邻大平台 {origin + 1}→{target + 1}，请重划元件边界')
-        in_side = neighbors[target][origin]
-
-        def lane_of(notch):
-            return (notch.y if notch.side in ('E', 'W') else notch.x), notch.level
-
-        incoming = {lane_of(p): p for p in notches[target] if p.side == in_side and free(target, p, net)}
+        in_side = neighbors[target].get(origin)
+        incoming = {(p.side, lane_of(target, p)): p for p in notches[target] if free(target, p, net)
+                    and (p.side == in_side if islands is None else adjacent(target, p) == origin)}
         lane = seam_lanes.get((net, origin, target), seam_lanes.get(net))
-        options = ((p, incoming[lane_of(p)]) for p in notches[origin]
-                   if p.side == out_side and free(origin, p, net) and lane_of(p) in incoming
-                   and (lane is None or lane == lane_of(p)))
+        options = ((p, incoming[key]) for p in notches[origin] if free(origin, p, net)
+                   and (p.side == out_side if islands is None else adjacent(origin, p) == target)
+                   and (lane is None or lane == ((p.y if p.side in ('E', 'W') else p.x), p.level))
+                   and (key := ('WNES'['ESWN'.index(p.side)], lane_of(origin, p))) in incoming)
         match = min(options, key=lambda pair: distance(origin, net, pair[0]) + distance(target, net, pair[1]),
                     default=None)
         if match is None:
@@ -421,7 +460,6 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
     for name, net in outputs.items():
         public(drivers[net], net, name, False)
     entries = []
-    width, height = FOUNDATION_CHUNKS[foundation]
     for page, board in enumerate(boards):
         nets = pins[page]
         def priority(net):
@@ -439,8 +477,8 @@ def assemble_placed(positions, *, inputs, outputs, foundation='Foundation_3x3', 
                     raise ValueError(f'大平台 {page + 1} 的拼贴边无法接通 {name} @ {point}')
                 root.add(point)
         platform, = board.finish()['Entries']
-        gx, gy = grid[page]
-        entries.append(dict(platform, X=gx * width, Y=gy * height, Z=0))
+        ix, iy = origins[page]
+        entries.append(dict(platform, X=ix, Y=iy, Z=0))
     nodes = {n: (page, x + boards[page].origin_x, y + boards[page].origin_y, z)
              for n, (page, x, y, z) in locations.items()}
     document = {'V': 1137, 'BP': {'$type': 'Island', 'BinaryVersion': 1137, 'Entries': entries}}

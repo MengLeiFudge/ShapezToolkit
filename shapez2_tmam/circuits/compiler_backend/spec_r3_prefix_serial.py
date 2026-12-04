@@ -1,12 +1,14 @@
 """装配共享前缀的单列准备、环形快照与高度写回。"""
 
-from ..circuit import Circuit, Literal
-from .ported_closure_logic import _eq
+from ..circuit import Circuit, Literal, constant
+from ..corner_program import CornerProgram
+from .ported_closure_logic import _eq, _lt
 from .ported_direct_root import _inputs
 from .spec_r3_prefix_apply import apply_tiles, apply_write_cell
 from .spec_r3_prefix_material import MARKER_OUTPUTS, material_tiles
 from .spec_r3_prefix_ring import RING_BANK, RING_OUTPUTS, ring_tiles
 from .spec_r3_prefix_schedule import CURSOR_OUTPUTS, cursor_tiles
+from .spec_r3_prefix_seed_serial import seed_layout
 from .spec_r3_prefix_tags import mate_height_cell, prepare_tiles
 from .spec_r3_scan_path import _seam_bus
 from .spec_r3_seed_sequence import OUTPUTS as SEQUENCE_OUTPUTS, sequence_tiles
@@ -51,41 +53,108 @@ _MATERIAL_SITES = {
 }
 
 
-def _seed_sequence(positions: tuple[tuple[Instance, int, int, int], ...]):
+def _prefix_seed_checks():
+    circuit = Circuit()
+    inputs = _inputs(circuit, ('height', 'seed', 'step_failed'))
+    n = CornerProgram(circuit)
+    seed_failed = n.and_(inputs['seed'], _lt(circuit, inputs['height'], n.const(0)))
+    return compile_cell(circuit, inputs, {'failed': n.or_(seed_failed, inputs['step_failed']), 'clear': n.const(0)},
+                        size=(10, 8), feedback_safe=True)
+
+
+def _prefix_handoff():
+    circuit = Circuit()
+    inputs = _inputs(circuit, ('done', 'failed'))
+    n = CornerProgram(circuit)
+    return compile_cell(circuit, inputs, {'start': n.and_(inputs['done'], n.not_(inputs['failed'])),
+                                         'reject': n.and_(inputs['done'], inputs['failed'])}, size=(8, 7),
+                        facing={'done': (1, 0, 'N'), 'failed': (4, 1, 'N'), 'start': (1, 1, 'S'), 'reject': (4, 2, 'S')})
+
+
+def _seed_sequence(positions: tuple[tuple[Instance, int, int, int], ...], *, with_pair=False):
     ring_inputs = {'seed': SEQUENCE_OUTPUTS['seed'], 'seed_height': SEQUENCE_OUTPUTS['seed_height'],
                    'seed_last': SEQUENCE_OUTPUTS['seed_last'], 'push': SEQUENCE_OUTPUTS['prefix_push'],
                    'copy': SEQUENCE_OUTPUTS['prefix_copy']}
     clock = ('a_keep', 'a_load', 'b_keep')
     raw_lanes = {name: (1, z) for z, name in enumerate(clock)} | {'cut': (2, 0)}
+    if with_pair:
+        raw_lanes['word'] = (3, 1)
     raw = Instance('seed_clock_bridge', _seam_bus(raw_lanes), {name: name for name in raw_lanes})
     names = ('seed', 'seed_last', 'push', 'copy', *raw_lanes, 'done')
     lanes = {name: (2 * i + 1, i % 3) for i, name in enumerate(names)}
-    bridge = Instance('prefix_seed_bridge', _seam_bus(lanes, southbound=('done',), height=5),
+    reply = {'done': CURSOR_OUTPUTS['done']}
+    if with_pair:
+        lanes['failed'] = (17, 0)
+        reply['failed'] = RING_OUTPUTS['failed']
+    bridge = Instance('prefix_seed_bridge', _seam_bus(lanes, southbound=tuple(reply), height=5),
                       {name: ring_inputs[name] for name in names[:4]}
-                      | {name: f'seed_clock_bridge.{name}_out' for name in raw_lanes}
-                      | {'done': CURSOR_OUTPUTS['done']})
+                      | {name: f'seed_clock_bridge.{name}_out' for name in raw_lanes} | reply)
     cursor_inputs = {name: f'prefix_seed_bridge.{name}_out' for name in names[:-1]}
     ring_inputs |= {name: cursor_inputs[name] for name in clock}
     result = []
     for tile, page, x, y in positions:
         links = (ring_inputs if page == 0 else cursor_inputs if page == 3
-                 else {'cut': cursor_inputs['cut']} if page == 2 else {})
-        result.append((Instance(tile.name, tile.cell, {key: links.get(net, net) for key, net in tile.inputs.items()}),
-                       page, x, y))
+                 else {name: cursor_inputs[name] for name in ('cut', 'word') if name in cursor_inputs}
+                 if page == 2 else {})
+        inputs = {key: links.get(net, net) for key, net in tile.inputs.items()}
+        if with_pair and tile.name == 'prefix_failed':
+            inputs.update(new='prefix_seed_checks.failed', clear='prefix_seed_checks.clear')
+        result.append((Instance(tile.name, tile.cell, inputs), page, x, y))
     ext = ('run', 'pair_done', 'left', 'right')
     links = {name: name for name in (*RING_BANK, 'cut', *ext)} | {'prefix_done': 'prefix_seed_bridge.done_out'}
+    if with_pair:
+        ext = ('run',)
+        links.update(_PAIR_RESULTS)
+        checks = Instance('prefix_seed_checks', _prefix_seed_checks(),
+                          {'height': ring_inputs['seed_height'], 'seed': ring_inputs['seed'],
+                           'step_failed': 'prefix_write.failed_out'})
+        handoff = Instance('prefix_handoff', _prefix_handoff(), {'done': SEQUENCE_OUTPUTS['hybrid_start'],
+                                                                'failed': 'prefix_seed_bridge.failed_out'})
+        result.extend(((checks, 0, 59, 22), (handoff, 4, 53, 11)))
     controller, _ = sequence_tiles(links, page=4, x=0, y=0)
     return (*result, (bridge, 0, 8, 22), (raw, 4, 18, 24), *controller), ext, ring_inputs
 
 
-def build(*, packed_order=False, internal_seed=False):
+_PAIR_RESULTS = {'left': 'seed_in_order.low', 'right': 'seed_in_order.high', 'pair_done': 'seed_pair_report.done_out'}
+_MIXED_ISLANDS = (('Foundation_2x4', 4, 2), ('Foundation_2x4', 8, 2), ('Foundation_2x4', 0, 2),
+                  ('Foundation_2x4', 4, 0), ('Foundation_2x4', 4, 4),
+                  ('Foundation_3x3', 4, 9), ('Foundation_3x3', 4, 6))
+
+
+def _paired_tiles():
+    tiles, _, signals, priority = seed_layout(packed=True)
+    clock = ('a_keep', 'a_load', 'b_keep')
+    lanes = {name: (i, i % 3) for i, name in enumerate((*clock, 'push', 'done'))}
+    bridge = Instance('seed_pair_report', _seam_bus(lanes, southbound=tuple(lanes)[:-1]),
+                      {name: f'seed_clock_bridge.{name}_out' for name in clock}
+                      | {'push': SEQUENCE_OUTPUTS['pair_push'], 'done': signals['done']})
+    zero = Circuit()
+    no_copy = zero.add('ConstantSignal', config=constant(0))
+    reset = Instance('seed_pair_clear', compile_cell(zero, {}, {'value': no_copy}, size=(5, 5)), {})
+    links = {name: f'seed_pair_report.{name}_out' for name in (*clock, 'push')} | {'copy': 'seed_pair_clear.value'}
+    raw = {name: f'seed_clock_bridge.{name}_out' for name in ('cut', 'word')} | {'pair': SEQUENCE_OUTPUTS['pair']}
+    placed = tuple((Instance(tile.name, tile.cell, {key: (links if page == 0 else raw).get(net, net)
+                                                  for key, net in tile.inputs.items()}), page + 5, x, y)
+                   for tile, page, x, y in tiles)
+    priorities = ('seed_pair_report.done_out', SEQUENCE_OUTPUTS['pair_push'],
+                  *(f'seed_pair_report.{name}_out' for name in (*clock, 'push')),
+                  *(f'seed_clock_bridge.{name}_out' for name in ('word', 'cut', *clock)),
+                  *(_PAIR_RESULTS[name] for name in ('left', 'right')),
+                  *(links.get(name, name) if isinstance(name, str) else (name[0], name[1] + 5) for name in priority))
+    return (*placed, (bridge, 6, 2, 34), (reset, 5, 1, 35)), priorities
+
+
+def build(*, packed_order=False, internal_seed=False, with_pair=False):
     """准备和应用拍共用物理环首。最后一个种子拍拉高 seed_last。
 
     packed_order 读取一份五层材料形和固定切向。调用方在 done 后停步，
     保持四列高度处于原始顺序，再供原色投影读取。
     internal_seed 接收两次列对递推的回报，并在前缀完成后保持高度。
     hybrid_start 表示高度已就绪，调用方仍须检查前缀的可行性。
+    with_pair 从同一份冻结材料包内选取两对，并将真实递推器的回报经板缝接入。
+    种子无支撑或逐层前缀失败时，完成握手发 prefix_rejected。
     """
+    internal_seed |= with_pair
     packed_order |= internal_seed
     currents = tuple(RING_OUTPUTS[f'h{q}'] for q in range(4))
     tags = {f'tag{q}': RING_OUTPUTS[f'tag{q}'] for q in range(4)}
@@ -139,7 +208,7 @@ def build(*, packed_order=False, internal_seed=False):
     grid = ((1, 0), (2, 0), (0, 0), (1, -1))
     outputs = OUTPUTS
     if internal_seed:
-        positions, inputs_extra, ring_inputs = _seed_sequence(positions)
+        positions, inputs_extra, ring_inputs = _seed_sequence(positions, with_pair=with_pair)
         grid = (*grid, (1, 1))
         inputs = (*[name for name in inputs if name not in {'seed', 'seed_height', 'seed_last', 'copy'}], *inputs_extra)
         outputs = {name: SEQUENCE_OUTPUTS[name] for name in ('pair', 'pair_push', 'hybrid_start')}
@@ -148,9 +217,21 @@ def build(*, packed_order=False, internal_seed=False):
                        (currents[2], 0), (tags['tag1'], 0), 'prefix_write.write', 'height_append.value',
                        CURSOR_OUTPUTS['done'], *ring_inputs.values(),
                        *(f'prefix_seed_bridge.{name}_out' for name in ('seed', 'seed_last', 'push', 'copy')), *route_first)
+    if with_pair:
+        pair_tiles, pair_priority = _paired_tiles()
+        positions = (*positions, *pair_tiles)
+        handoff_lanes = ('seed_seq_prefix.start', 'seed_seq_prefix.push', 'seed_seq_turned.value',
+                         'seed_seq_capture1.copy', 'seed_seq_pair0.out_f0', 'seed_seq_capture1.push',
+                         'seed_seq_capture0.push', 'prefix_seed_bridge.failed_out')
+        route_first = (*((name, 4) for name in handoff_lanes),
+                       ('seed_bank.out_f0', 5), ('seed_compare.ground', 5), ('seed_boot.value', 5),
+                       ('seed_load_candidate.value', 5), ('prefix_seed_bridge.word_out', 0),
+                       *route_first, *pair_priority, 'seed_clock_bridge.word_out', 'prefix_seed_bridge.word_out')
+        outputs = {'hybrid_start': 'prefix_handoff.start', 'prefix_rejected': 'prefix_handoff.reject'}
     assembly = assemble_placed(
         positions, inputs=inputs, outputs=outputs, foundation='Foundation_2x4', backfill=True,
-        grid=grid, route_budget=3800, route_first=route_first,
+        grid=None if with_pair else grid, islands=_MIXED_ISLANDS if with_pair else None,
+        route_budget=4500 if with_pair else 3800, route_first=route_first,
         public_sides={'address': 'E', 'quadrant': 'N', 'done': 'N'},
         seam_lanes={
             tags['tag0']: (8, 0), tags['tag1']: (11, 0), tags['tag2']: (28, 1), tags['tag3']: (30, 0),
@@ -165,4 +246,6 @@ def build(*, packed_order=False, internal_seed=False):
     assembly.report['components'] = {'state': [0], 'apply': [1], 'prepare': [2], 'cursor': [3]}
     if internal_seed:
         assembly.report['components']['seed_sequence'] = [4]
+    if with_pair:
+        assembly.report['components']['seed_pair'] = [5, 6]
     return assembly

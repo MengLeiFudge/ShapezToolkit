@@ -85,11 +85,26 @@ def _relay():
     return compile_cell(circuit, p, {'value': value}, size=(6, 5))
 
 
-def _layout():
-    rom, _, _, _ = source_layout()
-    tiles = [(Instance(tile.name, tile.cell, {k: {'word': 'tuple_word.value', 'rank_color': 'tuple_rank.value'}.get(net, net)
-                                              for k, net in tile.inputs.items()}), page, x, y)
+@cache
+def _page_guard():
+    circuit = Circuit()
+    p = _inputs(circuit, ('word', 'double', 'allowed'))
+    n = CornerProgram(circuit)
+    permit = n.or_(n.not_(p['double']), p['allowed'])
+    return compile_cell(circuit, p, {'word_out': circuit.add('LogicGateIf', p['word'], permit)},
+                        size=(9, 8))
+
+
+def _layout(*, decoded=False):
+    rom, _, _, _ = source_layout(with_guard=decoded, column_payload=decoded)
+    word_input = 'tuple_page.word_out' if decoded else 'tuple_word.value'
+    links = {'word': word_input, 'rank_color': 'tuple_rank.value'}
+    tiles = [(Instance(tile.name, tile.cell, {k: links.get(net, net) for k, net in tile.inputs.items()}), page, x, y)
              for tile, page, x, y in rom]
+    if decoded:
+        page_guard = Instance('tuple_page', _page_guard(), {'word': 'tuple_word.value', 'double': 'double',
+                                                            'allowed': 'guard.allowed'})
+        tiles.append((page_guard, 0, 58, 10))
     tables = (
         ('column', ((pc, pc // _STRIDE) for pc in _VISITS), 24),
         ('rank', ((pc, f'color:{_RANK_COLORS[pc % _STRIDE]}') for pc in _VISITS if pc % _STRIDE < len(_RANK_COLORS)), 20),
@@ -100,8 +115,11 @@ def _layout():
         ('ready_flag', ((_READY, 1),), 6), ('end_flag', ((_END, 1),), 6),
     )
     tiles.extend((_table(name, rows, h), 1, 1 + 7 * i, 1) for i, (name, rows, h) in enumerate(tables))
-    word = Instance('tuple_word', slot_select_cell(range(5)), {'address': _COLUMN, 'slot4': 'tuple_zero.value'}
+    blank = 'tuple_word_zero.value' if decoded else 'tuple_zero.value'
+    word = Instance('tuple_word', slot_select_cell(range(5)), {'address': _COLUMN, 'slot4': blank}
                     | {f'slot{i}': signal for i, signal in enumerate(_WORDS)})
+    if decoded:
+        tiles.append((Instance('tuple_word_zero', _constant(0), {}), 0, 56, 21))
     back = Instance('tuple_resume_at', slot_select_cell(range(6)),
                     {'address': 'tuple_back.value', 'slot4': 'tuple_zero.value', 'slot5': 'tuple_end_key.value'}
                     | {f'slot{q}': f'tuple_stack{q}.out_f1' for q in range(4)})
@@ -113,7 +131,8 @@ def _layout():
     clock = {name: name for name in _CLOCK[:-1]}
     cursor = Instance('tuple_cursor', turn_cell(snapshot_register_cell(1)), clock | {'copy': 'tuple_zero.value', 'push': 'push',
                                                                           'f0': 'tuple_mux.value'})
-    tiles.extend(((word, 1, 39, 12), (back, 1, 47, 12), (result, 1, 54, 10), (permit, 1, 64, 9),
+    tiles.append((word, 0, 63, 21) if decoded else (word, 1, 39, 12))
+    tiles.extend(((back, 1, 47, 12), (result, 1, 54, 10), (permit, 1, 64, 9),
                   (mux, 1, 8, 26), (cursor, 1, 60, 19), (Instance('tuple_payload', _relay(), {'payload': 'main.value'}), 1, 38, 22),
                   (Instance('tuple_zero', _constant(0), {}), 1, 46, 22),
                   (Instance('tuple_end_key', _constant(_END), {}), 1, 49, 1),
@@ -130,19 +149,24 @@ def _layout():
     return tuple(tiles)
 
 
-def build():
+def build(*, decoded=False):
     """保留每列的当前载荷和下一地址。
 
     运行时保持四列词和 ROM 页不变。valid 后在 B 装载窗给 advance 一次脉冲。
     耗尽保持到停用，停用时在 B 装载窗清空游标与载荷。
+    decoded 使用 D4 归一后的四列词检查 I4 守卫，并输出四层材料标记列。
     """
-    tiles = _layout()
-    assembly = assemble_placed(tiles, inputs=INPUTS, outputs=OUTPUTS, foundation='Foundation_2x4', backfill=True,
+    tiles = _layout(decoded=decoded)
+    outputs = OUTPUTS if not decoded else {**{name: OUTPUTS[name] for name in ('valid', 'exhausted')},
+                                           **{f'column{q}': OUTPUTS[f'payload{q}'] for q in range(4)}}
+    assembly = assemble_placed(tiles, inputs=INPUTS, outputs=outputs, foundation='Foundation_2x4', backfill=True,
                                route_budget=3400, grid=((0, 0), (1, 0), (1, 1)),
                                route_first=('tuple_rank.value', 'tuple_word.value',
                                             *(f'tuple_stack{q}.out_f1' for q in range(4)),
                                             *_CLOCK, _PC, 'tuple_mux.value', 'main.value', _PAYLOAD, _COLUMN,
                                             'tuple_resume.value'))
     merge_source_payload(assembly, tiles)
+    if decoded:
+        assembly.report['source_columns'] = dict(order='D4-canonical', empty='Cu', solid='Ru', pin='Su', crystal='Wu')
     assembly.report['components'] = {'source': [0], 'iterator': [1], 'tuple_stack': [2]}
     return assembly

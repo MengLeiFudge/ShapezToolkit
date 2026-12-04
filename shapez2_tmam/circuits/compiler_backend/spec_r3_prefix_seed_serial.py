@@ -46,13 +46,8 @@ def _initial_field(kind):
     return compile_cell(circuit, inputs, {'value': output}, size=(7, 7), feedback_safe=True)
 
 
-def build(*, packed=False):
-    """接收两列已排序的词，或从固定切向的冻结材料包内选一对。
-
-    copy 和 push 只在 B 装载窗有效。两者同时撤销一轮清空状态。
-    下一次 push 装载两列、初始保留高度和第五层游标，之后五次 push 逐层递推。
-    较高列上界及配对选择保持到 done。高度 -1 表示缺少支撑见证。
-    """
+def seed_layout(*, packed=False):
+    """给独立件和整机拼贴复用同一份种子递推布局。"""
     prefix, sources = seed_input_tiles(dict(zip(PACKED_INPUTS, PACKED_INPUTS, strict=True)),
                                        page=1, x=1, y=1, square=True) if packed else ((), {})
     ceiling = sources.get('ceiling', 'ceiling')
@@ -83,17 +78,30 @@ def build(*, packed=False):
         prefix = (*prefix, (restore, 1, 13, 41))
         inputs = (*RING_BANK, *PACKED_INPUTS)
         outputs = {'left': 'seed_in_order.low', 'right': 'seed_in_order.high', 'done': OUTPUTS['done']}
+    positions = (*fields, (bank, 0, 8, 27), (control, 0, 2, 41), (level, 0, 33, 9), (boot, 0, 39, 10), *step, *prefix)
+    priority = (*((('seed_load_high.value', 0),) if packed else ()),
+                'seed_load_required.value', initial['required'], 'seed_compare.linked',
+                'push', 'copy', 'a_keep', 'a_load', 'b_keep', 'seed_control.copy_out', 'seed_control.push_out',
+                ceiling, 'seed_witness_low.plain', 'seed_below_low.usable',
+                *updates.values(), _STATE['supported'], _STATE['level'],
+                *(_STATE[name] for name in ('required', 'candidate', 'low', 'high')))
+    return positions, inputs, outputs, priority
+
+
+def build(*, packed=False):
+    """接收两列已排序的词，或从固定切向的冻结材料包内选一对。
+
+    copy 和 push 只在 B 装载窗有效。两者同时撤销一轮清空状态。
+    下一次 push 装载两列、初始保留高度和第五层游标，之后五次 push 逐层递推。
+    较高列上界及配对选择保持到 done。高度 -1 表示缺少支撑见证。
+    """
+    positions, inputs, outputs, priority = seed_layout(packed=packed)
     assembly = assemble_placed(
-        (*fields, (bank, 0, 8, 27), (control, 0, 2, 41), (level, 0, 33, 9), (boot, 0, 39, 10), *step, *prefix),
+        positions,
         inputs=inputs, outputs=outputs, foundation='Foundation_3x3', backfill=True, route_budget=3000,
         grid=((0, 1), (0, 0)) if packed else None,
         public_sides={'copy': 'W', 'push': 'W'}, public_levels={'copy': 0, 'push': 0},
-        route_first=(*((('seed_load_high.value', 0),) if packed else ()),
-                     'seed_load_required.value', initial['required'], 'seed_compare.linked',
-                     'push', 'copy', 'a_keep', 'a_load', 'b_keep', 'seed_control.copy_out', 'seed_control.push_out',
-                     ceiling, 'seed_witness_low.plain', 'seed_below_low.usable',
-                     *updates.values(), _STATE['supported'], _STATE['level'],
-                     *(_STATE[name] for name in ('required', 'candidate', 'low', 'high'))),
+        route_first=priority,
     )
     assembly.report['components'] = {'seed': [0]}
     if packed:

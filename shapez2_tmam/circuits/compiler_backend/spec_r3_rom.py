@@ -32,8 +32,11 @@ _KEY_SIZE = (6, 12)
 _FOUNDATION = 'Foundation_2x2'
 
 
-def source_records():
-    """按 `Tables::restrict` 保留低四层字的升序，供游标逐项读取。"""
+def source_records(*, column_payload=False):
+    """按 `Tables::restrict` 保留低四层字的升序，供游标逐项读取。
+
+    column_payload 直接返回四层材料标记列。空角也有标记，与未命中的空信号区分。
+    """
     for page, rows in enumerate((SOURCE_ROWS, DOUBLE_SOURCE_ROWS)):
         for word, group in groupby(rows, key=itemgetter(0)):
             column = tuple(_MATERIALS[(word >> (2 * z)) & 3] for z in range(5))
@@ -43,15 +46,16 @@ def source_records():
                 if low is None:
                     raise ValueError(f'来源表包含不合法的列掩码 {word, keep, extra}')
                 code = sum(_MATERIALS.index(part) << (2 * z) for z, part in enumerate(low))
-                candidates.append((code, keep, extra))
-            if len({code for code, _, _ in candidates}) != len(candidates) or len(candidates) > len(_RANK_COLORS):
+                candidates.append((code, keep, extra, low))
+            if len({row[0] for row in candidates}) != len(candidates) or len(candidates) > len(_RANK_COLORS):
                 raise ValueError(f'来源列 {word} 的低四层词重复或超出游标容量')
             shape = _word(column)
-            for rank, (_, keep, extra) in enumerate(sorted(candidates)):
+            for rank, (_, keep, extra, low) in enumerate(sorted(candidates)):
                 # 材料标记都是普通块。虚拟染色只给最上一层标记带上游标色。
                 top = (shape.layers[-1][0][0] + _RANK_COLORS[rank], EMPTY, EMPTY, EMPTY)
                 tagged = Shape((*shape.layers[:-1], top))
-                yield _RULES.rotate(tagged, 2 * page), 1 + ((extra << _KEEP_BITS) | keep)
+                payload = _word(low) if column_payload else 1 + ((extra << _KEEP_BITS) | keep)
+                yield _RULES.rotate(tagged, 2 * page), payload
 
 
 def _key_cell() -> Cell:
@@ -67,11 +71,11 @@ def _key_cell() -> Cell:
 
 
 def source_layout(*, with_guard=False, with_channel=False, with_hybrid=False, with_column=False, east_height=False,
-                  separate_hybrid=False, separate_half=False):
+                  separate_hybrid=False, separate_half=False, column_payload=False):
     with_hybrid = (with_hybrid or with_column) and not separate_hybrid
     with_channel |= with_hybrid or with_column
     key = _key_cell()
-    rows = tuple(source_records())
+    rows = tuple(source_records(column_payload=column_payload))
     split = lookup_capacity(_MAIN_SIZE)
     main = lookup_cell(rows[:split], size=_MAIN_SIZE, key_pad=(23, 0), result_pad=(12, 0), result_tap=(23, 1))
     last = lookup_cell(rows[split:], size=_LAST_SIZE, key_pad=(2, 0), result_pad=(2, 1))
