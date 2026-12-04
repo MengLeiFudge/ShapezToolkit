@@ -8,6 +8,8 @@ from .spec_r3_prefix_material import MARKER_OUTPUTS, material_tiles
 from .spec_r3_prefix_ring import RING_BANK, RING_OUTPUTS, ring_tiles
 from .spec_r3_prefix_schedule import CURSOR_OUTPUTS, cursor_tiles
 from .spec_r3_prefix_tags import mate_height_cell, prepare_tiles
+from .spec_r3_scan_path import _seam_bus
+from .spec_r3_seed_sequence import OUTPUTS as SEQUENCE_OUTPUTS, sequence_tiles
 from .stream_pack import Instance, assemble_placed, compile_cell, turn_cell
 
 INPUTS = ('marker', 'mate_marker', 'use_left', *RING_BANK, 'seed', 'seed_height', 'optional_top', 'seed_last')
@@ -49,12 +51,42 @@ _MATERIAL_SITES = {
 }
 
 
-def build(*, packed_order=False):
+def _seed_sequence(positions: tuple[tuple[Instance, int, int, int], ...]):
+    ring_inputs = {'seed': SEQUENCE_OUTPUTS['seed'], 'seed_height': SEQUENCE_OUTPUTS['seed_height'],
+                   'seed_last': SEQUENCE_OUTPUTS['seed_last'], 'push': SEQUENCE_OUTPUTS['prefix_push'],
+                   'copy': SEQUENCE_OUTPUTS['prefix_copy']}
+    clock = ('a_keep', 'a_load', 'b_keep')
+    raw_lanes = {name: (1, z) for z, name in enumerate(clock)} | {'cut': (2, 0)}
+    raw = Instance('seed_clock_bridge', _seam_bus(raw_lanes), {name: name for name in raw_lanes})
+    names = ('seed', 'seed_last', 'push', 'copy', *raw_lanes, 'done')
+    lanes = {name: (2 * i + 1, i % 3) for i, name in enumerate(names)}
+    bridge = Instance('prefix_seed_bridge', _seam_bus(lanes, southbound=('done',), height=5),
+                      {name: ring_inputs[name] for name in names[:4]}
+                      | {name: f'seed_clock_bridge.{name}_out' for name in raw_lanes}
+                      | {'done': CURSOR_OUTPUTS['done']})
+    cursor_inputs = {name: f'prefix_seed_bridge.{name}_out' for name in names[:-1]}
+    ring_inputs |= {name: cursor_inputs[name] for name in clock}
+    result = []
+    for tile, page, x, y in positions:
+        links = (ring_inputs if page == 0 else cursor_inputs if page == 3
+                 else {'cut': cursor_inputs['cut']} if page == 2 else {})
+        result.append((Instance(tile.name, tile.cell, {key: links.get(net, net) for key, net in tile.inputs.items()}),
+                       page, x, y))
+    ext = ('run', 'pair_done', 'left', 'right')
+    links = {name: name for name in (*RING_BANK, 'cut', *ext)} | {'prefix_done': 'prefix_seed_bridge.done_out'}
+    controller, _ = sequence_tiles(links, page=4, x=0, y=0)
+    return (*result, (bridge, 0, 8, 22), (raw, 4, 18, 24), *controller), ext, ring_inputs
+
+
+def build(*, packed_order=False, internal_seed=False):
     """准备和应用拍共用物理环首。最后一个种子拍拉高 seed_last。
 
     packed_order 读取一份五层材料形和固定切向。调用方在 done 后停步，
     保持四列高度处于原始顺序，再供原色投影读取。
+    internal_seed 接收两次列对递推的回报，并在前缀完成后保持高度。
+    hybrid_start 表示高度已就绪，调用方仍须检查前缀的可行性。
     """
+    packed_order |= internal_seed
     currents = tuple(RING_OUTPUTS[f'h{q}'] for q in range(4))
     tags = {f'tag{q}': RING_OUTPUTS[f'tag{q}'] for q in range(4)}
     level = 'level.out'
@@ -104,9 +136,21 @@ def build(*, packed_order=False):
                        'material_turns.odd', 'material_turns.opposite',
                        *MARKER_OUTPUTS.values(),
                        *((f'material_peel.layer{z}', 2) for z in range(5)), *route_first)
+    grid = ((1, 0), (2, 0), (0, 0), (1, -1))
+    outputs = OUTPUTS
+    if internal_seed:
+        positions, inputs_extra, ring_inputs = _seed_sequence(positions)
+        grid = (*grid, (1, 1))
+        inputs = (*[name for name in inputs if name not in {'seed', 'seed_height', 'seed_last', 'copy'}], *inputs_extra)
+        outputs = {name: SEQUENCE_OUTPUTS[name] for name in ('pair', 'pair_push', 'hybrid_start')}
+        route_first = (('seed_clock_bridge.cut_out', 4), ('prefix_seed_bridge.done_out', 4),
+                       ('seed_clock_bridge.a_load_out', 4), ('seed_clock_bridge.b_keep_out', 4),
+                       (currents[2], 0), (tags['tag1'], 0), 'prefix_write.write', 'height_append.value',
+                       CURSOR_OUTPUTS['done'], *ring_inputs.values(),
+                       *(f'prefix_seed_bridge.{name}_out' for name in ('seed', 'seed_last', 'push', 'copy')), *route_first)
     assembly = assemble_placed(
-        positions, inputs=inputs, outputs=OUTPUTS, foundation='Foundation_2x4', backfill=True,
-        grid=((1, 0), (2, 0), (0, 0), (1, -1)), route_budget=3800, route_first=route_first,
+        positions, inputs=inputs, outputs=outputs, foundation='Foundation_2x4', backfill=True,
+        grid=grid, route_budget=3800, route_first=route_first,
         public_sides={'address': 'E', 'quadrant': 'N', 'done': 'N'},
         seam_lanes={
             tags['tag0']: (8, 0), tags['tag1']: (11, 0), tags['tag2']: (28, 1), tags['tag3']: (30, 0),
@@ -119,4 +163,6 @@ def build(*, packed_order=False):
         },
     )
     assembly.report['components'] = {'state': [0], 'apply': [1], 'prepare': [2], 'cursor': [3]}
+    if internal_seed:
+        assembly.report['components']['seed_sequence'] = [4]
     return assembly
