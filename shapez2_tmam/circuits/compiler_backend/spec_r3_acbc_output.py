@@ -106,11 +106,8 @@ def _lookup(name, field, height):
                     {'key': _ADDRESS})
 
 
-def build():
-    """按 read_slot 读取冻结计划。操作数在当前票号内保持，工道同号应答。
-
-    新订单在 B 组装载窗清零 run，并撤销上一订单的 ack 后才开始发令。
-    """
+def output_tiles(links, *, page, x, y):
+    """按 read_slot 取冻结计划，操作数保持到工道同号应答。"""
     next_rows = ((None, 1), *((i, min(i + 1, _DONE)) for i in range(1, _DONE + 1)))
     successor = Instance('acbc_successor', lookup_cell(next_rows, size=(5, 27), key_pad=(2, 0), result_pad=(2, 0)),
                          {'key': _ADDRESS})
@@ -134,7 +131,14 @@ def build():
         (Instance('acbc_cursor', snapshot_register_cell(1), dict(zip(RING_BANK, RING_BANK, strict=True))
                   | {'f0': 'acbc_next.value'}), 0, 64, 4),
     )
-    assembly = assemble_placed(plan, inputs=INPUTS, outputs=OUTPUTS, foundation='Foundation_2x4', backfill=True,
-                               route_budget=2500, route_first=(_ADDRESS, 'acbc_next.value', active, 'run'))
+    return tuple((Instance(tile.name, tile.cell, {name: links.get(net, net) for name, net in tile.inputs.items()}),
+                  page, x + tx, y + ty) for tile, _, tx, ty in plan), OUTPUTS
+
+
+def build():
+    """新订单在 B 组装载窗清零 run，并撤销上一订单的 ack 后开始发令。"""
+    tiles, outputs = output_tiles(dict(zip(INPUTS, INPUTS, strict=True)), page=0, x=0, y=0)
+    assembly = assemble_placed(tiles, inputs=INPUTS, outputs=outputs, foundation='Foundation_2x4', backfill=True,
+                               route_budget=2500, route_first=(_ADDRESS, 'acbc_next.value', 'acbc_permit.active', 'run'))
     assembly.report['components'] = {'acbc': [0]}
     return assembly
