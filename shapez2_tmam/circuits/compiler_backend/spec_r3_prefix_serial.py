@@ -4,6 +4,7 @@ from ..circuit import Circuit, Literal, constant
 from ..corner_program import CornerProgram
 from .ported_closure_logic import _eq, _lt
 from .ported_direct_root import _inputs
+from .spec_r3_order_columns import ROUTE_FIRST as ORDER_ROUTES, column_tiles
 from .spec_r3_prefix_apply import apply_tiles, apply_write_cell
 from .spec_r3_prefix_material import MARKER_OUTPUTS, material_tiles
 from .spec_r3_plan_hybrid import plan_hybrid_tiles
@@ -155,7 +156,7 @@ def build(*, packed_order=False, internal_seed=False, with_pair=False, with_hybr
     hybrid_start 表示高度已就绪，调用方仍须检查前缀的可行性。
     with_pair 从同一份冻结材料包内选取两对，并将真实递推器的回报经板缝接入。
     种子无支撑或逐层前缀失败时，完成握手发 prefix_rejected。
-    with_hybrid 读取同一订单的原色目标和 has_crystal 标记，在前缀就绪后冻结五条原层差分。
+    with_hybrid 从材料包导出晶体标记，在前缀就绪后冻结原色目标的五条原层差分。
     """
     with_pair |= with_hybrid
     internal_seed |= with_pair
@@ -238,19 +239,24 @@ def build(*, packed_order=False, internal_seed=False, with_pair=False, with_hybr
         lanes = {name: (2 * i, i % 3) for i, name in enumerate(HEIGHTS)}
         projection = Instance('prefix_height_bridge', _seam_bus(lanes, southbound=HEIGHTS),
                               {name: RING_OUTPUTS[name] for name in HEIGHTS})
+        relay_word = _value_relay('seed_order_word', 'prefix_seed_bridge.word_out')
+        word = Instance('hybrid_order_word', _seam_bus({'word': (1, 0)}), {'word': 'seed_order_word.out'})
+        columns, column_outputs = column_tiles('hybrid_order_word.word_out', page=9, x=2, y=2)
         links = {name: f'prefix_height_bridge.{name}_out' for name in HEIGHTS} | {
             name: f'seed_clock_bridge.{name}_out' for name in ('a_keep', 'a_load', 'b_keep')
         } | {'start': outputs['hybrid_start'], 'push': 'push', 'target': 'target', 'optional_top': 'optional_top',
-             'crystal': 'has_crystal'}
+             'crystal': column_outputs['has_crystal']}
         hybrid, hybrid_outputs = plan_hybrid_tiles(links, page=7, result_page=8)
-        positions = (*positions, (projection, 1, 2, 2), *hybrid)
-        islands = (*_MIXED_ISLANDS, ('Foundation_3x3', 8, 4), ('Foundation_2x2', 8, 7))
-        inputs = (*inputs, 'target', 'has_crystal')
+        positions = (*positions, (projection, 1, 2, 2), *hybrid,
+                     (relay_word, 1, 9, 27), (word, 7, 8, 44), *columns)
+        islands = (*_MIXED_ISLANDS, ('Foundation_3x3', 8, 4), ('Foundation_2x2', 8, 7),
+                   ('Foundation_3x3', 11, 4))
+        inputs = (*inputs, 'target')
         outputs = {'prefix_rejected': outputs['prefix_rejected']} | hybrid_outputs
         prefix_lanes = tuple((name, 0) for name in ('prefix_ring.out_f4', 'prefix_ring.out_f7',
                                                     'prefix_ring.out_f8', 'prefix_failed.value', 'cursor_quadrant.value'))
         seed_lanes = tuple((name, 4) for name in ('a_load', 'seed_seq_pair1.out_f0', 'seed_seq_key.key', 'a_keep'))
-        public_sides.update(dict.fromkeys(hybrid_outputs, 'E'))
+        public_sides.update(dict.fromkeys(hybrid_outputs, 'E') | {'hybrid_ready': 'S'})
         hybrid_lanes = ('hybrid_result.out_f4', 'prefix_projection.value', 'prefix_mask.mask3',
                         'mask_side1.value', 'hybrid_cycle.zero', 'hybrid_pc.out_f0')
         result_lanes = ('hybrid_store4.value', 'hybrid_result_clock.b_keep_out', 'hybrid_cycle.zero',
@@ -258,7 +264,10 @@ def build(*, packed_order=False, internal_seed=False, with_pair=False, with_hybr
                         'hybrid_result.out_f4')
         pair_step_lanes = ('seed_load_low.value', 'seed_bank.out_f4', 'seed_load_candidate.value',
                            'seed_load_high.value', 'seed_bank.out_f3', 'seed_bank.out_f5', 'seed_peel_low.word_out')
-        route_first = (('seed_clock_bridge.cut_out', 6), *((name, 5) for name in pair_step_lanes),
+        route_first = (*((name, 9) for name in (*ORDER_ROUTES, 'hybrid_order_word.word_out')),
+                       ('prefix_seed_checks.failed', 0), (CURSOR_OUTPUTS['done'], 0),
+                       ('prefix_seed_bridge.word_out', 1), ('seed_clock_bridge.cut_out', 6),
+                       *((name, 5) for name in pair_step_lanes),
                        *((name, 8) for name in result_lanes), ('hybrid_top.value', 7),
                        *((name, 7) for name in hybrid_lanes),
                        *seed_lanes, ('prepare_pending.next_loose', 2), *prefix_lanes, *route_first,
@@ -285,5 +294,5 @@ def build(*, packed_order=False, internal_seed=False, with_pair=False, with_hybr
     if with_pair:
         assembly.report['components']['seed_pair'] = [5, 6]
     if with_hybrid:
-        assembly.report['components']['hybrid'] = [7, 8]
+        assembly.report['components'].update(hybrid=[7, 8], order_columns=[9])
     return assembly
