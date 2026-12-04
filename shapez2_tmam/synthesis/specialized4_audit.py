@@ -121,7 +121,8 @@ def differential(engine, number):
             expected.append(result)
         query = ''.join(' '.join(map(str, structure)) + '\n' for structure in structures)
         native = subprocess.run([engine, 'check', str(height)], input=query, text=True,
-                                capture_output=True, check=True, timeout=20).stdout.splitlines()
+                                capture_output=True, check=True, timeout=20,
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout.splitlines()
         for structure, want, actual in zip(structures, expected, native, strict=True):
             if want != actual:
                 raise AssertionError((height, structure, want, actual))
@@ -276,7 +277,8 @@ def tail_differential(engine, number):
     query = ''.join(' '.join(str(sum(parts[row[q]] << (2 * z) for z, row in enumerate(shape.layers)))
                             for q in range(4)) + '\n' for shape in shapes)
     results = subprocess.run([engine, 'tail-check', '5'], input=query, text=True, check=True,
-                             capture_output=True, timeout=45).stdout.splitlines()
+                             capture_output=True, timeout=45,
+                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout.splitlines()
     counts = Counter()
     for target, text in zip(shapes, results, strict=True):
         actual = json.loads(text)

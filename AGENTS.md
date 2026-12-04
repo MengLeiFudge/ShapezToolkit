@@ -59,12 +59,14 @@ ShapezToolkit 是一、二代 Shapez 工具箱，核心使用 Python 标准库�
 - 四象限五层整厂紧凑重构执行 [不可变硬规则](shapez2_tmam/blueprints/整厂约定.md#不可变硬规则) 和 `shapez2_tmam.circuits.compact_audit`。未经用户明文重批禁止放宽。遇到物理冲突时停止受影响阶段并报告测量结果。
 - 所有高负载总控作业（包括回放、布局搜索、批量生成、性能对照、Lean 构建与审计、论文重排等）须统一经 [heavy_queue.py](scripts/heavy_queue.py) 提交排队（`run` 前台阻塞排队、`enqueue` 后台 FIFO 自动续跑，`status` / `wait` / `cancel` / `reap` 管理）；同一时间只执行一个重负载作业，前序完成或超时后自动拉起队列中的下一个作业，禁止绕过队列并发重任务或人工定时轮询。
 - **单作业硬限时 5 分钟（300 秒）**：默认且最高运行时限均为 5 分钟，超时由调度器立即强杀整棵进程树（含全部子 worker）并推进下一个排队作业，超过 5 分钟的未受管本仓库重负载进程同样会自动清理；单次无法在 5 分钟内完成的任务必须先拆分、增量缓存、缩小规模或优化实现，严禁提交超长作业。
+- **Windows 下，本仓库所有脚本、子进程与队列作业必须无窗后台运行。** 创建子进程时统一附加 `CREATE_NO_WINDOW`，以按位或保留其他兼容标志。
 - Windows 下允许当前执行中的单个作业在动态探测的 P 核预算内并行，至少留一颗 P 核和全部 E 核，主进程及 worker 使用 Below Normal（`SHAPEZ_WORKERS=1` 强制串行）。轻量常驻服务（如 `maibot-*`、`run_dashboard.py`、`runner_main`）不占重任务名额。
 - 高负载任务长时间无进度时，按 [任务诊断](README.md#排查长时间运行的任务) 查看进程和最近的日志。
 - `.codex/` 为本机 AI 工作区，根目录仅允许 `README.md` 与 `drafts/`、`tests/`、`tmp/`、`sources/`、`trash/` 五个固定子目录：进行中草稿写 `drafts/`，一次性探针、实验与本机临时工具脚本写 `tests/<主题>/`，可重建运行产物写 `tmp/<主题>/` 并优先同名覆盖，外部参考摘录放 `sources/`，废弃缓冲放 `trash/`。`sources/` 超 250 MiB 或 `.codex/` 总量超 512 MiB 时先整理再继续写入；细则见 [.codex/README.md](.codex/README.md)。
 
 ## 禁止事项
 
+- Windows 下严禁弹出终端窗口，严禁使用 `CREATE_NEW_CONSOLE` 或裸 `DETACHED_PROCESS`。
 - 本机 token、下载缓存、原始存档与群文件原件留在 Git 忽略范围。CLI 和网络错误文案保留凭据遮蔽。
 - 保持配套蓝图和接口表同源。`--reports` 的逻辑门、关键路径及理论时序只用于对应静态网表。
 - 论文源码中避免未配对的 `$`、公式内的反引号，以及用代码块排公式。语法与字体质检见 [论文编写规范](shapez2_tmam/docs/theory/README.md)。

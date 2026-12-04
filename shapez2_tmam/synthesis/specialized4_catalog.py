@@ -175,7 +175,8 @@ def benchmark_double(engine, source_table, targets):
     """已证明属于 I4 的目标直接进入双针分支，按全域统计其尝试。"""
     data = ''.join(' '.join(map(str, target)) + '\n' for target in targets)
     actual = subprocess.run([engine, 'double-check', '5', source_table], text=True, input=data,
-                            capture_output=True, check=True, timeout=90).stdout.splitlines()
+                            capture_output=True, check=True, timeout=90,
+                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout.splitlines()
     attempts, widths = Counter(), Counter()
     for target, row in zip(targets, actual, strict=True):
         result = json.loads(row)

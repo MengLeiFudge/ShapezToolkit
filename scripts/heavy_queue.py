@@ -743,7 +743,6 @@ def _spawn_dispatcher(paths: QueuePaths) -> None:
     if sys.platform == 'win32':
         creationflags = (
             getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
-            | getattr(subprocess, 'DETACHED_PROCESS', 0)
             | getattr(subprocess, 'CREATE_NO_WINDOW', 0)
         )
     subprocess.Popen(
@@ -880,8 +879,7 @@ def _execute_ticket(paths: QueuePaths, ticket: dict[str, Any], mirror_stdout: bo
     if sys.platform == 'win32':
         if not normal_priority:
             creationflags |= getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0)
-        if not mirror_stdout:
-            creationflags |= getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+        creationflags |= getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
     job = _create_kill_on_close_job()
     proc: subprocess.Popen[bytes] | None = None

@@ -111,7 +111,8 @@ def verify():
 
     def lake(*args, capture=False, timeout=90):
         return subprocess.run([str(lake_exe), "--wfail", *args], cwd=ROOT, env=env, check=True,
-                              timeout=timeout, text=True, encoding="utf-8", capture_output=capture)
+                              timeout=timeout, text=True, encoding="utf-8", capture_output=capture,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
     # Finish each module before requesting another so independent modules cannot build concurrently.
     for module in order:
