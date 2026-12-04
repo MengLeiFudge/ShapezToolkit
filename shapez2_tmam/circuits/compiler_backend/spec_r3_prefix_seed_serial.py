@@ -7,6 +7,7 @@ from .ported_closure_logic import _choose, _eq, _gate
 from .ported_direct_root import _inputs
 from .spec_r3_prefix_ring import RING_BANK
 from .spec_r3_prefix_seed_step import seed_step_tiles
+from .spec_r3_seed_input import INPUTS as PACKED_INPUTS, _order, seed_input_tiles
 from .stream_bus_register import snapshot_register_cell
 from .stream_dense_cells import lookup_cell
 from .stream_pack import Instance, assemble_placed, compile_cell, turn_cell
@@ -45,14 +46,17 @@ def _initial_field(kind):
     return compile_cell(circuit, inputs, {'value': output}, size=(7, 7), feedback_safe=True)
 
 
-def build():
-    """接收已按最高含晶层排序的两列，较高列的上界保持到 done。
+def build(*, packed=False):
+    """接收两列已排序的词，或从固定切向的冻结材料包内选一对。
 
     copy 和 push 只在 B 装载窗有效。两者同时撤销一轮清空状态。
     下一次 push 装载两列、初始保留高度和第五层游标，之后五次 push 逐层递推。
-    required 为 -1 时表示晶体区间缺少支撑见证，调用方应拒绝该切向。
+    较高列上界及配对选择保持到 done。高度 -1 表示缺少支撑见证。
     """
-    step, updates = seed_step_tiles(_STATE | {'ceiling': 'ceiling'}, page=0, x=1, y=1)
+    prefix, sources = seed_input_tiles(dict(zip(PACKED_INPUTS, PACKED_INPUTS, strict=True)),
+                                       page=1, x=1, y=1, square=True) if packed else ((), {})
+    ceiling = sources.get('ceiling', 'ceiling')
+    step, updates = seed_step_tiles(_STATE | {'ceiling': ceiling}, page=0, x=1, y=1)
     controls = {name: name for name in RING_BANK} | {
         name: f'seed_control.{name}_out' for name in ('copy', 'push')
     }
@@ -65,21 +69,33 @@ def build():
                      {'key': _STATE['level']})
     boot = Instance('seed_boot', lookup_cell(((None, 1),), size=(5, 6), key_pad=(2, 0), result_pad=(2, 0)),
                     {'key': _STATE['level']})
-    sources = {'low': 'low', 'high': 'high', 'required': 'initial_required'}
+    initial = {'low': 'low', 'high': 'high', 'required': 'initial_required'}
+    initial = {field: sources.get(signal, signal) for field, signal in initial.items()}
     sites = ((1, 10), (1, 18), (15, 18), (15, 42), (24, 28))
     fields = tuple((Instance(f'seed_load_{name}', _initial_field(name),
                              {'boot': 'seed_boot.value', 'next': updates[name]}
-                             | ({'initial': sources[name]} if name in sources else {})), 0, x, y)
+                             | ({'initial': initial[name]} if name in initial else {})), 0, x, y)
                    for name, (x, y) in zip(_FIELDS[:-1], sites, strict=True))
+    inputs, outputs = INPUTS, OUTPUTS
+    if packed:
+        restore = Instance('seed_in_order', _order(), {'swap': sources['swap'],
+                                                      'left': _STATE['required'], 'right': ceiling})
+        prefix = (*prefix, (restore, 1, 13, 41))
+        inputs = (*RING_BANK, *PACKED_INPUTS)
+        outputs = {'left': 'seed_in_order.low', 'right': 'seed_in_order.high', 'done': OUTPUTS['done']}
     assembly = assemble_placed(
-        (*fields, (bank, 0, 8, 27), (control, 0, 2, 41), (level, 0, 33, 9), (boot, 0, 39, 10), *step),
-        inputs=INPUTS, outputs=OUTPUTS, foundation='Foundation_3x3', backfill=True, route_budget=3000,
+        (*fields, (bank, 0, 8, 27), (control, 0, 2, 41), (level, 0, 33, 9), (boot, 0, 39, 10), *step, *prefix),
+        inputs=inputs, outputs=outputs, foundation='Foundation_3x3', backfill=True, route_budget=3000,
+        grid=((0, 1), (0, 0)) if packed else None,
         public_sides={'copy': 'W', 'push': 'W'}, public_levels={'copy': 0, 'push': 0},
-        route_first=('seed_load_required.value', 'initial_required', 'seed_compare.linked',
+        route_first=(*((('seed_load_high.value', 0),) if packed else ()),
+                     'seed_load_required.value', initial['required'], 'seed_compare.linked',
                      'push', 'copy', 'a_keep', 'a_load', 'b_keep', 'seed_control.copy_out', 'seed_control.push_out',
-                     'ceiling', 'seed_witness_low.plain', 'seed_below_low.usable',
+                     ceiling, 'seed_witness_low.plain', 'seed_below_low.usable',
                      *updates.values(), _STATE['supported'], _STATE['level'],
                      *(_STATE[name] for name in ('required', 'candidate', 'low', 'high'))),
     )
     assembly.report['components'] = {'seed': [0]}
+    if packed:
+        assembly.report['components']['pair_input'] = [1]
     return assembly
